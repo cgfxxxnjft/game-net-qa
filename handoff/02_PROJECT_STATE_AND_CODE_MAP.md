@@ -85,3 +85,18 @@ bash verify_apk.sh
 * **Android Single-VPN Rule:** Android only allows ONE `VpnService` at a time. Never run a second commercial VPN alongside `GameNet QA`.
 * **Optional Accessibility "Restricted Setting" Unlock (Samsung One UI):**
   `Settings → Apps → GameNet QA → top-right ⋮ menu → Allow restricted settings`, then `Settings → Accessibility → Installed apps → GameNet QA → ON`. *(Only required for Click-Through Combo; normal Tap Toggle & Push-to-Hold do not need Accessibility.)*
+
+---
+
+## 5. Known `v1.1.0` Code Quirks (Must Respect Until `v1.2.0`)
+
+1. **`PreserveOrder = true` + Large Jitter Ping-Ratchet (`go-engine/impairment.go` lines 316–320):**
+   * Because `releaseAt` is clamped to `>= lastReleaseAt`, pairing large `jitterMs` (`±140 ms`) with `preserveOrder = true` causes every following packet to wait behind the slowest random packet — silently inflating real ping close to `latencyMs + jitterMs` (`~220–260 ms` instead of `120 ms`).
+2. **Quick Dock Hardcoded Preset IDs (`FloatingOverlayManager.kt` lines 526–540):**
+   * The 4-button Quick Dock looks up `"smooth_desync_med"`, `"fast_micro_hitch"`, and `"jiggle_clump"`. Any `ai_profiles.json` pushed for `v1.1.0` should reuse those IDs (or match slots 3, 4, and last) so Quick Dock buttons fire the intended profiles instead of mismatched fallbacks.
+3. **GitHub Raw Cache on `Pull AI Profiles` (`AppUpdater.kt`):**
+   * `raw.githubusercontent.com` has no cache-busting query string in `v1.1.0`, so newly pushed `ai_profiles.json` updates may take ~1–5 minutes to propagate on `Pull AI Profiles` (Custom Lab **Paste & Import JSON** is instant with zero cache wait).
+4. **Switching Active Presets Without Returning to Normal (`go-engine/impairment.go` line 649):**
+   * `FlushNow()` runs when turning impairment OFF (`NORMAL`), not when switching directly from one active Hold-and-Dump preset to another. Always tap `NORMAL` briefly before switching presets in `v1.1.0`.
+5. **In-App APK Update Signing:**
+   * Updating `ai_profiles.json` needs **zero** APK rebuild or reinstall. If a new `v1.2.0` APK is later built from a new VM without the original debug keystore, Android requires uninstalling `v1.1.0` once — after that, bundling a persistent keystore in `signing/gamenetqa-release.jks` makes all future in-app `Update` taps 1-click forever.

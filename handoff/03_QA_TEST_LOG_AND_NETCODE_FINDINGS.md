@@ -1,13 +1,36 @@
-# QA Test Log, Version History & Netcode Findings
+# QA Test Log, Mission Context & Network QA Findings
 
-> Chronological record of every build, preset pack, real-world test result (Flagship Team A vs. Samsung A15 Team B), and key engineering takeaways.
+> Chronological record of our mission, cross-region & future-load simulation goals, every build/preset pack tested on Flagship (Team A) vs. Samsung Galaxy A15 (Team B), and exact network-engineering takeaways.
+
+---
+
+## 0. Core Mission, What We Are Simulating & Future Roadmap (READ FIRST)
+
+### Strict Role Boundary (Multi-Agent Project)
+* Multiple AIs and agents are working on different parts of this game.
+* **This repo (`cgfxxxnjft/game-net-qa`) and this QA track own 100% of the Network QA & `GameNet QA` side only.** Do **NOT** drift off-task or ask to take over the custom game engine codebase — other AIs own the game engine itself.
+
+### Main QA Objective
+* Discover **under what exact network conditions Team A's aim assist breaks, slips, or loses lock** — even with an extreme real-world gap between both sides:
+  * **Team A (Clean Client — Full Advantage):** Flagship phone (`90–120 FPS`), fast clean 5G / Wi-Fi.
+  * **Team B (Disadvantaged Client — Real-World Stress):** Mid-end **Samsung Galaxy A15** (`arm64-v8a`), weaker/imperfect internet, staying **actively connected** (zero disconnects / no Wi-Fi toggling), **AND simulating an international player located in North America playing on a European server** (cross-Atlantic latency/routing conditions on top of mid-end hardware).
+* **Critical Rule (Never Repeat Pack v2's Mistake):** Our test profiles must isolate **when Team A's aim assist breaks** WITHOUT sabotaging Team B into getting killed far behind cover by stacking massive steady upload delay (`+120–220 ms`).
+
+### Why We Are Testing Now + Long-Term Roadmap
+1. **International Cross-Region Players (NA ↔ EU & Global):**
+   * The game is being designed for international players who will often match into out-of-region servers (such as North America players on European servers). Understanding how cross-region jitter, micro-hitches, and packet clumps behave with PUBG-style character smoothing + aim assist is essential early.
+2. **Future Heavy Load — Character Skins, Gun Skins, Cosmetics & Visual Effects:**
+   * Today's test build is intentionally leaner *before* adding character skins, gun skins, cosmetics, extra animations, and additional synced state/asset load.
+   * Once skins and extra systems are added, mid-end phones like the Samsung Galaxy A15 (CPU/GPU/memory pressure + frame pacing dips) combined with cross-region imperfect networks will become much more complicated. Testing clean baseline network behavior **now** lets us understand the true network thresholds before cosmetic/render load compounds everything.
+3. **Future PC Game Expansion:**
+   * The long-term roadmap includes taking this project and developing an **actual PC game version** as well. PC adds higher frame rates, much sharper input/tracking precision, higher packet/tick expectations, and broader cross-region play — making solid network QA foundations right now directly valuable for both mobile and future PC builds.
 
 ---
 
 ## 1. Version & Update Timeline (What Worked vs. Where Things Went Off-Track)
 
 ### Step A — Original `FieldNet Sim v1.2.1` Audit (`cgfxxxnjft/field-net-sim`)
-* Originally built for construction apps and live video streaming.
+* Originally built for construction apps and live video streaming (live client repo — **NEVER TOUCH**).
 * Code audit found key limits for mobile shooter QA:
   1. `250–350 Kbps` upload caps were too wide to affect a `~30–90 Kbps` mobile shooter.
   2. `Direction = Both` halved latency/jitter (`0.5×`) per direction, while applying `lossPercent` at full strength to BOTH directions (`20%` setting = `36%` round-trip loss).
@@ -27,38 +50,44 @@
   * **Gameplay observation:** On `Smooth Desync — Sweet Spot`, Team A (Flagship) still eliminated Team B fast most of the time, though Team B did occasionally survive/win fights.
   * **UI note:** User also noticed Custom Lab still showed older saved `v1.0.0` defaults (`70ms / 75 wobble / 50 burst / 0% loss`) because `Pull AI Profiles` updates the Control tab presets & floating pill, not Custom Lab sliders.
 
-### Step D — `AI Pack v2` (`Breaking-Point Stress Pack v2` — **Regression / Too Aggressive!**)
-* *What was changed:* Pushed a heavier `ai_profiles.json` (`Heavy Choppy Upload`: `120 ms` delay, `±140 ms` wobble, `12%` loss, `udpOnly = false`; plus `350 ms` / `550 ms` Hold & Dump; `22%` loss; `25 Kbps` cap).
+### Step D — `AI Pack v2` (`Breaking-Point Stress Pack v2` — **Regression / Worked Against Team B!**)
+* *What was changed:* Pushed a heavier `ai_profiles.json` (`Heavy Choppy Upload`: `120 ms` delay, `±140 ms` wobble, `12%` loss, `udpOnly = false`; plus `350 ms` / `550 ms` Hold & Dump; `22%` loss; `25 Kbps` cap; `220 ms ±200 ms` Extreme 4G).
 * **Real-World Test Result Reported by User:**
-  * **Made things WORSE than before.**
+  * **Worked directly AGAINST Team B — made things WORSE than before.**
   * Pushed Team B's in-game ping up by **`~200 ms`**.
   * Caused Team B to repeatedly **get eliminated behind cover**!
-* **Root Cause of Regression:**
-  * Adding `+120 ms` to `+220 ms` of steady upload delay directly punishes Team B in PUBG Mobile-style (shooter-favored) netcode: Team B reaches cover on Team B's screen, the server learns about it `200 ms` late, Team A shoots Team B's still-exposed body on Team A's screen, and the server validates the kill behind cover.
+* **Exact Technical Root Causes of Pack v2 Failure (Verified in Code):**
+  1. **Steady high upload delay helps Team A's aim assist and punishes Team B:** When Team B's packets arrive smoothly ~200 ms late, Team A still sees a smooth predictable target to lock onto (0.2s in the past), while Team B's "I ran behind cover" updates arrive late and Team B dies behind walls.
+  2. **Hidden `PreserveOrder` ping-ratchet bug (`go-engine/impairment.go` lines 316–320):** With `preserveOrder = true` and `120 ms ± 140 ms` wobble, one slow packet (`260 ms`) holds back every packet behind it — turning `120 ms` into a steady **`~200–250 ms` ping floor**.
+  3. **Turned `udpOnly` OFF on 5 of 7 presets:** Delayed TCP session/control/ping traffic too instead of keeping testing clean on UDP gameplay packets.
+  4. **Renamed preset IDs broke `v1.1.0` Quick Dock mapping:** `SMOOTH`, `HITCH`, and `CLUMP` silently fell back to `Hold 350ms`, `Hold 550ms`, and `Extreme 4G (220ms)`.
+  5. **Deleted Clean Baseline:** Removed the low-delay baseline reference preset.
 
 ---
 
-## 2. Core Technical Takeaways for the Next Chat & Custom Engine AI
+## 2. Core Network-QA Engineering Principles (How We Improve Going Forward)
 
-1. **Why High Upload Delay Backfired:**
-   * On PUBG Mobile-style shooter-favored hit registration, **adding steady upload latency (`+100–200 ms`) ALWAYS hurts Team B** (causes dying behind cover and delayed shots).
-   * If running further network QA on Team B's Samsung A15, keep steady added latency **very low (`0–40 ms`)** — do **not** stack `+120–200 ms` steady upload delay.
-2. **Physical Limit of Any On-Device VPN:**
-   * A local Android VPN can **never** reduce ping below the device's normal internet (`+5–20 ms` minimum TUN overhead).
-   * A VPN can only delay, drop, reorder, or throttle packets — it cannot force a shooter-favored game server to grant Team B an advantage if the game's own netcode trusts Team A's screen.
-3. **Important Distinction: Network QA vs. Game Netcode Engineering:**
-   * **What QA ALREADY proved:**
-     1. Under mild/medium choppy upload (`Pack v1`), Team A's flagship aim assist remained mostly solid and Team A still eliminated Team B quickly.
-     2. Under heavy upload delay (`Pack v2`, `~200 ms`), the game shows a severe **"dying behind cover"** issue for the lagging player (Team B).
-   * **Where Real Fairness / Lag-Compensation Fixes Live (Inside the Custom Game Engine Built With Claude):**
-     1. **Server Hit-Rewind Clamp:** Cap how far back in time the server accepts client-reported hits (e.g., `120–180 ms` max) + check line-of-sight against current cover so lagging players stop dying far behind walls.
-     2. **Aim-Assist Frame-Rate Parity:** Ensure Team A (`90–120 FPS`) and Team B (`30–60 FPS` on Samsung A15) get identical `dt`-normalized aim-assist pull strength.
-     3. **Visual Smoothing vs. Hitbox Alignment:** Keep rendered enemy skeleton sockets synced tightly with collision hitboxes and add a short aim-assist lock grace window (`80–120 ms`) against brief enemy jitter spikes.
-     4. **Mid-End Device Tick Decoupling:** Keep movement/fire packet send cadence steady even when the Samsung A15 drops frames during heavy combat.
+1. **Separate "Steady Delay (NA → EU Distance)" from "Irregularity (What Breaks Aim Assist)":**
+   * **Steady high ping** does **NOT** break aim assist — it only shifts Team B's smooth ghost back in time and causes Team B to die behind cover.
+   * **What actually stresses Team A's aim-assist tracking without adding `+200 ms` behind-cover deaths:**
+     * **Keep base added delay LOW (`0–30 ms`)** — especially when Team B is already on a cross-region NA → EU connection (`~100–130 ms` real ping already present!).
+     * Test **irregular arrival patterns** one variable at a time on **Game UDP Only (`udpOnly = true`)**:
+       1. **Pure Burst Upload Drops (0 ms added delay):** Short 2–4 packet drop clumps during strafes while surviving packets still arrive fast.
+       2. **Short Hold & Dump Micro-Hitches (0 ms base delay):** Fast `100–200 ms` pauses with short normal gaps (`250–400 ms`) so Team A's smoothing coasts during a strafe change then micro-snaps — without constant `+200 ms` ping bloat.
+       3. **Low-Delay Out-of-Order Micro-Jitter (`Keep Order OFF`, low `15–25 ms` base):** Creates arrival-order disruption without the `PreserveOrder` ping-ratchet trap.
+       4. **Controlled NA → EU Cross-Region Baseline (only when testing on a local server):** Clean balanced routing (`~45–55 ms` each way) separate from irregular aim-assist stressors.
+       5. **Future Skins/Cosmetics Load Stress (Realistic Bandwidth Queue):** Moderate upload squeeze (`60–85 Kbps`) representing heavier future game packets/cosmetics load, not an unplayable `25 Kbps` brick wall.
+2. **Instant Testing Inside Current `v1.1.0` APK First:**
+   * All profile upgrades happen instantly via `releases/ai_profiles.json` (**1-tap `Pull AI Profiles`**) or **Custom Lab → Paste & Import JSON** — reusing `v1.1.0` Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`) so every overlay button works cleanly with zero reinstall.
+3. **Optional Future `v1.2.0` Engine + App Upgrade (Only When User Requests an APK Rebuild):**
+   * Fix `PreserveOrder` ping-ratchet behavior in `go-engine/impairment.go`.
+   * Flush held/queued packets on direct preset switches (`ApplyConfig`).
+   * Add cache-busting to `Pull AI Profiles` (`?t=timestamp`) for instant 1-second cloud sync.
+   * Add a dedicated **persistent release signing key** (`signing/gamenetqa-release.jks`) so after one clean upgrade, all future APK updates work 1-tap inside the app forever.
 
 ---
 
-## 3. Recommended First Actions for the Next Chat
+## 3. Current Next Step (Waiting for User Direction)
 
-1. **Optional quick rollback of `ai_profiles.json`:** If the user wants to keep testing on the Samsung A15 without the `+200 ms` dying-behind-cover issue, update `releases/ai_profiles.json` back to **low-ping (`0–35 ms` base delay)** diagnostic profiles (takes 5 seconds via GitHub; user taps **Pull AI Profiles**).
-2. **Inspect the Custom Engine Netcode:** Ask the user to share the custom engine's hit-registration, character-smoothing, and aim-assist architecture/files (from Claude) so engineering work moves directly into tuning the actual game netcode.
+* Confirm whether Team B is **already physically connecting to a European server** right now (so NA → EU base ping is already live) OR if both phones are currently on a **local/nearby server** and `GameNet QA` needs to simulate the NA → EU cross-Atlantic ping too.
+* Push clean **Pack v3** to `releases/ai_profiles.json` for instant 1-tap `Pull AI Profiles` testing inside the current `v1.1.0` APK (and/or build `v1.2.0` if user wants the engine & updater upgrades).
