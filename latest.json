@@ -1,0 +1,8 @@
+{
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "changelog": "• Tuned for PUBG Mobile-style character smoothing (Smooth Desync Light, Sweet Spot, Fast 0.18s/0.45s Micro-Hitch)\n• Added 1-tap 'Pull AI Profiles' right on the Control tab (no APK reinstall needed for new presets!)\n• Added 'Paste & Import AI Setting' box inside Custom Lab\n• Auto-checks for updates on launch with top banner (Samsung A15 arm64)",
+  "arm64Url": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
+  "armeabiUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
+  "universalUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk"
+}

@@ -1,0 +1,137 @@
+{
+  "packName": "PUBG-Style Smooth-Desync Pack v1",
+  "updatedAt": "2026-12-15",
+  "notes": "Tuned for Samsung A15 (Team B) vs Flagship (Team A) on PUBG Mobile-style smoothing netcode. Start with #3 Smooth Desync — Sweet Spot.",
+  "presets": [
+    {
+      "id": "clean_baseline",
+      "name": "1. Clean Baseline (Must Pass)",
+      "shortTag": "BASE",
+      "badgeColorHex": "0xFF10B981",
+      "plainEnglishDesc": "Light everyday Wi-Fi wobble. Team A's aim assist MUST feel 100% smooth here.",
+      "config": {
+        "enabled": true,
+        "udpOnly": true,
+        "latencyMs": 40,
+        "jitterMs": 25,
+        "lossPercent": 2.0,
+        "burstCorrelation": 0.0,
+        "direction": "both",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "Clean Baseline"
+      }
+    },
+    {
+      "id": "smooth_desync_light",
+      "name": "2. Smooth Desync — Light",
+      "shortTag": "SMOOTH-L",
+      "badgeColorHex": "0xFF38BDF8",
+      "plainEnglishDesc": "Stays inside PUBG-style character smoothing so Team B looks smooth on Team A's screen while testing subtle hitbox trail & aim-assist slip.",
+      "config": {
+        "enabled": true,
+        "udpOnly": true,
+        "latencyMs": 65,
+        "jitterMs": 45,
+        "lossPercent": 4.0,
+        "burstCorrelation": 35.0,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "Smooth Light"
+      }
+    },
+    {
+      "id": "smooth_desync_med",
+      "name": "3. Smooth Desync — Sweet Spot ★",
+      "shortTag": "SMOOTH",
+      "badgeColorHex": "0xFFF59E0B",
+      "plainEnglishDesc": "START HERE: Built for PUBG-style netcode. Keeps Team B looking mostly normal while separating visual body from server hitbox on fast left/right strafes!",
+      "config": {
+        "enabled": true,
+        "udpOnly": true,
+        "latencyMs": 85,
+        "jitterMs": 65,
+        "lossPercent": 6.0,
+        "burstCorrelation": 45.0,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "Smooth Sweet"
+      }
+    },
+    {
+      "id": "fast_micro_hitch",
+      "name": "4. Fast Micro-Hitch (0.18s / 0.45s)",
+      "shortTag": "HITCH",
+      "badgeColorHex": "0xFFF97316",
+      "plainEnglishDesc": "Short 0.18s Hold & Dump every 0.45s (no long 1.4s normal gap!). Fast enough to fire 2–3 times inside EVERY 1v1 spray without obvious big teleports.",
+      "config": {
+        "enabled": true,
+        "bufferStall": true,
+        "udpOnly": true,
+        "direction": "upload",
+        "pulseOnMs": 180,
+        "pulseOffMs": 450,
+        "autoRecoverMs": 0,
+        "presetName": "Fast Hitch"
+      }
+    },
+    {
+      "id": "jiggle_clump",
+      "name": "5. Strong Jiggle Clump (Aim Break)",
+      "shortTag": "CLUMP",
+      "badgeColorHex": "0xFFA855F7",
+      "plainEnglishDesc": "Stronger upload packet clumping + 9% burst loss. Team B stays online and takes damage, while fast strafes heavily stress Team A's aim-assist lock.",
+      "config": {
+        "enabled": true,
+        "udpOnly": true,
+        "latencyMs": 95,
+        "jitterMs": 95,
+        "lossPercent": 9.0,
+        "burstCorrelation": 55.0,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "Jiggle Clump"
+      }
+    },
+    {
+      "id": "tight_55k_up",
+      "name": "6. Tight Upload Pipe (55 Kbps)",
+      "shortTag": "55K UP",
+      "badgeColorHex": "0xFF06B6D4",
+      "plainEnglishDesc": "Squeezes Team B's upload to 55 Kbps so movement queues up smoothly behind the real player — just like busy home Wi-Fi.",
+      "config": {
+        "enabled": true,
+        "udpOnly": false,
+        "latencyMs": 45,
+        "jitterMs": 35,
+        "lossPercent": 3.0,
+        "burstCorrelation": 25.0,
+        "upBandwidthKbps": 55,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "55k Upload"
+      }
+    },
+    {
+      "id": "heavy_hitch_stress",
+      "name": "7. Visible Snap Stress (0.30s / 0.55s)",
+      "shortTag": "SNAP",
+      "badgeColorHex": "0xFFEF4444",
+      "plainEnglishDesc": "Heavy upper-limit test: 0.30s Hold & Dump every 0.55s. Finds the breaking point where smoothing gives up and Team B visibly jumps.",
+      "config": {
+        "enabled": true,
+        "bufferStall": true,
+        "udpOnly": true,
+        "direction": "upload",
+        "pulseOnMs": 300,
+        "pulseOffMs": 550,
+        "autoRecoverMs": 0,
+        "presetName": "Snap Stress"
+      }
+    }
+  ]
+}
