@@ -7,7 +7,7 @@ class SimPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("gamenetqa_prefs", Context.MODE_PRIVATE)
 
     fun getSelectedPresetId(): String =
-        prefs.getString(KEY_PRESET_ID, "choppy_upload") ?: "choppy_upload"
+        prefs.getString(KEY_PRESET_ID, "smooth_desync_med") ?: "smooth_desync_med"
 
     fun setSelectedPresetId(id: String) {
         prefs.edit().putString(KEY_PRESET_ID, id).apply()
@@ -22,6 +22,19 @@ class SimPrefs(context: Context) {
 
     fun saveCustomConfig(config: ImpairmentConfig) {
         prefs.edit().putString(KEY_CUSTOM_CONFIG, config.toJson().toString()).apply()
+    }
+
+    fun getCloudProfilePack(): AiProfilePack? {
+        val raw = prefs.getString(KEY_CLOUD_PACK_JSON, null) ?: return null
+        return runCatching { AiProfilePack.fromJson(raw) }.getOrNull()
+    }
+
+    fun saveCloudProfilePack(pack: AiProfilePack) {
+        prefs.edit().putString(KEY_CLOUD_PACK_JSON, pack.toJson().toString()).apply()
+    }
+
+    fun clearCloudProfilePack() {
+        prefs.edit().remove(KEY_CLOUD_PACK_JSON).apply()
     }
 
     fun getOverlayStyle(): OverlayStyle =
@@ -68,21 +81,18 @@ class SimPrefs(context: Context) {
         prefs.edit().putBoolean(KEY_COMBO_ENABLED, enabled).apply()
     }
 
-    /** True = Click button behind overlay FIRST (e.g. Submit/Upload), then fire network test. */
     fun isComboBehindFirst(): Boolean = prefs.getBoolean(KEY_COMBO_BEHIND_FIRST, true)
 
     fun setComboBehindFirst(behindFirst: Boolean) {
         prefs.edit().putBoolean(KEY_COMBO_BEHIND_FIRST, behindFirst).apply()
     }
 
-    /** Extra offset delay in ms between the underlying click and network trigger (default 10ms). */
     fun getComboDelayMs(): Long = prefs.getLong(KEY_COMBO_DELAY_MS, 10L).coerceIn(0L, 500L)
 
     fun setComboDelayMs(delayMs: Long) {
         prefs.edit().putLong(KEY_COMBO_DELAY_MS, delayMs.coerceIn(0L, 500L)).apply()
     }
 
-    /** True = Push-to-Hold (press & hold finger to activate, release finger to instantly restore Normal). */
     fun isHoldToTrigger(): Boolean = prefs.getBoolean(KEY_HOLD_TO_TRIGGER, false)
 
     fun setHoldToTrigger(enabled: Boolean) {
@@ -107,6 +117,7 @@ class SimPrefs(context: Context) {
     companion object {
         private const val KEY_PRESET_ID = "selected_preset_id"
         private const val KEY_CUSTOM_CONFIG = "custom_config_json"
+        private const val KEY_CLOUD_PACK_JSON = "cloud_ai_pack_json"
         private const val KEY_OVERLAY_STYLE = "overlay_style"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_OVERLAY_LOCKED = "overlay_locked"
@@ -125,10 +136,10 @@ class SimPrefs(context: Context) {
             blackout = false,
             bufferStall = false,
             udpOnly = true,
-            latencyMs = 70,
-            jitterMs = 75,
-            lossPercent = 8.0,
-            burstCorrelation = 50.0,
+            latencyMs = 85,
+            jitterMs = 65,
+            lossPercent = 6.0,
+            burstCorrelation = 45.0,
             downBandwidthKbps = 0,
             upBandwidthKbps = 0,
             direction = TrafficDirection.UPLOAD,

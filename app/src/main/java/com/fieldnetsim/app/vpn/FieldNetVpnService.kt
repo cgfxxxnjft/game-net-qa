@@ -22,6 +22,7 @@ import com.fieldnetsim.app.MainActivity
 import com.fieldnetsim.app.model.EngineStats
 import com.fieldnetsim.app.model.ImpairmentConfig
 import com.fieldnetsim.app.model.SimPrefs
+import com.fieldnetsim.app.model.SimPresets
 import com.fieldnetsim.app.model.SimStateBus
 import com.fieldnetsim.app.model.formatMs
 import com.fieldnetsim.app.overlay.FloatingOverlayManager
@@ -111,6 +112,7 @@ class FieldNetVpnService : VpnService() {
         }
 
         SimStateBus.setError(null)
+        prefs.getCloudProfilePack()?.let { SimPresets.setCloudPresets(it.presets) }
         SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
         startForegroundCompat(buildNotification(SimStateBus.stats.value))
 

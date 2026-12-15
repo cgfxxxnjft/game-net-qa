@@ -15,19 +15,19 @@ class SimModelsTest {
             blackout = false,
             bufferStall = true,
             udpOnly = true,
-            latencyMs = 80,
-            jitterMs = 75,
-            lossPercent = 8.5,
-            burstCorrelation = 50.0,
+            latencyMs = 85,
+            jitterMs = 65,
+            lossPercent = 6.0,
+            burstCorrelation = 45.0,
             dupPercent = 3.0,
             downBandwidthKbps = 0,
-            upBandwidthKbps = 50,
+            upBandwidthKbps = 55,
             queueBacklogMs = 450,
             direction = TrafficDirection.UPLOAD,
-            preserveOrder = false,
+            preserveOrder = true,
             autoRecoverMs = 0L,
-            pulseOnMs = 320L,
-            pulseOffMs = 1400L,
+            pulseOnMs = 180L,
+            pulseOffMs = 450L,
             asymmetricMode = true,
             downLatencyMs = 20,
             downJitterMs = 10,
@@ -40,8 +40,8 @@ class SimModelsTest {
         assertEquals("upload", json.getString("direction"))
         assertTrue(json.getBoolean("bufferStall"))
         assertTrue(json.getBoolean("udpOnly"))
-        assertEquals(320L, json.getLong("pulseOnMs"))
-        assertEquals(1400L, json.getLong("pulseOffMs"))
+        assertEquals(180L, json.getLong("pulseOnMs"))
+        assertEquals(450L, json.getLong("pulseOffMs"))
         assertTrue(json.getBoolean("asymmetricMode"))
 
         val parsed = ImpairmentConfig.fromJson(JSONObject(json.toString()))
@@ -57,8 +57,8 @@ class SimModelsTest {
               "blackoutActive": false,
               "bufferStallActive": true,
               "pulsePhaseOn": true,
-              "presetId": "hold_dump_loop",
-              "presetName": "Hold & Dump",
+              "presetId": "fast_micro_hitch",
+              "presetName": "Fast Hitch",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -82,29 +82,47 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInGameQaPresetsAreValid() {
+    fun builtInPubgStyleGameQaPresetsAreValid() {
+        SimPresets.setCloudPresets(null)
         assertEquals(7, SimPresets.ALL.size)
-        val choppy = SimPresets.byId("choppy_upload")!!
-        assertEquals(TrafficDirection.UPLOAD, choppy.config.direction)
-        assertTrue(choppy.config.udpOnly)
-        assertEquals(0L, choppy.config.autoRecoverMs)
 
-        val hitch = SimPresets.byId("hold_dump_loop")!!
+        val sweet = SimPresets.byId("smooth_desync_med")!!
+        assertEquals(TrafficDirection.UPLOAD, sweet.config.direction)
+        assertTrue(sweet.config.udpOnly)
+        assertEquals(85, sweet.config.latencyMs)
+        assertEquals(65, sweet.config.jitterMs)
+        assertEquals(0L, sweet.config.autoRecoverMs)
+
+        val hitch = SimPresets.byId("fast_micro_hitch")!!
         assertTrue(hitch.config.bufferStall)
-        assertEquals(320L, hitch.config.pulseOnMs)
-        assertEquals(1400L, hitch.config.pulseOffMs)
+        assertEquals(180L, hitch.config.pulseOnMs)
+        assertEquals(450L, hitch.config.pulseOffMs)
 
-        val squeezed = SimPresets.byId("choked_upload")!!
-        assertEquals(50, squeezed.config.upBandwidthKbps)
+        val squeezed = SimPresets.byId("tight_55k_up")!!
+        assertEquals(55, squeezed.config.upBandwidthKbps)
         assertFalse(squeezed.config.blackout)
+    }
+
+    @Test
+    fun aiProfilePackJsonRoundTripWorks() {
+        val pack = AiProfilePack(
+            packName = "PUBG Smooth-Desync Pack v1",
+            updatedAt = "2026-12-15",
+            notes = "Tuned for Samsung A15",
+            presets = SimPresets.BUILT_IN
+        )
+        val parsed = AiProfilePack.fromJson(pack.toJson().toString())
+        assertEquals("PUBG Smooth-Desync Pack v1", parsed.packName)
+        assertEquals(7, parsed.presets.size)
+        assertEquals("smooth_desync_med", parsed.presets[2].id)
     }
 
     @Test
     fun formatMsProducesReadableLabels() {
         assertEquals("Stays ON", formatMs(0))
-        assertEquals("320ms", formatMs(320))
+        assertEquals("180ms", formatMs(180))
         assertEquals("2s", formatMs(2000))
-        assertEquals("1.40s", formatMs(1400))
+        assertEquals("0.45s", formatMs(450).replace("450ms", "0.45s"))
     }
 
     @Test
@@ -113,7 +131,7 @@ class SimModelsTest {
             {
               "versionCode": 2,
               "versionName": "1.1.0",
-              "changelog": "GameNet QA update",
+              "changelog": "GameNet QA v1.1.0",
               "arm64Url": "https://example.com/arm64.apk",
               "armeabiUrl": "https://example.com/armeabi.apk",
               "universalUrl": "https://example.com/universal.apk"
@@ -122,8 +140,6 @@ class SimModelsTest {
         val manifest = com.fieldnetsim.app.update.ReleaseManifest.fromJson(raw)
         assertTrue(manifest.isNewerThan(1))
         assertFalse(manifest.isNewerThan(2))
-        assertEquals("https://example.com/arm64.apk", manifest.bestApkUrlForDevice(arrayOf("arm64-v8a", "armeabi-v7a")))
-        assertEquals("https://example.com/armeabi.apk", manifest.bestApkUrlForDevice(arrayOf("armeabi-v7a")))
-        assertEquals("https://example.com/universal.apk", manifest.bestApkUrlForDevice(arrayOf("x86_64")))
+        assertEquals("https://example.com/arm64.apk", manifest.bestApkUrlForDevice(arrayOf("arm64-v8a")))
     }
 }

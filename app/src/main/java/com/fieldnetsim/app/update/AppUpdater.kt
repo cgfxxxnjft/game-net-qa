@@ -59,9 +59,19 @@ sealed class UpdateUiState {
     data class Error(val message: String) : UpdateUiState()
 }
 
+sealed class AiSyncUiState {
+    data object Idle : AiSyncUiState()
+    data object Pulling : AiSyncUiState()
+    data class Pulled(val packName: String, val count: Int) : AiSyncUiState()
+    data class Error(val message: String) : AiSyncUiState()
+}
+
 object AppUpdater {
     const val MANIFEST_URL =
         "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json"
+
+    const val AI_PROFILES_URL =
+        "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json"
 
     fun checkLatestRelease(): ReleaseManifest {
         val conn = openFollowingRedirects(MANIFEST_URL)
@@ -72,6 +82,20 @@ object AppUpdater {
             }
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             return ReleaseManifest.fromJson(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun fetchAiProfilePack(): com.fieldnetsim.app.model.AiProfilePack {
+        val conn = openFollowingRedirects(AI_PROFILES_URL)
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw IllegalStateException("AI profile server returned HTTP $code")
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            return com.fieldnetsim.app.model.AiProfilePack.fromJson(body)
         } finally {
             conn.disconnect()
         }

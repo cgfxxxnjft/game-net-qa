@@ -17,6 +17,7 @@ import com.fieldnetsim.app.model.SimPreset
 import com.fieldnetsim.app.model.SimPresets
 import com.fieldnetsim.app.model.SimStateBus
 import com.fieldnetsim.app.overlay.FieldNetAccessibilityService
+import com.fieldnetsim.app.update.AiSyncUiState
 import com.fieldnetsim.app.update.AppUpdater
 import com.fieldnetsim.app.update.ReleaseManifest
 import com.fieldnetsim.app.update.UpdateUiState
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
@@ -35,6 +37,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val armedConfig = SimStateBus.armedConfig
     val overlayVisible = SimStateBus.overlayVisible
     val lastError = SimStateBus.lastError
+
+    private val _presets = MutableStateFlow(SimPresets.ALL)
+    val presetsList: StateFlow<List<SimPreset>> = _presets.asStateFlow()
+
+    private val _cloudPackLabel = MutableStateFlow<String?>(null)
+    val cloudPackLabel: StateFlow<String?> = _cloudPackLabel.asStateFlow()
+
+    private val _aiSyncState = MutableStateFlow<AiSyncUiState>(AiSyncUiState.Idle)
+    val aiSyncState: StateFlow<AiSyncUiState> = _aiSyncState.asStateFlow()
 
     private val _selectedPresetId = MutableStateFlow(prefs.getSelectedPresetId())
     val selectedPresetId: StateFlow<String> = _selectedPresetId.asStateFlow()
@@ -88,8 +99,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
     init {
+        prefs.getCloudProfilePack()?.let { pack ->
+            SimPresets.setCloudPresets(pack.presets)
+            _presets.value = SimPresets.ALL
+            _cloudPackLabel.value = pack.packName
+        }
         SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
         loadInstalledApps()
+        checkForUpdatesSilently()
 
         // Keep Compose switches synced whenever user toggles Lock, Hold, or Combo inside the floating arrow menu!
         viewModelScope.launch {
@@ -270,6 +287,81 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun checkForUpdatesSilently() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { AppUpdater.checkLatestRelease() }
+                .onSuccess { release ->
+                    if (release.isNewerThan(BuildConfig.VERSION_CODE)) {
+                        _updateState.value = UpdateUiState.UpdateAvailable(release)
+                    }
+                }
+        }
+    }
+
+    fun pullAiProfiles() {
+        _aiSyncState.value = AiSyncUiState.Pulling
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { AppUpdater.fetchAiProfilePack() }
+                .onSuccess { pack ->
+                    prefs.saveCloudProfilePack(pack)
+                    SimPresets.setCloudPresets(pack.presets)
+                    _presets.value = SimPresets.ALL
+                    _cloudPackLabel.value = pack.packName
+                    val firstId = pack.presets.firstOrNull { it.id == _selectedPresetId.value }?.id
+                        ?: pack.presets.first().id
+                    prefs.setSelectedPresetId(firstId)
+                    _selectedPresetId.value = firstId
+                    SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
+                    if (stats.value.vpnRunning) {
+                        FieldNetVpnService.sendUpdateOverlay(appContext)
+                    }
+                    _aiSyncState.value = AiSyncUiState.Pulled(pack.packName, pack.presets.size)
+                }
+                .onFailure { err ->
+                    _aiSyncState.value = AiSyncUiState.Error(err.message ?: "Could not pull AI profiles")
+                }
+        }
+    }
+
+    fun resetBuiltInPresets() {
+        prefs.clearCloudProfilePack()
+        SimPresets.setCloudPresets(null)
+        _presets.value = SimPresets.ALL
+        _cloudPackLabel.value = null
+        _aiSyncState.value = AiSyncUiState.Idle
+        prefs.setSelectedPresetId("smooth_desync_med")
+        _selectedPresetId.value = "smooth_desync_med"
+        SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
+        if (stats.value.vpnRunning) {
+            FieldNetVpnService.sendUpdateOverlay(appContext)
+        }
+    }
+
+    fun importCustomConfigJson(rawText: String, triggerImmediately: Boolean): Result<String> {
+        return runCatching {
+            val trimmed = rawText.trim()
+            require(trimmed.isNotEmpty()) { "Paste an AI setting code first" }
+            val obj = JSONObject(trimmed)
+            val cfgObj = obj.optJSONObject("config") ?: obj
+            val imported = ImpairmentConfig.fromJson(cfgObj).copy(
+                enabled = true,
+                presetId = "custom",
+                presetName = obj.optString("name", cfgObj.optString("presetName", "Imported AI Test"))
+            )
+            _customConfig.value = imported
+            prefs.saveCustomConfig(imported)
+            prefs.setSelectedPresetId("custom")
+            _selectedPresetId.value = "custom"
+            SimStateBus.updateArmedConfig(imported)
+            if (triggerImmediately && stats.value.vpnRunning) {
+                FieldNetVpnService.sendApplyConfig(appContext, imported)
+            } else if (stats.value.vpnRunning) {
+                FieldNetVpnService.sendUpdateOverlay(appContext)
+            }
+            "Imported: ${imported.presetName}"
+        }
+    }
+
     fun checkForUpdates() {
         _updateState.value = UpdateUiState.Checking
         viewModelScope.launch(Dispatchers.IO) {
@@ -345,5 +437,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun presets(): List<SimPreset> = SimPresets.ALL
+    fun presets(): List<SimPreset> = _presets.value
 }

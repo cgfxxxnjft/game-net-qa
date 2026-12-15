@@ -62,6 +62,8 @@ fun CustomLabTab(vm: MainViewModel) {
     var customMsInput by remember(cfg.autoRecoverMs) {
         mutableStateOf(if (cfg.autoRecoverMs > 0) cfg.autoRecoverMs.toString() else "")
     }
+    var pasteJsonInput by remember { mutableStateOf("") }
+    var importFeedback by remember { mutableStateOf<String?>(null) }
 
     val quickTimers = listOf(0L, 250L, 450L, 750L, 1000L, 1500L, 3000L, 5000L)
     val isStallMode = cfg.blackout || cfg.bufferStall
@@ -81,10 +83,89 @@ fun CustomLabTab(vm: MainViewModel) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Build any bad-network test: choppy upload, Hold & Dump freezes, repeating loops, or thin upload pipes.",
+                text = "Build any test manually, or paste an AI setting code below to import it in 1 tap.",
                 color = TextMuted,
                 fontSize = 13.sp
             )
+        }
+
+        // 0. Quick Paste & Import AI Setting Box
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = BorderStroke(1.dp, AccentPurple.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Paste & Import AI Setting",
+                        color = AccentPurple,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Copy any JSON test setting from AI chat, paste here, and tap Import.",
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pasteJsonInput,
+                        onValueChange = { pasteJsonInput = it },
+                        label = { Text("Paste AI JSON setting here", fontSize = 12.sp) },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!importFeedback.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = importFeedback!!,
+                            color = if (importFeedback!!.startsWith("Imported:")) AccentGreen else AccentRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val res = vm.importCustomConfigJson(pasteJsonInput, triggerImmediately = false)
+                                importFeedback = res.fold(
+                                    onSuccess = { pasteJsonInput = ""; "$it ✓ (Armed on Pill)" },
+                                    onFailure = { "Error: ${it.message ?: "Invalid JSON"}" }
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, AccentPurple)
+                        ) {
+                            Text("Import & Arm", color = AccentPurple, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val res = vm.importCustomConfigJson(pasteJsonInput, triggerImmediately = true)
+                                importFeedback = res.fold(
+                                    onSuccess = { pasteJsonInput = ""; "$it ✓ (Live Now)" },
+                                    onFailure = { "Error: ${it.message ?: "Invalid JSON"}" }
+                                )
+                            },
+                            enabled = stats.vpnRunning,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentPurple,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Import & Run", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
         }
 
         // 1. Test Mode Picker: Shaper vs Hold & Dump vs Silent Drop
@@ -242,10 +323,10 @@ fun CustomLabTab(vm: MainViewModel) {
                     ) {
                         listOf(
                             Triple("OFF (Steady)", 0L, 0L),
-                            Triple("250ms / 1s", 250L, 1000L),
-                            Triple("320ms / 1.4s", 320L, 1400L),
-                            Triple("450ms / 1.5s", 450L, 1500L),
-                            Triple("650ms / 2s", 650L, 2000L)
+                            Triple("180ms / 450ms", 180L, 450L),
+                            Triple("220ms / 500ms", 220L, 500L),
+                            Triple("300ms / 550ms", 300L, 550L),
+                            Triple("450ms / 900ms", 450L, 900L)
                         ).forEach { (label, onMs, offMs) ->
                             val selected = cfg.pulseOnMs == onMs && cfg.pulseOffMs == offMs
                             FilterChip(

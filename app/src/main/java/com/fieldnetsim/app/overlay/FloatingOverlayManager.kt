@@ -54,6 +54,7 @@ class FloatingOverlayManager(
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentStyle: OverlayStyle = OverlayStyle.FIELD_PILL
     private var currentScale: Float = 1.0f
+    private var currentPresetSignature: String = ""
     private var lastStats: EngineStats = EngineStats()
     private val comboInFlight = AtomicBoolean(false)
     private var holdSessionActive = false
@@ -85,8 +86,9 @@ class FloatingOverlayManager(
             lastStats = stats
             val desiredScale = prefs.getOverlayScale()
             val desiredAlpha = prefs.getOverlayAlpha()
+            val desiredPresetSig = SimPresets.ALL.joinToString("|") { "${it.id}:${it.name}" }
 
-            if (rootView != null && currentStyle == style && abs(currentScale - desiredScale) < 0.01f) {
+            if (rootView != null && currentStyle == style && abs(currentScale - desiredScale) < 0.01f && currentPresetSignature == desiredPresetSig) {
                 rootView?.alpha = desiredAlpha
                 refreshMenuButtons()
                 renderStats(stats)
@@ -96,6 +98,7 @@ class FloatingOverlayManager(
             removeOverlayLocked()
             currentStyle = style
             currentScale = desiredScale
+            currentPresetSignature = desiredPresetSig
             drawerOpen = false
             deckCollapsed = false
 
@@ -520,18 +523,18 @@ class FloatingOverlayManager(
         deckBody = body
 
         val btnNorm = makeInstantDeckKey("NORM", 0xFF16A34A.toInt(), supportHoldRelease = false) { onRestoreNormal() }
-        val btnJitter = makeInstantDeckKey("CHOPPY", 0xFFF59E0B.toInt(), supportHoldRelease = true) {
-            val preset = SimPresets.byId("choppy_upload") ?: SimPresets.ALL[1]
+        val btnJitter = makeInstantDeckKey("SMOOTH", 0xFFF59E0B.toInt(), supportHoldRelease = true) {
+            val preset = SimPresets.byId("smooth_desync_med") ?: SimPresets.ALL.getOrElse(2) { SimPresets.ALL.first() }
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)
         }
         val btnLowUp = makeInstantDeckKey("HITCH", 0xFFF97316.toInt(), supportHoldRelease = true) {
-            val preset = SimPresets.byId("hold_dump_loop") ?: SimPresets.ALL[3]
+            val preset = SimPresets.byId("fast_micro_hitch") ?: SimPresets.ALL.getOrElse(3) { SimPresets.ALL.first() }
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)
         }
-        val btnDrop = makeInstantDeckKey("CHAOS", 0xFFDC2626.toInt(), supportHoldRelease = true) {
-            val preset = SimPresets.byId("heavy_chaos") ?: SimPresets.ALL[6]
+        val btnDrop = makeInstantDeckKey("CLUMP", 0xFFA855F7.toInt(), supportHoldRelease = true) {
+            val preset = SimPresets.byId("jiggle_clump") ?: SimPresets.ALL.last()
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)
         }

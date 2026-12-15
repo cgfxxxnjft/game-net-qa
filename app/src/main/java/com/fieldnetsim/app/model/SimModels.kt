@@ -1,5 +1,6 @@
 package com.fieldnetsim.app.model
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class TrafficDirection(val wireValue: String, val label: String) {
@@ -22,7 +23,7 @@ enum class OverlayStyle(val id: String, val label: String, val subtitle: String)
     STREAM_DECK(
         id = "stream_deck",
         label = "QA Quick Dock",
-        subtitle = "4 instant buttons (Normal, Choppy, Hitch, Chaos) right on top of the game"
+        subtitle = "4 instant buttons (Normal, Smooth, Hitch, Clump) right on top of the game"
     );
 
     companion object {
@@ -139,7 +140,7 @@ data class ImpairmentConfig(
         )
 
         fun fromJson(obj: JSONObject): ImpairmentConfig = ImpairmentConfig(
-            enabled = obj.optBoolean("enabled", false),
+            enabled = obj.optBoolean("enabled", true),
             blackout = obj.optBoolean("blackout", false),
             bufferStall = obj.optBoolean("bufferStall", false),
             udpOnly = obj.optBoolean("udpOnly", false),
@@ -174,112 +175,187 @@ data class SimPreset(
     val badgeColorHex: Long,
     val plainEnglishDesc: String,
     val config: ImpairmentConfig
-)
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("shortTag", shortTag)
+        put("badgeColorHex", badgeColorHex)
+        put("plainEnglishDesc", plainEnglishDesc)
+        put("config", config.toJson())
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): SimPreset {
+            val id = obj.optString("id", "ai_preset")
+            val name = obj.optString("name", "AI Preset")
+            val cfgObj = obj.optJSONObject("config") ?: JSONObject()
+            val cfg = ImpairmentConfig.fromJson(cfgObj).copy(
+                enabled = true,
+                presetId = id,
+                presetName = cfgObj.optString("presetName", name)
+            )
+            val colorRaw = obj.opt("badgeColorHex")
+            val colorLong = when (colorRaw) {
+                is Number -> colorRaw.toLong()
+                is String -> colorRaw.removePrefix("0x").removePrefix("#").toLongOrNull(16) ?: 0xFFF59E0BL
+                else -> 0xFFF59E0BL
+            }
+            return SimPreset(
+                id = id,
+                name = name,
+                shortTag = obj.optString("shortTag", "AI"),
+                badgeColorHex = colorLong,
+                plainEnglishDesc = obj.optString("plainEnglishDesc", "Imported AI QA preset."),
+                config = cfg
+            )
+        }
+    }
+}
+
+data class AiProfilePack(
+    val packName: String,
+    val updatedAt: String,
+    val notes: String,
+    val presets: List<SimPreset>
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("packName", packName)
+        put("updatedAt", updatedAt)
+        put("notes", notes)
+        val arr = JSONArray()
+        presets.forEach { arr.put(it.toJson()) }
+        put("presets", arr)
+    }
+
+    companion object {
+        fun fromJson(raw: String): AiProfilePack {
+            val obj = JSONObject(raw)
+            val arr = obj.optJSONArray("presets") ?: JSONArray()
+            val list = mutableListOf<SimPreset>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list += SimPreset.fromJson(item)
+            }
+            if (list.isEmpty()) {
+                throw IllegalArgumentException("AI profile pack contains no presets")
+            }
+            return AiProfilePack(
+                packName = obj.optString("packName", "AI QA Pack"),
+                updatedAt = obj.optString("updatedAt", ""),
+                notes = obj.optString("notes", ""),
+                presets = list
+            )
+        }
+    }
+}
 
 object SimPresets {
-    val ALL: List<SimPreset> = listOf(
+    val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
-            id = "mild_shaky",
-            name = "1. Mild Shaky Baseline",
-            shortTag = "MILD",
+            id = "clean_baseline",
+            name = "1. Clean Baseline (Must Pass)",
+            shortTag = "BASE",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "Everyday slightly shaky Wi-Fi. Team A's aim assist should stay smooth here — if it already slips, there is a big netcode bug.",
+            plainEnglishDesc = "Light everyday Wi-Fi wobble. Team A's aim assist MUST feel 100% smooth here.",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
                 latencyMs = 40,
-                jitterMs = 30,
+                jitterMs = 25,
                 lossPercent = 2.0,
                 burstCorrelation = 0.0,
                 direction = TrafficDirection.BOTH,
                 preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "mild_shaky",
-                presetName = "Mild Baseline"
+                presetId = "clean_baseline",
+                presetName = "Clean Baseline"
             )
         ),
         SimPreset(
-            id = "choppy_upload",
-            name = "2. Choppy Upload (Aim-Assist)",
-            shortTag = "CHOPPY",
-            badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "START HERE: Keeps Team B receiving hits smoothly, while Team B's outgoing movement arrives in choppy clumps. Great for testing aim-assist slip!",
+            id = "smooth_desync_light",
+            name = "2. Smooth Desync — Light",
+            shortTag = "SMOOTH-L",
+            badgeColorHex = 0xFF38BDF8,
+            plainEnglishDesc = "Stays inside PUBG-style character smoothing so Team B looks smooth on Team A's screen while testing subtle hitbox trail & aim-assist slip.",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
-                latencyMs = 70,
-                jitterMs = 75,
-                lossPercent = 8.0,
-                burstCorrelation = 50.0,
+                latencyMs = 65,
+                jitterMs = 45,
+                lossPercent = 4.0,
+                burstCorrelation = 35.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "choppy_upload",
-                presetName = "Choppy Upload"
+                presetId = "smooth_desync_light",
+                presetName = "Smooth Light"
             )
         ),
         SimPreset(
-            id = "out_of_order",
-            name = "3. Out-of-Order Upload (Snap)",
-            shortTag = "REORDER",
-            badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "Scrambles Team B's outgoing movement order so older steps arrive after newer ones — tests if Team B snaps back-and-forth on Team A's screen.",
+            id = "smooth_desync_med",
+            name = "3. Smooth Desync — Sweet Spot ★",
+            shortTag = "SMOOTH",
+            badgeColorHex = 0xFFF59E0B,
+            plainEnglishDesc = "START HERE: Built for PUBG-style netcode. Keeps Team B looking mostly normal while separating visual body from server hitbox on fast left/right strafes!",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
                 latencyMs = 85,
-                jitterMs = 80,
-                lossPercent = 3.0,
-                burstCorrelation = 20.0,
+                jitterMs = 65,
+                lossPercent = 6.0,
+                burstCorrelation = 45.0,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "out_of_order",
-                presetName = "Out-of-Order"
+                presetId = "smooth_desync_med",
+                presetName = "Smooth Sweet"
             )
         ),
         SimPreset(
-            id = "hold_dump_loop",
-            name = "4. Hold & Dump Loop (Hitch)",
+            id = "fast_micro_hitch",
+            name = "4. Fast Micro-Hitch (0.18s / 0.45s)",
             shortTag = "HITCH",
             badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "Holds Team B's outgoing movement for 0.32s then dumps it all at once every 1.7s — copies real bad Wi-Fi / 5G micro-freezes hands-free!",
+            plainEnglishDesc = "Short 0.18s Hold & Dump every 0.45s (no long 1.4s normal gap!). Fast enough to fire 2–3 times inside EVERY 1v1 spray without obvious big teleports.",
             config = ImpairmentConfig(
                 enabled = true,
                 bufferStall = true,
                 udpOnly = true,
                 direction = TrafficDirection.UPLOAD,
-                pulseOnMs = 320L,
-                pulseOffMs = 1400L,
+                pulseOnMs = 180L,
+                pulseOffMs = 450L,
                 autoRecoverMs = 0L,
-                presetId = "hold_dump_loop",
-                presetName = "Hold & Dump"
+                presetId = "fast_micro_hitch",
+                presetName = "Fast Hitch"
             )
         ),
         SimPreset(
-            id = "tiny_drop_loop",
-            name = "5. Micro-Drop Loop (Gaps)",
-            shortTag = "GAPS",
-            badgeColorHex = 0xFFEC4899,
-            plainEnglishDesc = "Silently deletes 0.35s of outgoing movement every 1.7s while staying online — tests if missing chunks make Team B jump and drop aim assist.",
+            id = "jiggle_clump",
+            name = "5. Strong Jiggle Clump (Aim Break)",
+            shortTag = "CLUMP",
+            badgeColorHex = 0xFFA855F7,
+            plainEnglishDesc = "Stronger upload packet clumping + 9% burst loss. Team B stays online and takes damage, while fast strafes heavily stress Team A's aim-assist lock.",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
                 udpOnly = true,
+                latencyMs = 95,
+                jitterMs = 95,
+                lossPercent = 9.0,
+                burstCorrelation = 55.0,
                 direction = TrafficDirection.UPLOAD,
-                pulseOnMs = 350L,
-                pulseOffMs = 1350L,
+                preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "tiny_drop_loop",
-                presetName = "Micro-Drop Loop"
+                presetId = "jiggle_clump",
+                presetName = "Jiggle Clump"
             )
         ),
         SimPreset(
-            id = "choked_upload",
-            name = "6. Squeezed Upload (50 Kbps)",
-            shortTag = "50K UP",
-            badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "Squeezes upload down to a thin 50 Kbps pipe so game movement backs up in line — like someone uploading videos on the same home Wi-Fi.",
+            id = "tight_55k_up",
+            name = "6. Tight Upload Pipe (55 Kbps)",
+            shortTag = "55K UP",
+            badgeColorHex = 0xFF06B6D4,
+            plainEnglishDesc = "Squeezes Team B's upload to 55 Kbps so movement queues up smoothly behind the real player — just like busy home Wi-Fi.",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = false,
@@ -287,35 +363,43 @@ object SimPresets {
                 jitterMs = 35,
                 lossPercent = 3.0,
                 burstCorrelation = 25.0,
-                upBandwidthKbps = 50,
+                upBandwidthKbps = 55,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "choked_upload",
-                presetName = "50k Squeezed"
+                presetId = "tight_55k_up",
+                presetName = "55k Upload"
             )
         ),
         SimPreset(
-            id = "heavy_chaos",
-            name = "7. Heavy Upload Chaos (Stress)",
-            shortTag = "CHAOS",
+            id = "heavy_hitch_stress",
+            name = "7. Visible Snap Stress (0.30s / 0.55s)",
+            shortTag = "SNAP",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "Heavy continuous bad upload stress test (clumped jitter + 15% burst loss) while Team B stays connected — finds the exact breaking point.",
+            plainEnglishDesc = "Heavy upper-limit test: 0.30s Hold & Dump every 0.55s. Finds the breaking point where smoothing gives up and Team B visibly jumps.",
             config = ImpairmentConfig(
                 enabled = true,
+                bufferStall = true,
                 udpOnly = true,
-                latencyMs = 110,
-                jitterMs = 150,
-                lossPercent = 15.0,
-                burstCorrelation = 55.0,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = true,
+                pulseOnMs = 300L,
+                pulseOffMs = 550L,
                 autoRecoverMs = 0L,
-                presetId = "heavy_chaos",
-                presetName = "Upload Chaos"
+                presetId = "heavy_hitch_stress",
+                presetName = "Snap Stress"
             )
         )
     )
+
+    @Volatile
+    private var overridePresets: List<SimPreset>? = null
+
+    val ALL: List<SimPreset>
+        get() = overridePresets ?: BUILT_IN
+
+    fun setCloudPresets(presets: List<SimPreset>?) {
+        overridePresets = if (presets.isNullOrEmpty()) null else presets
+    }
 
     fun byId(id: String): SimPreset? = ALL.firstOrNull { it.id == id }
 }

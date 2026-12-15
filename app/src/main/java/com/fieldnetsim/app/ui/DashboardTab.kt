@@ -53,6 +53,7 @@ import com.fieldnetsim.app.ui.theme.CardDark
 import com.fieldnetsim.app.ui.theme.CardElevated
 import com.fieldnetsim.app.ui.theme.TextMuted
 import com.fieldnetsim.app.ui.theme.TextPrimary
+import com.fieldnetsim.app.update.AiSyncUiState
 import com.fieldnetsim.app.update.UpdateUiState
 
 @Composable
@@ -62,6 +63,9 @@ fun DashboardTab(
     onRequestOverlayPermission: () -> Unit
 ) {
     val stats by vm.stats.collectAsState()
+    val presets by vm.presetsList.collectAsState()
+    val cloudPackLabel by vm.cloudPackLabel.collectAsState()
+    val aiSyncState by vm.aiSyncState.collectAsState()
     val selectedPresetId by vm.selectedPresetId.collectAsState()
     val overlayEnabled by vm.overlayEnabled.collectAsState()
     val overlayStyle by vm.overlayStyle.collectAsState()
@@ -127,6 +131,18 @@ fun DashboardTab(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+        }
+
+        // Auto-detected Update Banner right at the TOP!
+        if (updateState is UpdateUiState.UpdateAvailable || updateState is UpdateUiState.Downloading || updateState is UpdateUiState.ReadyToInstall) {
+            item {
+                InAppUpdaterCard(
+                    updateState = updateState,
+                    onCheckUpdates = { vm.checkForUpdates() },
+                    onDownloadUpdate = { vm.downloadAndInstallUpdate(it) },
+                    onInstallNow = { vm.installDownloadedUpdate() }
+                )
             }
         }
 
@@ -372,6 +388,95 @@ fun DashboardTab(
             }
         }
 
+        // 1-Tap Pull Latest AI Profiles Card (No APK reinstall needed!)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = BorderStroke(1.dp, AccentPurple.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pull Latest AI Test Profiles",
+                                color = AccentPurple,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (cloudPackLabel != null) {
+                                    "Loaded pack: $cloudPackLabel"
+                                } else {
+                                    "Tap once to import new customized AI presets straight into your app & floating pill!"
+                                },
+                                color = TextMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    when (val sync = aiSyncState) {
+                        is AiSyncUiState.Pulling -> {
+                            Text("Pulling AI presets...", color = AccentPurple, fontSize = 12.sp)
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AccentPurple)
+                        }
+                        is AiSyncUiState.Pulled -> {
+                            Text(
+                                text = "Imported ${sync.count} AI presets (${sync.packName}) ✓",
+                                color = AccentGreen,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        is AiSyncUiState.Error -> {
+                            Text(
+                                text = "Pull failed: ${sync.message}",
+                                color = Color(0xFFFCA5A5),
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        AiSyncUiState.Idle -> {}
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { vm.pullAiProfiles() },
+                            enabled = aiSyncState !is AiSyncUiState.Pulling,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentPurple,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Pull AI Profiles", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        if (cloudPackLabel != null) {
+                            OutlinedButton(
+                                onClick = { vm.resetBuiltInPresets() },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Reset", color = TextPrimary, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(
                 text = "One-Tap Game QA Presets",
@@ -381,13 +486,13 @@ fun DashboardTab(
                 modifier = Modifier.padding(top = 4.dp)
             )
             Text(
-                text = "Start with #1 Baseline, then test #2 Choppy Upload and #4 Hold & Dump during a 1v1.",
+                text = "Start with #3 Smooth Desync — Sweet Spot or #4 Fast Micro-Hitch (0.18s / 0.45s).",
                 color = TextMuted,
                 fontSize = 12.sp
             )
         }
 
-        items(vm.presets(), key = { it.id }) { preset ->
+        items(presets, key = { it.id }) { preset ->
             PresetCard(
                 preset = preset,
                 isArmed = selectedPresetId == preset.id,
