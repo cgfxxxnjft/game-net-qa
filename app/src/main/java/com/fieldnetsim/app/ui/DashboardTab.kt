@@ -383,6 +383,29 @@ fun DashboardTab(
                             MetricTile("Passed", "${stats.totalPackets}", TextPrimary)
                             MetricTile("Dropped", "${stats.totalDropped}", if (stats.totalDropped > 0) AccentRed else TextMuted)
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val udpLabel = if (stats.avgUpPacketBytes > 0) {
+                                "${stats.udpUpPps.toInt()}/s (${stats.avgUpPacketBytes}B)"
+                            } else {
+                                "${stats.udpUpPps.toInt()}/s"
+                            }
+                            MetricTile("UDP Up", udpLabel, AccentPurple)
+                            MetricTile("TCP Up", "${stats.tcpUpPps.toInt()}/s", TextMuted)
+                            MetricTile(
+                                "Added Ping",
+                                "+${stats.addedDelayAvgMs}ms",
+                                if (stats.addedDelayAvgMs > 85) AccentRed else AccentAmber
+                            )
+                            MetricTile(
+                                "Peak Spike",
+                                "+${stats.addedDelayPeakMs}ms",
+                                if (stats.addedDelayPeakMs > 160) AccentRed else AccentBlue
+                            )
+                        }
                     }
                 }
             }

@@ -85,9 +85,20 @@
    * Add cache-busting to `Pull AI Profiles` (`?t=timestamp`) for instant 1-second cloud sync.
    * Add a dedicated **persistent release signing key** (`signing/gamenetqa-release.jks`) so after one clean upgrade, all future APK updates work 1-tap inside the app forever.
 
+### Step E — `GameNet QA v1.2.0` + `Pack v3` (`Anti-Aim-Assist Low-Ping Engine Upgrade`)
+* *Targeted upgrade to existing Go engine + Android UI (no rebuild from scratch; 13/13 Go tests + Kotlin unit tests passing):*
+  1. **Keep-Latest Micro-Hold (`stallKeepLatest`):** Holds briefly (`80–170ms`), drops stale intermediate steps, and fires only the newest 1–2 packets immediately (`0ms` trailing lag) so Team B stays responsive behind cover while Team A loses smooth tracking.
+  2. **Randomized Pulse Timing (`pulseJitterMs`):** Unpredictable ON/OFF durations prevent Team A's adaptive smoother from locking onto a fixed rhythm.
+  3. **Layered Pulse (`layerPulseOnBase`):** Keeps light low-ping 2-speed wobble active during short OFF gaps — eliminates `v1.1.0`'s `0.45s` completely clean spray window.
+  4. **Two-Speed Bimodal Jitter (`bimodalJitter`) + Hard Delay Cap (`maxAddedDelayMs`):** Eliminates the boring bell-curve middle AND prevents `PreserveOrder` from ratcheting ping up to `+200ms`.
+  5. **Live Game Traffic & Real Added-Delay Telemetry (`DashboardTab`):** Shows live `UDP Up pps (avg bytes)`, `TCP Up pps`, `Added Ping (avg ms)`, and `Peak Spike (ms)` on the Control tab.
+  6. **App Quality Fixes:** Flushes held packets on direct preset switches, cache-busts `Pull AI Profiles` + Update checks for 1-second sync, and dynamically syncs Quick Dock button labels to live presets.
+
 ---
 
-## 3. Current Next Step (Waiting for User Direction)
+## 3. Current Next Step (Live 2-Phone QA on `v1.2.0`)
 
-* Confirm whether Team B is **already physically connecting to a European server** right now (so NA → EU base ping is already live) OR if both phones are currently on a **local/nearby server** and `GameNet QA` needs to simulate the NA → EU cross-Atlantic ping too.
-* Push clean **Pack v3** to `releases/ai_profiles.json` for instant 1-tap `Pull AI Profiles` testing inside the current `v1.1.0` APK (and/or build `v1.2.0` if user wants the engine & updater upgrades).
+* Uninstall `v1.1.0` once on Samsung Galaxy A15 and install `v1.2.0` (`GameNetQA-arm64.apk`).
+* Start with **`#3 Keep-Latest Snap — Sweet Spot ★`** (Download stays 100% clean) and note both:
+  1. What **Live Traffic Monitor** reports (`UDP Up /s`, `TCP Up /s`, `Added Ping`, `Peak Spike`).
+  2. How Team A's aim assist & instant-kill rate behave vs. Team B's cover survival across `#3 Snap Sweet Spot`, `#4 Random Micro-Hitch`, `#5 Two-Speed Spike`, `#6 Zero-Ping Burst Drops`, and (if live monitor shows TCP gameplay) `#7 Keep-Latest Snap (All Traffic)`.

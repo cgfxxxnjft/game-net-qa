@@ -522,18 +522,22 @@ class FloatingOverlayManager(
         }
         deckBody = body
 
+        val pSmooth = SimPresets.byId("smooth_desync_med") ?: SimPresets.ALL.getOrElse(2) { SimPresets.ALL.first() }
+        val pHitch = SimPresets.byId("fast_micro_hitch") ?: SimPresets.ALL.getOrElse(3) { SimPresets.ALL.first() }
+        val pClump = SimPresets.byId("jiggle_clump") ?: SimPresets.ALL.last()
+
         val btnNorm = makeInstantDeckKey("NORM", 0xFF16A34A.toInt(), supportHoldRelease = false) { onRestoreNormal() }
-        val btnJitter = makeInstantDeckKey("SMOOTH", 0xFFF59E0B.toInt(), supportHoldRelease = true) {
+        val btnJitter = makeInstantDeckKey(pSmooth.shortTag, 0xFFF59E0B.toInt(), supportHoldRelease = true) {
             val preset = SimPresets.byId("smooth_desync_med") ?: SimPresets.ALL.getOrElse(2) { SimPresets.ALL.first() }
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)
         }
-        val btnLowUp = makeInstantDeckKey("HITCH", 0xFFF97316.toInt(), supportHoldRelease = true) {
+        val btnLowUp = makeInstantDeckKey(pHitch.shortTag, 0xFFF97316.toInt(), supportHoldRelease = true) {
             val preset = SimPresets.byId("fast_micro_hitch") ?: SimPresets.ALL.getOrElse(3) { SimPresets.ALL.first() }
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)
         }
-        val btnDrop = makeInstantDeckKey("CLUMP", 0xFFA855F7.toInt(), supportHoldRelease = true) {
+        val btnDrop = makeInstantDeckKey(pClump.shortTag, 0xFFA855F7.toInt(), supportHoldRelease = true) {
             val preset = SimPresets.byId("jiggle_clump") ?: SimPresets.ALL.last()
             prefs.setSelectedPresetId(preset.id)
             onApplyConfig(preset.config)

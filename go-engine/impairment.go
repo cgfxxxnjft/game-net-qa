@@ -14,9 +14,13 @@ type Config struct {
 	Enabled           bool    `json:"enabled"`
 	Blackout          bool    `json:"blackout"`
 	BufferStall       bool    `json:"bufferStall"`       // Hold packets during stall, then dump them in a burst
+	StallKeepLatest   int     `json:"stallKeepLatest"`   // 0 = dump all held packets; >0 = drop stale middle steps and emit only newest N packets
 	UdpOnly           bool    `json:"udpOnly"`           // Only impair UDP gameplay traffic (keeps TCP heartbeats & DNS clean)
 	LatencyMs         int     `json:"latencyMs"`         // Base delay in ms (Upload delay in asymmetric mode)
-	JitterMs          int     `json:"jitterMs"`          // Random +/- variation in ms (Upload jitter in asymmetric mode)
+	JitterMs          int     `json:"jitterMs"`          // Random +/- variation in ms (or spike amplitude in bimodal mode)
+	BimodalJitter     bool    `json:"bimodalJitter"`     // 2-speed fast-vs-spike jitter (eliminates boring bell-curve middle)
+	SpikeProbPercent  float64 `json:"spikeProbPercent"`  // Probability (0..95%) of hitting a spike in bimodal mode (default 35%)
+	MaxAddedDelayMs   int     `json:"maxAddedDelayMs"`   // 0 = uncapped; >0 = hard cap preventing PreserveOrder ping-ratchet bloat
 	LossPercent       float64 `json:"lossPercent"`       // Packet loss 0..100 (Upload loss in asymmetric mode)
 	BurstCorrelation  float64 `json:"burstCorrelation"`  // Burstiness 0..85 (Gilbert-Elliott correlation)
 	DupPercent        float64 `json:"dupPercent"`        // Packet duplication 0..25%
@@ -28,6 +32,8 @@ type Config struct {
 	AutoRecoverMs     int64   `json:"autoRecoverMs"`     // 0 = manual, >0 = auto turn off after X ms
 	PulseOnMs         int64   `json:"pulseOnMs"`         // >0 = repeating pulse ON duration in ms (hands-free mini-hitch loop)
 	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
+	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
+	LayerPulseOnBase  bool    `json:"layerPulseOnBase"`  // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
 	AsymmetricMode    bool    `json:"asymmetricMode"`    // Independent upload vs download latency/jitter/loss
 	DownLatencyMs     int     `json:"downLatencyMs"`
 	DownJitterMs      int     `json:"downJitterMs"`
@@ -58,12 +64,23 @@ type Stats struct {
 	DownKbps           float64 `json:"downKbps"`
 	ActiveTcpConns     int64   `json:"activeTcpConns"`
 	ActiveUdpSessions  int64   `json:"activeUdpSessions"`
+	UdpUpPps           float64 `json:"udpUpPps"`
+	TcpUpPps           float64 `json:"tcpUpPps"`
+	AvgUpPacketBytes   int     `json:"avgUpPacketBytes"`
+	AddedDelayAvgMs    int     `json:"addedDelayAvgMs"`
+	AddedDelayPeakMs   int     `json:"addedDelayPeakMs"`
 }
 
 type scheduledPacket struct {
-	data      []byte
-	releaseAt time.Time
-	seq       uint64
+	data       []byte
+	enqueuedAt time.Time
+	releaseAt  time.Time
+	seq        uint64
+}
+
+type heldPacket struct {
+	data       []byte
+	enqueuedAt time.Time
 }
 
 type packetHeap []scheduledPacket
@@ -130,15 +147,30 @@ func isGameUdpPacket(pkt []byte) bool {
 	}
 }
 
+// isTcpPacket returns true if pkt is an IPv4 or IPv6 TCP packet.
+func isTcpPacket(pkt []byte) bool {
+	if len(pkt) < 20 {
+		return false
+	}
+	switch pkt[0] >> 4 {
+	case 4:
+		return pkt[9] == 6 // IPPROTO_TCP
+	case 6:
+		return len(pkt) >= 40 && pkt[6] == 6
+	default:
+		return false
+	}
+}
+
 // ShaperPipe handles one direction (upload or download) with fast zero-overhead passthrough
-// when impairment is OFF, and realistic drop/hold-dump/loss/bandwidth/latency/jitter when ON.
+// when impairment is OFF, and realistic drop/hold-dump/keep-latest/loss/bandwidth/latency/jitter when ON.
 type ShaperPipe struct {
 	isUpload bool
 	emit     func([]byte)
 
 	mu            sync.Mutex
 	heap          packetHeap
-	heldPackets   [][]byte // Packets buffered during Hold-and-Dump stall phase
+	heldPackets   []heldPacket // Packets buffered during Hold-and-Dump / Keep-Latest stall phase
 	seq           uint64
 	nextWireFree  time.Time
 	lastReleaseAt time.Time
@@ -151,6 +183,14 @@ type ShaperPipe struct {
 	packetsPassed  atomic.Uint64
 	packetsDropped atomic.Uint64
 	bytesPassed    atomic.Uint64
+
+	// Live traffic & real added-delay diagnostics
+	udpSeenPkts  atomic.Uint64
+	udpSeenBytes atomic.Uint64
+	tcpSeenPkts  atomic.Uint64
+	delaySumUs   atomic.Int64
+	delayCount   atomic.Int64
+	delayPeakUs  atomic.Int64
 }
 
 func NewShaperPipe(isUpload bool, emit func([]byte)) *ShaperPipe {
@@ -180,8 +220,31 @@ func (p *ShaperPipe) Stop() {
 	p.mu.Unlock()
 }
 
-// FlushHeld releases any packets held in Hold-and-Dump stall mode as a realistic clump.
-func (p *ShaperPipe) FlushHeld() {
+func (p *ShaperPipe) recordEmitDelay(enqueuedAt time.Time) {
+	if enqueuedAt.IsZero() {
+		p.delayCount.Add(1)
+		return
+	}
+	us := time.Since(enqueuedAt).Microseconds()
+	if us < 0 {
+		us = 0
+	}
+	p.delaySumUs.Add(us)
+	p.delayCount.Add(1)
+	for {
+		cur := p.delayPeakUs.Load()
+		if us <= cur {
+			break
+		}
+		if p.delayPeakUs.CompareAndSwap(cur, us) {
+			break
+		}
+	}
+}
+
+// FlushHeld releases packets held in Hold-and-Dump stall mode.
+// When keepLatest > 0, stale middle steps are dropped and only the newest keepLatest packets fire immediately!
+func (p *ShaperPipe) FlushHeld(keepLatest int) {
 	p.mu.Lock()
 	if len(p.heldPackets) == 0 {
 		p.mu.Unlock()
@@ -191,36 +254,44 @@ func (p *ShaperPipe) FlushHeld() {
 	p.heldPackets = nil
 	p.mu.Unlock()
 
-	for _, pkt := range flushed {
+	if keepLatest > 0 && len(flushed) > keepLatest {
+		dropped := uint64(len(flushed) - keepLatest)
+		p.packetsDropped.Add(dropped)
+		flushed = flushed[len(flushed)-keepLatest:]
+	}
+
+	for _, hp := range flushed {
 		p.packetsPassed.Add(1)
-		p.bytesPassed.Add(uint64(len(pkt)))
-		p.emit(pkt)
+		p.bytesPassed.Add(uint64(len(hp.data)))
+		p.recordEmitDelay(hp.enqueuedAt)
+		p.emit(hp.data)
 	}
 }
 
 // FlushNow releases all held and queued packets immediately and resets virtual wire timers
-// so recovering back to NORMAL feels instant with zero lingering backlog.
+// so recovering back to NORMAL or switching presets feels instant with zero lingering backlog.
 func (p *ShaperPipe) FlushNow() {
 	p.mu.Lock()
 	p.nextWireFree = time.Time{}
 	p.lastReleaseAt = time.Time{}
 	p.inBurstLoss = false
 
-	var flushed [][]byte
+	var flushed []heldPacket
 	if len(p.heldPackets) > 0 {
 		flushed = append(flushed, p.heldPackets...)
 		p.heldPackets = nil
 	}
 	for len(p.heap) > 0 {
 		item := heap.Pop(&p.heap).(scheduledPacket)
-		flushed = append(flushed, item.data)
+		flushed = append(flushed, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt})
 	}
 	p.mu.Unlock()
 
-	for _, pkt := range flushed {
+	for _, hp := range flushed {
 		p.packetsPassed.Add(1)
-		p.bytesPassed.Add(uint64(len(pkt)))
-		p.emit(pkt)
+		p.bytesPassed.Add(uint64(len(hp.data)))
+		p.recordEmitDelay(hp.enqueuedAt)
+		p.emit(hp.data)
 	}
 }
 
@@ -229,24 +300,37 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		return
 	}
 
-	// Fast path: impairment disabled, pulse in OFF gap, or does not apply to this direction.
-	if !cfg.Enabled || !pulsePhaseOn || !p.appliesToDirection(cfg) {
+	// Lightweight protocol telemetry (UDP gameplay vs TCP) for live dashboard diagnostics.
+	isUdpGame := isGameUdpPacket(pkt)
+	if isUdpGame {
+		p.udpSeenPkts.Add(1)
+		p.udpSeenBytes.Add(uint64(len(pkt)))
+	} else if isTcpPacket(pkt) {
+		p.tcpSeenPkts.Add(1)
+	}
+
+	// Fast path: impairment disabled, wrong direction, or non-layered pulse in OFF gap.
+	if !cfg.Enabled || !p.appliesToDirection(cfg) || (!pulsePhaseOn && !cfg.LayerPulseOnBase) {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(pkt)))
+		p.delayCount.Add(1)
 		p.emit(pkt)
 		return
 	}
 
 	// Optional Game-Only (UDP) filter: keep TCP match heartbeats & DNS completely clean!
-	if cfg.UdpOnly && !isGameUdpPacket(pkt) {
+	if cfg.UdpOnly && !isUdpGame {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(pkt)))
+		p.delayCount.Add(1)
 		p.emit(pkt)
 		return
 	}
 
-	// Stage 1A: Hold-and-Dump Stall (buffer packets until stall ends, then burst-release!).
-	if cfg.BufferStall {
+	now := time.Now()
+
+	// Stage 1A: Hold-and-Dump / Keep-Latest Stall (only active during pulsePhaseOn).
+	if cfg.BufferStall && pulsePhaseOn {
 		p.mu.Lock()
 		if len(p.heldPackets) >= maxQueuedPackets {
 			p.mu.Unlock()
@@ -255,13 +339,13 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		}
 		pktCopy := make([]byte, len(pkt))
 		copy(pktCopy, pkt)
-		p.heldPackets = append(p.heldPackets, pktCopy)
+		p.heldPackets = append(p.heldPackets, heldPacket{data: pktCopy, enqueuedAt: now})
 		p.mu.Unlock()
 		return
 	}
 
-	// Stage 1B: Silent Blackout (drop 100% silently; TUN stays UP so OS stays connected).
-	if cfg.Blackout {
+	// Stage 1B: Silent Blackout (only active during pulsePhaseOn; TUN stays UP so OS stays connected).
+	if cfg.Blackout && pulsePhaseOn {
 		p.packetsDropped.Add(1)
 		return
 	}
@@ -277,8 +361,6 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		p.packetsDropped.Add(1)
 		return
 	}
-
-	now := time.Now()
 
 	// Stage 3: Bandwidth Cap (virtual wire serialization + bounded tail-drop queue).
 	baseDeparture := now
@@ -302,9 +384,24 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		p.nextWireFree = time.Time{}
 	}
 
-	// Stage 4: Latency + Jitter.
+	// Stage 4: Latency + Jitter (Standard Triangular or 2-Speed Bimodal).
 	delayMs := latMs
-	if jitMs > 0 {
+	if cfg.BimodalJitter && jitMs > 0 {
+		spikeProb := cfg.SpikeProbPercent
+		if spikeProb <= 0 {
+			spikeProb = 35.0
+		} else if spikeProb > 95.0 {
+			spikeProb = 95.0
+		}
+		if p.rng.Float64() < (spikeProb / 100.0) {
+			// Sharp micro-spike with light +/-15% organic fuzz (no smooth boring middle).
+			fuzz := 0.85 + p.rng.Float64()*0.30
+			delayMs = latMs + jitMs*fuzz
+		} else {
+			// Fast packet stays near low base latency with tiny 0..4ms organic variance.
+			delayMs = latMs + p.rng.Float64()*4.0
+		}
+	} else if jitMs > 0 {
 		// Triangular distribution in [-jitMs, +jitMs] feels natural like real wireless jitter.
 		u := (p.rng.Float64() + p.rng.Float64()) - 1.0 // range [-1, +1]
 		delayMs += u * jitMs
@@ -317,6 +414,13 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 	if cfg.PreserveOrder && releaseAt.Before(p.lastReleaseAt) {
 		releaseAt = p.lastReleaseAt
 	}
+	// Optional hard ceiling stops PreserveOrder/queue ratchet from inflating ping into dying-behind-cover levels.
+	if cfg.MaxAddedDelayMs > 0 {
+		maxRel := now.Add(time.Duration(cfg.MaxAddedDelayMs) * time.Millisecond)
+		if releaseAt.After(maxRel) {
+			releaseAt = maxRel
+		}
+	}
 	p.lastReleaseAt = releaseAt
 
 	// Optional Packet Duplication (clones packet with a tiny 3-15ms offset).
@@ -327,6 +431,7 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		p.mu.Unlock()
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(pkt)))
+		p.delayCount.Add(1)
 		p.emit(pkt)
 		return
 	}
@@ -342,9 +447,10 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 	copy(pktCopy, pkt)
 	p.seq++
 	heap.Push(&p.heap, scheduledPacket{
-		data:      pktCopy,
-		releaseAt: releaseAt,
-		seq:       p.seq,
+		data:       pktCopy,
+		enqueuedAt: now,
+		releaseAt:  releaseAt,
+		seq:        p.seq,
 	})
 
 	if shouldDup && len(p.heap) < maxQueuedPackets {
@@ -353,9 +459,10 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		dupOffset := time.Duration(3+p.rng.Intn(13)) * time.Millisecond
 		p.seq++
 		heap.Push(&p.heap, scheduledPacket{
-			data:      dupCopy,
-			releaseAt: releaseAt.Add(dupOffset),
-			seq:       p.seq,
+			data:       dupCopy,
+			enqueuedAt: now,
+			releaseAt:  releaseAt.Add(dupOffset),
+			seq:        p.seq,
 		})
 	}
 	p.mu.Unlock()
@@ -440,7 +547,7 @@ func (p *ShaperPipe) drainLoop() {
 	defer timer.Stop()
 
 	for {
-		var due [][]byte
+		var due []heldPacket
 		var waitDur time.Duration
 		hasNext := false
 
@@ -448,7 +555,7 @@ func (p *ShaperPipe) drainLoop() {
 		now := time.Now()
 		for len(p.heap) > 0 && !p.heap[0].releaseAt.After(now) {
 			item := heap.Pop(&p.heap).(scheduledPacket)
-			due = append(due, item.data)
+			due = append(due, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt})
 		}
 		if len(p.heap) > 0 {
 			hasNext = true
@@ -459,10 +566,11 @@ func (p *ShaperPipe) drainLoop() {
 		}
 		p.mu.Unlock()
 
-		for _, pkt := range due {
+		for _, hp := range due {
 			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(len(pkt)))
-			p.emit(pkt)
+			p.bytesPassed.Add(uint64(len(hp.data)))
+			p.recordEmitDelay(hp.enqueuedAt)
+			p.emit(hp.data)
 		}
 
 		if hasNext {
@@ -490,7 +598,7 @@ func (p *ShaperPipe) drainLoop() {
 }
 
 // ImpairmentController coordinates upload/download shapers, exact millisecond auto-recovery,
-// repeating periodic micro-stall pulses, and live throughput calculation.
+// randomized periodic micro-stall pulses, and live throughput + latency telemetry.
 type ImpairmentController struct {
 	mu              sync.RWMutex
 	cfg             Config
@@ -499,6 +607,7 @@ type ImpairmentController struct {
 	totalRecoverMs  int64
 	pulseTimer      *time.Timer
 	pulsePhaseOn    bool
+	pulseRng        *rand.Rand
 	timerGen        uint64
 	onStateChange   func()
 
@@ -508,15 +617,25 @@ type ImpairmentController struct {
 	activeTcp atomic.Int64
 	activeUdp atomic.Int64
 
-	rateMu        sync.Mutex
-	lastSampleAt  time.Time
-	lastBytesUp   uint64
-	lastBytesDown uint64
-	upKbps        float64
-	downKbps      float64
+	rateMu           sync.Mutex
+	lastSampleAt     time.Time
+	lastBytesUp      uint64
+	lastBytesDown    uint64
+	upKbps           float64
+	downKbps         float64
+	lastDiagAt       time.Time
+	lastUdpUpPkts    uint64
+	lastUdpUpBytes   uint64
+	lastTcpUpPkts    uint64
+	udpUpPps         float64
+	tcpUpPps         float64
+	avgUpPacketBytes int
+	addedDelayAvgMs  int
+	addedDelayPeakMs int
 }
 
 func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()) *ImpairmentController {
+	now := time.Now()
 	c := &ImpairmentController{
 		cfg: Config{
 			Enabled:       false,
@@ -526,12 +645,26 @@ func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()
 			PresetName:    "Normal",
 		},
 		pulsePhaseOn:  true,
+		pulseRng:      rand.New(rand.NewSource(now.UnixNano() ^ 0x7f4a7c15)),
 		onStateChange: onStateChange,
-		lastSampleAt:  time.Now(),
+		lastSampleAt:  now,
+		lastDiagAt:    now,
 	}
 	c.Upload = NewShaperPipe(true, emitUp)
 	c.Download = NewShaperPipe(false, emitDown)
 	return c
+}
+
+func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.Duration {
+	durMs := baseMs
+	if jitterMs > 0 {
+		span := jitterMs*2 + 1
+		durMs += c.pulseRng.Int63n(span) - jitterMs
+	}
+	if durMs < 25 {
+		durMs = 25
+	}
+	return time.Duration(durMs) * time.Millisecond
 }
 
 func (c *ImpairmentController) Stop() {
@@ -573,6 +706,18 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.JitterMs < 0 {
 		cfg.JitterMs = 0
 	}
+	if cfg.MaxAddedDelayMs < 0 {
+		cfg.MaxAddedDelayMs = 0
+	}
+	if cfg.StallKeepLatest < 0 {
+		cfg.StallKeepLatest = 0
+	}
+	if cfg.SpikeProbPercent < 0 {
+		cfg.SpikeProbPercent = 0
+	}
+	if cfg.SpikeProbPercent > 95 {
+		cfg.SpikeProbPercent = 95
+	}
 	if cfg.DownLatencyMs < 0 {
 		cfg.DownLatencyMs = 0
 	}
@@ -606,9 +751,15 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.PulseOffMs < 0 {
 		cfg.PulseOffMs = 0
 	}
+	if cfg.PulseJitterMs < 0 {
+		cfg.PulseJitterMs = 0
+	}
 
 	c.mu.Lock()
 	wasEnabled := c.cfg.Enabled
+	prevPresetId := c.cfg.PresetId
+	prevBufferStall := c.cfg.BufferStall
+	prevBlackout := c.cfg.Blackout
 	c.cfg = cfg
 	c.timerGen++
 	gen := c.timerGen
@@ -636,7 +787,7 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 
 	if cfg.Enabled && cfg.PulseOnMs > 0 && cfg.PulseOffMs > 0 {
 		c.pulsePhaseOn = true
-		dur := time.Duration(cfg.PulseOnMs) * time.Millisecond
+		dur := c.nextPulseDurLocked(cfg.PulseOnMs, cfg.PulseJitterMs)
 		c.pulseTimer = time.AfterFunc(dur, func() {
 			c.togglePulse(gen)
 		})
@@ -645,8 +796,8 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	cb := c.onStateChange
 	c.mu.Unlock()
 
-	// If turning OFF, flush held & queued packets immediately for crisp recovery.
-	if wasEnabled && !cfg.Enabled {
+	// Flush held & queued packets both on turning OFF and when switching presets/modes live!
+	if wasEnabled && (!cfg.Enabled || cfg.PresetId != prevPresetId || cfg.BufferStall != prevBufferStall || cfg.Blackout != prevBlackout) {
 		c.Upload.FlushNow()
 		c.Download.FlushNow()
 	}
@@ -664,20 +815,22 @@ func (c *ImpairmentController) togglePulse(gen uint64) {
 	}
 	c.pulsePhaseOn = !c.pulsePhaseOn
 	nowOn := c.pulsePhaseOn
-	nextMs := c.cfg.PulseOffMs
+	keepLatest := c.cfg.StallKeepLatest
+	baseMs := c.cfg.PulseOffMs
 	if nowOn {
-		nextMs = c.cfg.PulseOnMs
+		baseMs = c.cfg.PulseOnMs
 	}
-	c.pulseTimer = time.AfterFunc(time.Duration(nextMs)*time.Millisecond, func() {
+	nextDur := c.nextPulseDurLocked(baseMs, c.cfg.PulseJitterMs)
+	c.pulseTimer = time.AfterFunc(nextDur, func() {
 		c.togglePulse(gen)
 	})
 	cb := c.onStateChange
 	c.mu.Unlock()
 
-	// When exiting a Hold-and-Dump stall pulse into the normal gap, dump all held packets as a burst!
+	// When exiting a Hold-and-Dump / Keep-Latest stall pulse, release held packets!
 	if !nowOn {
-		c.Upload.FlushHeld()
-		c.Download.FlushHeld()
+		c.Upload.FlushHeld(keepLatest)
+		c.Download.FlushHeld(keepLatest)
 	}
 
 	if cb != nil {
@@ -731,6 +884,9 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 
 	bytesUp := c.Upload.bytesPassed.Load()
 	bytesDown := c.Download.bytesPassed.Load()
+	udpUpPkts := c.Upload.udpSeenPkts.Load()
+	udpUpBytes := c.Upload.udpSeenBytes.Load()
+	tcpUpPkts := c.Upload.tcpSeenPkts.Load()
 
 	c.rateMu.Lock()
 	now := time.Now()
@@ -742,8 +898,41 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.lastBytesDown = bytesDown
 		c.lastSampleAt = now
 	}
+	diagDt := now.Sub(c.lastDiagAt).Seconds()
+	if diagDt >= 0.45 {
+		dUdp := udpUpPkts - c.lastUdpUpPkts
+		dUdpBytes := udpUpBytes - c.lastUdpUpBytes
+		dTcp := tcpUpPkts - c.lastTcpUpPkts
+		c.udpUpPps = float64(dUdp) / diagDt
+		c.tcpUpPps = float64(dTcp) / diagDt
+		if dUdp > 0 {
+			c.avgUpPacketBytes = int(dUdpBytes / dUdp)
+		} else {
+			c.avgUpPacketBytes = 0
+		}
+		c.lastUdpUpPkts = udpUpPkts
+		c.lastUdpUpBytes = udpUpBytes
+		c.lastTcpUpPkts = tcpUpPkts
+
+		dSumUs := c.Upload.delaySumUs.Swap(0)
+		dCount := c.Upload.delayCount.Swap(0)
+		dPeakUs := c.Upload.delayPeakUs.Swap(0)
+		if dCount > 0 {
+			c.addedDelayAvgMs = int((dSumUs / dCount) / 1000)
+			c.addedDelayPeakMs = int(dPeakUs / 1000)
+		} else {
+			c.addedDelayAvgMs = 0
+			c.addedDelayPeakMs = 0
+		}
+		c.lastDiagAt = now
+	}
 	upKbps := c.upKbps
 	downKbps := c.downKbps
+	udpUpPps := c.udpUpPps
+	tcpUpPps := c.tcpUpPps
+	avgUpBytes := c.avgUpPacketBytes
+	delayAvgMs := c.addedDelayAvgMs
+	delayPeakMs := c.addedDelayPeakMs
 	c.rateMu.Unlock()
 
 	return Stats{
@@ -766,5 +955,10 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		DownKbps:           downKbps,
 		ActiveTcpConns:     c.activeTcp.Load(),
 		ActiveUdpSessions:  c.activeUdp.Load(),
+		UdpUpPps:           udpUpPps,
+		TcpUpPps:           tcpUpPps,
+		AvgUpPacketBytes:   avgUpBytes,
+		AddedDelayAvgMs:    delayAvgMs,
+		AddedDelayPeakMs:   delayPeakMs,
 	}
 }

@@ -74,7 +74,7 @@ object AppUpdater {
         "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json"
 
     fun checkLatestRelease(): ReleaseManifest {
-        val conn = openFollowingRedirects(MANIFEST_URL)
+        val conn = openFollowingRedirects("$MANIFEST_URL?t=${System.currentTimeMillis()}", noCache = true)
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -88,7 +88,7 @@ object AppUpdater {
     }
 
     fun fetchAiProfilePack(): com.fieldnetsim.app.model.AiProfilePack {
-        val conn = openFollowingRedirects(AI_PROFILES_URL)
+        val conn = openFollowingRedirects("$AI_PROFILES_URL?t=${System.currentTimeMillis()}", noCache = true)
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -178,7 +178,7 @@ object AppUpdater {
 
     fun currentVersionLabel(): String = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
 
-    private fun openFollowingRedirects(startUrl: String, maxHops: Int = 6): HttpURLConnection {
+    private fun openFollowingRedirects(startUrl: String, maxHops: Int = 6, noCache: Boolean = false): HttpURLConnection {
         var currentUrl = startUrl
         repeat(maxHops) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
@@ -186,6 +186,11 @@ object AppUpdater {
                 connectTimeout = 10_000
                 readTimeout = 20_000
                 setRequestProperty("User-Agent", "GameNetQA/${BuildConfig.VERSION_NAME}")
+                if (noCache) {
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache, no-store")
+                    setRequestProperty("Pragma", "no-cache")
+                }
             }
             val code = conn.responseCode
             if (code in 300..399) {

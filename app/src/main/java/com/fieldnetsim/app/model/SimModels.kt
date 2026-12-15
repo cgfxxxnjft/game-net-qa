@@ -36,9 +36,13 @@ data class ImpairmentConfig(
     val enabled: Boolean = false,
     val blackout: Boolean = false,
     val bufferStall: Boolean = false,
+    val stallKeepLatest: Int = 0,
     val udpOnly: Boolean = false,
     val latencyMs: Int = 0,
     val jitterMs: Int = 0,
+    val bimodalJitter: Boolean = false,
+    val spikeProbPercent: Double = 35.0,
+    val maxAddedDelayMs: Int = 0,
     val lossPercent: Double = 0.0,
     val burstCorrelation: Double = 0.0,
     val dupPercent: Double = 0.0,
@@ -50,6 +54,8 @@ data class ImpairmentConfig(
     val autoRecoverMs: Long = 0L,
     val pulseOnMs: Long = 0L,
     val pulseOffMs: Long = 0L,
+    val pulseJitterMs: Long = 0L,
+    val layerPulseOnBase: Boolean = false,
     val asymmetricMode: Boolean = false,
     val downLatencyMs: Int = 0,
     val downJitterMs: Int = 0,
@@ -62,9 +68,13 @@ data class ImpairmentConfig(
         put("enabled", enabled)
         put("blackout", blackout)
         put("bufferStall", bufferStall)
+        put("stallKeepLatest", stallKeepLatest)
         put("udpOnly", udpOnly)
         put("latencyMs", latencyMs)
         put("jitterMs", jitterMs)
+        put("bimodalJitter", bimodalJitter)
+        put("spikeProbPercent", spikeProbPercent)
+        put("maxAddedDelayMs", maxAddedDelayMs)
         put("lossPercent", lossPercent)
         put("burstCorrelation", burstCorrelation)
         put("dupPercent", dupPercent)
@@ -76,6 +86,8 @@ data class ImpairmentConfig(
         put("autoRecoverMs", autoRecoverMs)
         put("pulseOnMs", pulseOnMs)
         put("pulseOffMs", pulseOffMs)
+        put("pulseJitterMs", pulseJitterMs)
+        put("layerPulseOnBase", layerPulseOnBase)
         put("asymmetricMode", asymmetricMode)
         put("downLatencyMs", downLatencyMs)
         put("downJitterMs", downJitterMs)
@@ -94,16 +106,19 @@ data class ImpairmentConfig(
             direction == TrafficDirection.DOWNLOAD -> "Download Only"
             else -> "Up & Down"
         }
+        val randTag = if (pulseJitterMs > 0) " ±${pulseJitterMs}ms" else ""
         val loopTag = if (pulseOnMs > 0 && pulseOffMs > 0) {
-            " • Loop ${formatMs(pulseOnMs)} ON / ${formatMs(pulseOffMs)} OFF"
+            " • Loop ${formatMs(pulseOnMs)}/${formatMs(pulseOffMs)}$randTag"
         } else ""
+        val layerTag = if (layerPulseOnBase) " • Layered Gap" else ""
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
 
         if (bufferStall) {
-            return "Hold & Dump ($dirTag • $scope)$loopTag$timerTag"
+            val mode = if (stallKeepLatest > 0) "Keep-Latest ($stallKeepLatest)" else "Hold & Dump"
+            return "$mode ($dirTag • $scope)$loopTag$layerTag$timerTag"
         }
         if (blackout) {
-            return "Drop Stall ($dirTag • $scope)$loopTag$timerTag"
+            return "Drop Stall ($dirTag • $scope)$loopTag$layerTag$timerTag"
         }
 
         val parts = mutableListOf<String>()
@@ -112,8 +127,13 @@ data class ImpairmentConfig(
             parts += "↑${latencyMs}ms ±${jitterMs}ms ${lossPercent.toInt()}%"
             parts += "↓${downLatencyMs}ms ±${downJitterMs}ms ${downLossPercent.toInt()}%"
         } else {
-            if (latencyMs > 0) parts += "${latencyMs}ms delay"
-            if (jitterMs > 0) parts += "±${jitterMs}ms wobble"
+            if (bimodalJitter && jitterMs > 0) {
+                parts += "2-Speed ${latencyMs}ms/+${jitterMs}ms (${spikeProbPercent.toInt()}%)"
+            } else {
+                if (latencyMs > 0) parts += "${latencyMs}ms delay"
+                if (jitterMs > 0) parts += "±${jitterMs}ms wobble"
+            }
+            if (maxAddedDelayMs > 0) parts += "Cap ${maxAddedDelayMs}ms"
             if (lossPercent > 0.0) {
                 val burst = if (burstCorrelation > 0.0) " (${burstCorrelation.toInt()}% clumps)" else ""
                 parts += "${lossPercent.toInt()}% loss$burst"
@@ -143,9 +163,13 @@ data class ImpairmentConfig(
             enabled = obj.optBoolean("enabled", true),
             blackout = obj.optBoolean("blackout", false),
             bufferStall = obj.optBoolean("bufferStall", false),
+            stallKeepLatest = obj.optInt("stallKeepLatest", 0),
             udpOnly = obj.optBoolean("udpOnly", false),
             latencyMs = obj.optInt("latencyMs", 0),
             jitterMs = obj.optInt("jitterMs", 0),
+            bimodalJitter = obj.optBoolean("bimodalJitter", false),
+            spikeProbPercent = obj.optDouble("spikeProbPercent", 35.0),
+            maxAddedDelayMs = obj.optInt("maxAddedDelayMs", 0),
             lossPercent = obj.optDouble("lossPercent", 0.0),
             burstCorrelation = obj.optDouble("burstCorrelation", 0.0),
             dupPercent = obj.optDouble("dupPercent", 0.0),
@@ -157,6 +181,8 @@ data class ImpairmentConfig(
             autoRecoverMs = obj.optLong("autoRecoverMs", 0L),
             pulseOnMs = obj.optLong("pulseOnMs", 0L),
             pulseOffMs = obj.optLong("pulseOffMs", 0L),
+            pulseJitterMs = obj.optLong("pulseJitterMs", 0L),
+            layerPulseOnBase = obj.optBoolean("layerPulseOnBase", false),
             asymmetricMode = obj.optBoolean("asymmetricMode", false),
             downLatencyMs = obj.optInt("downLatencyMs", 0),
             downJitterMs = obj.optInt("downJitterMs", 0),
@@ -254,139 +280,174 @@ object SimPresets {
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "clean_baseline",
-            name = "1. Clean Baseline (Must Pass)",
+            name = "1. Clean Reference (Baseline)",
             shortTag = "BASE",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "Light everyday Wi-Fi wobble. Team A's aim assist MUST feel 100% smooth here.",
+            plainEnglishDesc = "Very light everyday Wi-Fi check (+15ms). Use this first to compare normal ping & hit feel.",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
-                latencyMs = 40,
-                jitterMs = 25,
-                lossPercent = 2.0,
+                latencyMs = 15,
+                jitterMs = 15,
+                maxAddedDelayMs = 45,
+                lossPercent = 1.0,
                 burstCorrelation = 0.0,
-                direction = TrafficDirection.BOTH,
+                direction = TrafficDirection.UPLOAD,
                 preserveOrder = true,
                 autoRecoverMs = 0L,
                 presetId = "clean_baseline",
-                presetName = "Clean Baseline"
+                presetName = "Clean Reference"
             )
         ),
         SimPreset(
             id = "smooth_desync_light",
-            name = "2. Smooth Desync — Light",
-            shortTag = "SMOOTH-L",
+            name = "2. Keep-Latest Snap — Light",
+            shortTag = "SNAP-L",
             badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "Stays inside PUBG-style character smoothing so Team B looks smooth on Team A's screen while testing subtle hitbox trail & aim-assist slip.",
+            plainEnglishDesc = "Holds briefly (60–130ms), drops old middle steps, sends newest position fast. Low ping, zero 0.45s clean spray gap.",
             config = ImpairmentConfig(
                 enabled = true,
+                bufferStall = true,
+                stallKeepLatest = 1,
                 udpOnly = true,
-                latencyMs = 65,
-                jitterMs = 45,
-                lossPercent = 4.0,
-                burstCorrelation = 35.0,
+                latencyMs = 10,
+                jitterMs = 20,
+                maxAddedDelayMs = 45,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = true,
+                preserveOrder = false,
+                pulseOnMs = 95L,
+                pulseOffMs = 150L,
+                pulseJitterMs = 35L,
+                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
                 presetId = "smooth_desync_light",
-                presetName = "Smooth Light"
+                presetName = "Snap Light"
             )
         ),
         SimPreset(
             id = "smooth_desync_med",
-            name = "3. Smooth Desync — Sweet Spot ★",
-            shortTag = "SMOOTH",
+            name = "3. Keep-Latest Snap — Sweet Spot ★",
+            shortTag = "SNAP ★",
             badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "START HERE: Built for PUBG-style netcode. Keeps Team B looking mostly normal while separating visual body from server hitbox on fast left/right strafes!",
+            plainEnglishDesc = "START HERE: Random 80–170ms micro-holds drop stale middle steps and fire newest step fast, with 2-speed wobble in the short gap so Team A gets no clean spray window!",
             config = ImpairmentConfig(
                 enabled = true,
+                bufferStall = true,
+                stallKeepLatest = 1,
                 udpOnly = true,
-                latencyMs = 85,
-                jitterMs = 65,
-                lossPercent = 6.0,
-                burstCorrelation = 45.0,
+                latencyMs = 8,
+                jitterMs = 55,
+                bimodalJitter = true,
+                spikeProbPercent = 35.0,
+                maxAddedDelayMs = 90,
+                lossPercent = 3.0,
+                burstCorrelation = 35.0,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = true,
+                preserveOrder = false,
+                pulseOnMs = 125L,
+                pulseOffMs = 135L,
+                pulseJitterMs = 45L,
+                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
                 presetId = "smooth_desync_med",
-                presetName = "Smooth Sweet"
+                presetName = "Snap Sweet Spot"
             )
         ),
         SimPreset(
             id = "fast_micro_hitch",
-            name = "4. Fast Micro-Hitch (0.18s / 0.45s)",
+            name = "4. Random Micro-Hitch (No Clean Gap)",
             shortTag = "HITCH",
             badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "Short 0.18s Hold & Dump every 0.45s (no long 1.4s normal gap!). Fast enough to fire 2–3 times inside EVERY 1v1 spray without obvious big teleports.",
+            plainEnglishDesc = "Upgraded Fast Hitch: unpredictable 105–205ms holds keep newest 2 packets (move + fire), layered over short wobble gaps so Team A's smoother can't adapt.",
             config = ImpairmentConfig(
                 enabled = true,
                 bufferStall = true,
+                stallKeepLatest = 2,
                 udpOnly = true,
+                latencyMs = 10,
+                jitterMs = 35,
+                maxAddedDelayMs = 70,
                 direction = TrafficDirection.UPLOAD,
-                pulseOnMs = 180L,
-                pulseOffMs = 450L,
+                preserveOrder = false,
+                pulseOnMs = 155L,
+                pulseOffMs = 145L,
+                pulseJitterMs = 50L,
+                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
                 presetId = "fast_micro_hitch",
-                presetName = "Fast Hitch"
+                presetName = "Random Hitch"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "5. Strong Jiggle Clump (Aim Break)",
-            shortTag = "CLUMP",
+            name = "5. Two-Speed Spike (No Smooth Middle)",
+            shortTag = "2-SPD",
             badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "Stronger upload packet clumping + 9% burst loss. Team B stays online and takes damage, while fast strafes heavily stress Team A's aim-assist lock.",
+            plainEnglishDesc = "60% fast (+10ms) vs 40% sharp +95ms out-of-order spike + 7% burst loss (hard-capped at +110ms so ping never ratchets to 200ms!).",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
-                latencyMs = 95,
-                jitterMs = 95,
-                lossPercent = 9.0,
+                latencyMs = 10,
+                jitterMs = 85,
+                bimodalJitter = true,
+                spikeProbPercent = 40.0,
+                maxAddedDelayMs = 110,
+                lossPercent = 7.0,
                 burstCorrelation = 55.0,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = true,
+                preserveOrder = false,
                 autoRecoverMs = 0L,
                 presetId = "jiggle_clump",
-                presetName = "Jiggle Clump"
+                presetName = "Two-Speed Spike"
             )
         ),
         SimPreset(
-            id = "tight_55k_up",
-            name = "6. Tight Upload Pipe (55 Kbps)",
-            shortTag = "55K UP",
+            id = "pure_burst_drop",
+            name = "6. Zero-Ping Burst Drops (14% Clumps)",
+            shortTag = "0MS DROP",
             badgeColorHex = 0xFF06B6D4,
-            plainEnglishDesc = "Squeezes Team B's upload to 55 Kbps so movement queues up smoothly behind the real player — just like busy home Wi-Fi.",
+            plainEnglishDesc = "ZERO added ping (+0ms)! Only drops short clumps of outgoing movement steps during strafes — tests missing steps alone with zero behind-cover lag.",
             config = ImpairmentConfig(
                 enabled = true,
-                udpOnly = false,
-                latencyMs = 45,
-                jitterMs = 35,
-                lossPercent = 3.0,
-                burstCorrelation = 25.0,
-                upBandwidthKbps = 55,
+                udpOnly = true,
+                latencyMs = 0,
+                jitterMs = 0,
+                lossPercent = 14.0,
+                burstCorrelation = 72.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = true,
                 autoRecoverMs = 0L,
-                presetId = "tight_55k_up",
-                presetName = "55k Upload"
+                presetId = "pure_burst_drop",
+                presetName = "Zero-Ping Drops"
             )
         ),
         SimPreset(
-            id = "heavy_hitch_stress",
-            name = "7. Visible Snap Stress (0.30s / 0.55s)",
-            shortTag = "SNAP",
+            id = "keep_latest_all_proto",
+            name = "7. Keep-Latest Snap (All Traffic)",
+            shortTag = "ALL-SNAP",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "Heavy upper-limit test: 0.30s Hold & Dump every 0.55s. Finds the breaking point where smoothing gives up and Team B visibly jumps.",
+            plainEnglishDesc = "Same smart low-ping Keep-Latest Sweet Spot applied to ALL upload traffic (use if Live Monitor shows your game sends movement over TCP instead of UDP).",
             config = ImpairmentConfig(
                 enabled = true,
                 bufferStall = true,
-                udpOnly = true,
+                stallKeepLatest = 1,
+                udpOnly = false,
+                latencyMs = 8,
+                jitterMs = 55,
+                bimodalJitter = true,
+                spikeProbPercent = 35.0,
+                maxAddedDelayMs = 90,
+                lossPercent = 3.0,
+                burstCorrelation = 35.0,
                 direction = TrafficDirection.UPLOAD,
-                pulseOnMs = 300L,
-                pulseOffMs = 550L,
+                preserveOrder = false,
+                pulseOnMs = 125L,
+                pulseOffMs = 135L,
+                pulseJitterMs = 45L,
+                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
-                presetId = "heavy_hitch_stress",
-                presetName = "Snap Stress"
+                presetId = "keep_latest_all_proto",
+                presetName = "Snap All Traffic"
             )
         )
     )
@@ -424,6 +485,11 @@ data class EngineStats(
     val downKbps: Double = 0.0,
     val activeTcpConns: Long = 0L,
     val activeUdpSessions: Long = 0L,
+    val udpUpPps: Double = 0.0,
+    val tcpUpPps: Double = 0.0,
+    val avgUpPacketBytes: Int = 0,
+    val addedDelayAvgMs: Int = 0,
+    val addedDelayPeakMs: Int = 0,
     val statusMessage: String = "Ready — tap START ENGINE"
 ) {
     val totalDropped: Long get() = packetsDroppedUp + packetsDroppedDown
@@ -450,6 +516,11 @@ data class EngineStats(
             downKbps = obj.optDouble("downKbps", 0.0),
             activeTcpConns = obj.optLong("activeTcpConns", 0L),
             activeUdpSessions = obj.optLong("activeUdpSessions", 0L),
+            udpUpPps = obj.optDouble("udpUpPps", 0.0),
+            tcpUpPps = obj.optDouble("tcpUpPps", 0.0),
+            avgUpPacketBytes = obj.optInt("avgUpPacketBytes", 0),
+            addedDelayAvgMs = obj.optInt("addedDelayAvgMs", 0),
+            addedDelayPeakMs = obj.optInt("addedDelayPeakMs", 0),
             statusMessage = if (obj.optBoolean("running", true)) "Engine active" else "Stopped"
         )
     }

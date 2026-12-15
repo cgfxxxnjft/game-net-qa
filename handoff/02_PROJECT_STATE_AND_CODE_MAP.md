@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-15 | Current App Version: **`GameNet QA v1.1.0` (`versionCode: 2`)**
+> Updated: 2026-12-15 | Current App Version: **`GameNet QA v1.2.0` (`versionCode: 3`)**
 
 ---
 
@@ -11,7 +11,7 @@
 | `https://github.com/cgfxxxnjft/game-net-qa` | **Active Game QA Android App (`GameNet QA`)** — `applicationId = "com.gamenetqa.app"` | **ACTIVE — safe to edit & update** |
 | `https://github.com/cgfxxxnjft/field-net-sim` | Original Construction / Field VPN (`FieldNet Sim v1.2.1`) — `applicationId = "com.fieldnetsim.app"` | **DO NOT TOUCH** (live client uses it + its updater) |
 
-*Note:* The custom TPP game engine codebase is **not** in this GitHub workspace yet (it is currently worked on separately with Claude).
+*Note:* The custom TPP game engine codebase is **not** in this GitHub workspace (managed by separate agents).
 
 ---
 
@@ -19,17 +19,17 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`v1.1.0`, 3.4 MB):**
+* **Samsung A15 APK (`v1.2.0`, 3.4 MB):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest:**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (updates presets without rebuilding APK!):**
+* **1-Tap Cloud AI Presets Pack (updates presets in 1 second with cache-busting, zero APK rebuild!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
 
-### Important Signing Note for Future Chats
-* `v1.0.0` and `v1.1.0` were both signed with the Android debug keystore in the original build VM (`SHA-256: fd9f8865ffc73cc1b809345685420e95a45bb2b49d16fcb089a071a87e48495b`).
+### Important Signing Note
+* `v1.2.0` is signed with a persistent release keystore stored locally on the build VM (`signing/gamenetqa-release.jks`, gitignored from public GitHub for security; `SHA-256: 87df8ffd3ba5b3d47965ab65a87ba9d8f02068ca89eb21690292793a5c3bd2c9`).
+* Upgrading from `v1.1.0` → `v1.2.0` requires uninstalling `v1.1.0` once; all future updates built with this keystore install seamlessly via the in-app **Update** button.
 * **Updating presets (`ai_profiles.json`):** Needs **ZERO APK rebuild** and works in 1 tap (`Control tab → Pull AI Profiles`) from ANY chat/VM!
-* **Building a new APK (`v1.2.0+`) from a NEW VM:** Because a new VM generates a different debug keystore, installing a new APK from a different VM requires uninstalling the old `GameNet QA` first (unless you commit/provide a persistent keystore in `signing/gamenetqa-release.jks`).
 
 ---
 

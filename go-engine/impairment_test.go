@@ -363,3 +363,201 @@ func TestAbstractUnixSocketProtectAndTunHandoff(t *testing.T) {
 		t.Fatalf("mock protect server error: %v", err)
 	}
 }
+
+func TestKeepLatestStallDropsStaleMiddleSteps(t *testing.T) {
+	var mu sync.Mutex
+	var received []string
+
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			mu.Lock()
+			received = append(received, string(pkt))
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:         true,
+		BufferStall:     true,
+		StallKeepLatest: 1,
+		Direction:       "upload",
+		PulseOnMs:       120,
+		PulseOffMs:      200,
+		PresetId:        "keep_latest_test",
+	})
+
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	for i := 0; i < 6; i++ {
+		ctrl.Upload.Submit([]byte(fmt.Sprintf("step-%d", i)), cfg, pulse)
+	}
+
+	time.Sleep(180 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 1 || received[0] != "step-5" {
+		t.Fatalf("expected only latest packet [step-5], got %v", received)
+	}
+	if ctrl.Upload.packetsDropped.Load() != 5 {
+		t.Fatalf("expected 5 stale packets dropped, got %d", ctrl.Upload.packetsDropped.Load())
+	}
+}
+
+func TestLayeredPulseKeepsJitterDuringOffGap(t *testing.T) {
+	var mu sync.Mutex
+	var emitAt time.Time
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			mu.Lock()
+			emitAt = time.Now()
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	cfg := Config{
+		Enabled:          true,
+		BufferStall:      true,
+		LayerPulseOnBase: true,
+		Direction:        "upload",
+		LatencyMs:        70,
+		PreserveOrder:    false,
+	}
+	start := time.Now()
+	// Submit with pulsePhaseOn = false (OFF gap); layered base delay must still apply!
+	ctrl.Upload.Submit([]byte("gap-pkt"), cfg, false)
+	time.Sleep(120 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if emitAt.IsZero() {
+		t.Fatalf("expected layered OFF-gap packet to emit")
+	}
+	if d := emitAt.Sub(start); d < 50*time.Millisecond {
+		t.Fatalf("expected layered base delay >= 50ms during OFF gap, got %v", d)
+	}
+}
+
+func TestBimodalJitterAndMaxAddedDelayCap(t *testing.T) {
+	var mu sync.Mutex
+	var maxDelay time.Duration
+	var count int
+
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			sentNs := int64(binary.BigEndian.Uint64(pkt))
+			d := time.Since(time.Unix(0, sentNs))
+			mu.Lock()
+			if d > maxDelay {
+				maxDelay = d
+			}
+			count++
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	cfg := Config{
+		Enabled:          true,
+		Direction:        "upload",
+		LatencyMs:        20,
+		JitterMs:         180,
+		BimodalJitter:    true,
+		SpikeProbPercent: 50.0,
+		PreserveOrder:    true,
+		MaxAddedDelayMs:  65,
+	}
+	for i := 0; i < 20; i++ {
+		pkt := make([]byte, 8)
+		binary.BigEndian.PutUint64(pkt, uint64(time.Now().UnixNano()))
+		ctrl.Upload.Submit(pkt, cfg, true)
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(130 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if count != 20 {
+		t.Fatalf("expected 20 emitted packets, got %d", count)
+	}
+	if maxDelay > 120*time.Millisecond {
+		t.Fatalf("expected MaxAddedDelayMs=65 to prevent 200ms ping ratchet, got max %v", maxDelay)
+	}
+}
+
+func TestPresetSwitchFlushesHeldPackets(t *testing.T) {
+	var emitted atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) { emitted.Add(1) },
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:     true,
+		BufferStall: true,
+		Direction:   "upload",
+		PresetId:    "preset_a",
+	})
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	for i := 0; i < 4; i++ {
+		ctrl.Upload.Submit([]byte("held"), cfg, pulse)
+	}
+	if emitted.Load() != 0 {
+		t.Fatalf("expected 0 emitted while held")
+	}
+
+	// Switch straight to preset_b without going to Normal first: held packets must flush cleanly!
+	ctrl.ApplyConfig(Config{
+		Enabled:   true,
+		Direction: "upload",
+		LatencyMs: 10,
+		PresetId:  "preset_b",
+	})
+	if emitted.Load() != 4 {
+		t.Fatalf("expected 4 held packets flushed on preset switch, got %d", emitted.Load())
+	}
+}
+
+func TestLiveProtocolAndAddedDelayTelemetry(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:       true,
+		UdpOnly:       true,
+		Direction:     "upload",
+		LatencyMs:     45,
+		PreserveOrder: false,
+		PresetId:      "telemetry",
+	})
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	udpPkt := makeFakeIPv4Packet(17, 50000, 7777, 92) // 120 bytes total
+	tcpPkt := makeFakeIPv4Packet(6, 50001, 443, 32)
+	for i := 0; i < 10; i++ {
+		ctrl.Upload.Submit(udpPkt, cfg, pulse)
+	}
+	for i := 0; i < 4; i++ {
+		ctrl.Upload.Submit(tcpPkt, cfg, pulse)
+	}
+
+	time.Sleep(520 * time.Millisecond)
+	stats := ctrl.SnapshotStats(true)
+	if stats.UdpUpPps <= 0 || stats.TcpUpPps <= 0 {
+		t.Fatalf("expected non-zero UDP and TCP pps, got udp=%.1f tcp=%.1f", stats.UdpUpPps, stats.TcpUpPps)
+	}
+	if stats.AvgUpPacketBytes != 120 {
+		t.Fatalf("expected avg UDP packet size 120B, got %dB", stats.AvgUpPacketBytes)
+	}
+	if stats.AddedDelayPeakMs < 30 {
+		t.Fatalf("expected real added delay peak >= 30ms, got avg=%d peak=%d", stats.AddedDelayAvgMs, stats.AddedDelayPeakMs)
+	}
+}

@@ -14,23 +14,29 @@ class SimModelsTest {
             enabled = true,
             blackout = false,
             bufferStall = true,
+            stallKeepLatest = 1,
             udpOnly = true,
-            latencyMs = 85,
-            jitterMs = 65,
-            lossPercent = 6.0,
-            burstCorrelation = 45.0,
-            dupPercent = 3.0,
+            latencyMs = 8,
+            jitterMs = 55,
+            bimodalJitter = true,
+            spikeProbPercent = 35.0,
+            maxAddedDelayMs = 90,
+            lossPercent = 3.0,
+            burstCorrelation = 35.0,
+            dupPercent = 0.0,
             downBandwidthKbps = 0,
-            upBandwidthKbps = 55,
-            queueBacklogMs = 450,
+            upBandwidthKbps = 0,
+            queueBacklogMs = 0,
             direction = TrafficDirection.UPLOAD,
-            preserveOrder = true,
+            preserveOrder = false,
             autoRecoverMs = 0L,
-            pulseOnMs = 180L,
-            pulseOffMs = 450L,
-            asymmetricMode = true,
-            downLatencyMs = 20,
-            downJitterMs = 10,
+            pulseOnMs = 125L,
+            pulseOffMs = 135L,
+            pulseJitterMs = 45L,
+            layerPulseOnBase = true,
+            asymmetricMode = false,
+            downLatencyMs = 0,
+            downJitterMs = 0,
             downLossPercent = 0.0,
             downBurstCorr = 0.0,
             presetId = "custom",
@@ -39,10 +45,12 @@ class SimModelsTest {
         val json = original.toJson()
         assertEquals("upload", json.getString("direction"))
         assertTrue(json.getBoolean("bufferStall"))
+        assertEquals(1, json.getInt("stallKeepLatest"))
+        assertTrue(json.getBoolean("bimodalJitter"))
+        assertEquals(90, json.getInt("maxAddedDelayMs"))
+        assertEquals(45L, json.getLong("pulseJitterMs"))
+        assertTrue(json.getBoolean("layerPulseOnBase"))
         assertTrue(json.getBoolean("udpOnly"))
-        assertEquals(180L, json.getLong("pulseOnMs"))
-        assertEquals(450L, json.getLong("pulseOffMs"))
-        assertTrue(json.getBoolean("asymmetricMode"))
 
         val parsed = ImpairmentConfig.fromJson(JSONObject(json.toString()))
         assertEquals(original, parsed)
@@ -58,7 +66,7 @@ class SimModelsTest {
               "bufferStallActive": true,
               "pulsePhaseOn": true,
               "presetId": "fast_micro_hitch",
-              "presetName": "Fast Hitch",
+              "presetName": "Random Hitch",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -70,7 +78,12 @@ class SimModelsTest {
               "upKbps": 45.2,
               "downKbps": 320.8,
               "activeTcpConns": 4,
-              "activeUdpSessions": 2
+              "activeUdpSessions": 2,
+              "udpUpPps": 42.5,
+              "tcpUpPps": 1.5,
+              "avgUpPacketBytes": 118,
+              "addedDelayAvgMs": 28,
+              "addedDelayPeakMs": 115
             }
         """.trimIndent()
         val stats = EngineStats.fromJson(JSONObject(raw))
@@ -79,6 +92,10 @@ class SimModelsTest {
         assertTrue(stats.pulsePhaseOn)
         assertEquals(5L, stats.totalDropped)
         assertEquals(270L, stats.totalPackets)
+        assertEquals(42.5, stats.udpUpPps, 0.01)
+        assertEquals(118, stats.avgUpPacketBytes)
+        assertEquals(28, stats.addedDelayAvgMs)
+        assertEquals(115, stats.addedDelayPeakMs)
     }
 
     @Test
@@ -89,30 +106,38 @@ class SimModelsTest {
         val sweet = SimPresets.byId("smooth_desync_med")!!
         assertEquals(TrafficDirection.UPLOAD, sweet.config.direction)
         assertTrue(sweet.config.udpOnly)
-        assertEquals(85, sweet.config.latencyMs)
-        assertEquals(65, sweet.config.jitterMs)
-        assertEquals(0L, sweet.config.autoRecoverMs)
+        assertTrue(sweet.config.bufferStall)
+        assertEquals(1, sweet.config.stallKeepLatest)
+        assertTrue(sweet.config.layerPulseOnBase)
+        assertTrue(sweet.config.bimodalJitter)
+        assertEquals(45L, sweet.config.pulseJitterMs)
+        assertEquals(90, sweet.config.maxAddedDelayMs)
 
         val hitch = SimPresets.byId("fast_micro_hitch")!!
         assertTrue(hitch.config.bufferStall)
-        assertEquals(180L, hitch.config.pulseOnMs)
-        assertEquals(450L, hitch.config.pulseOffMs)
+        assertEquals(2, hitch.config.stallKeepLatest)
+        assertTrue(hitch.config.layerPulseOnBase)
 
-        val squeezed = SimPresets.byId("tight_55k_up")!!
-        assertEquals(55, squeezed.config.upBandwidthKbps)
-        assertFalse(squeezed.config.blackout)
+        val twoSpeed = SimPresets.byId("jiggle_clump")!!
+        assertTrue(twoSpeed.config.bimodalJitter)
+        assertEquals(110, twoSpeed.config.maxAddedDelayMs)
+        assertFalse(twoSpeed.config.preserveOrder)
+
+        val zeroPing = SimPresets.byId("pure_burst_drop")!!
+        assertEquals(0, zeroPing.config.latencyMs)
+        assertEquals(14.0, zeroPing.config.lossPercent, 0.01)
     }
 
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "PUBG Smooth-Desync Pack v1",
+            packName = "v1.2.0 Anti-Aim-Assist Low-Ping Pack",
             updatedAt = "2026-12-15",
-            notes = "Tuned for Samsung A15",
+            notes = "Keep-Latest + Random Pulse + 2-Speed Jitter",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
-        assertEquals("PUBG Smooth-Desync Pack v1", parsed.packName)
+        assertEquals("v1.2.0 Anti-Aim-Assist Low-Ping Pack", parsed.packName)
         assertEquals(7, parsed.presets.size)
         assertEquals("smooth_desync_med", parsed.presets[2].id)
     }
