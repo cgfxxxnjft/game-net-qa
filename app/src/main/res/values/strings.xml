@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GameNet QA</string>
+    <string name="accessibility_description">Optional Click-Through helper: lets a single tap on the GameNet QA floating button also tap the game control directly behind it. Does not read screen content.</string>
+</resources>
