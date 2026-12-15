@@ -63,28 +63,6 @@
   4. **Renamed preset IDs broke `v1.1.0` Quick Dock mapping:** `SMOOTH`, `HITCH`, and `CLUMP` silently fell back to `Hold 350ms`, `Hold 550ms`, and `Extreme 4G (220ms)`.
   5. **Deleted Clean Baseline:** Removed the low-delay baseline reference preset.
 
----
-
-## 2. Core Network-QA Engineering Principles (How We Improve Going Forward)
-
-1. **Separate "Steady Delay (NA → EU Distance)" from "Irregularity (What Breaks Aim Assist)":**
-   * **Steady high ping** does **NOT** break aim assist — it only shifts Team B's smooth ghost back in time and causes Team B to die behind cover.
-   * **What actually stresses Team A's aim-assist tracking without adding `+200 ms` behind-cover deaths:**
-     * **Keep base added delay LOW (`0–30 ms`)** — especially when Team B is already on a cross-region NA → EU connection (`~100–130 ms` real ping already present!).
-     * Test **irregular arrival patterns** one variable at a time on **Game UDP Only (`udpOnly = true`)**:
-       1. **Pure Burst Upload Drops (0 ms added delay):** Short 2–4 packet drop clumps during strafes while surviving packets still arrive fast.
-       2. **Short Hold & Dump Micro-Hitches (0 ms base delay):** Fast `100–200 ms` pauses with short normal gaps (`250–400 ms`) so Team A's smoothing coasts during a strafe change then micro-snaps — without constant `+200 ms` ping bloat.
-       3. **Low-Delay Out-of-Order Micro-Jitter (`Keep Order OFF`, low `15–25 ms` base):** Creates arrival-order disruption without the `PreserveOrder` ping-ratchet trap.
-       4. **Controlled NA → EU Cross-Region Baseline (only when testing on a local server):** Clean balanced routing (`~45–55 ms` each way) separate from irregular aim-assist stressors.
-       5. **Future Skins/Cosmetics Load Stress (Realistic Bandwidth Queue):** Moderate upload squeeze (`60–85 Kbps`) representing heavier future game packets/cosmetics load, not an unplayable `25 Kbps` brick wall.
-2. **Instant Testing Inside Current `v1.1.0` APK First:**
-   * All profile upgrades happen instantly via `releases/ai_profiles.json` (**1-tap `Pull AI Profiles`**) or **Custom Lab → Paste & Import JSON** — reusing `v1.1.0` Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`) so every overlay button works cleanly with zero reinstall.
-3. **Optional Future `v1.2.0` Engine + App Upgrade (Only When User Requests an APK Rebuild):**
-   * Fix `PreserveOrder` ping-ratchet behavior in `go-engine/impairment.go`.
-   * Flush held/queued packets on direct preset switches (`ApplyConfig`).
-   * Add cache-busting to `Pull AI Profiles` (`?t=timestamp`) for instant 1-second cloud sync.
-   * Add a dedicated **persistent release signing key** (`signing/gamenetqa-release.jks`) so after one clean upgrade, all future APK updates work 1-tap inside the app forever.
-
 ### Step E — `GameNet QA v1.2.0` + `Pack v3` (`Keep-Latest` Engine Upgrade — **Reload-Loop Lesson!**)
 * *Engine upgrade (13/13 Go tests passing):* Added `stallKeepLatest`, `pulseJitterMs`, `layerPulseOnBase`, `bimodalJitter`, `maxAddedDelayMs`, live `UDP Up`/`TCP Up`/`Added Ping`/`Peak Spike` telemetry, cache-busted `Pull AI Profiles`, preset-switch flush, and dynamic Quick Dock labels.
 * **Real-World Test Result on Pack v3 `#3 Keep-Latest Snap — Sweet Spot ★` (`stallKeepLatest = 1`, `125ms ON / 135ms OFF`):**
@@ -117,6 +95,16 @@
     5. `#5 Ladder 4: 290ms Max Hold (0% Drop)` — `245–335ms` upper ceiling test (still 0% loss!)
     6. `#6 Big Out-of-Order +145ms (0% Drop)` — Pure 2-speed out-of-order (`+5ms` vs `+145ms`, `10%` dup, `0%` loss, no holds)
     7. `#7 Ladder 2 (195ms) — ALL Traffic (UDP+TCP)` — Exact A/B twin of `#3` to directly prove UDP vs TCP!
+
+---
+
+## 2. Core Network-QA Engineering Laws (Verified Through Real Testing)
+
+1. **Never stack steady high upload delay (`+120–200ms`):** Steady delay keeps Team B moving smoothly (easy for Team A's aim assist) while making Team B die behind cover on NA→EU. Keep base delay `0–15ms`.
+2. **Never delete ~35–40% of packets (`stallKeepLatest = 1` on fast loops):** Deletes reliable Reload/Fire RPCs over NA→EU and traps Team B in reload loops. Keep packet loss `0%` (or `<= 3%`) and use `stallKeepLatest = 0` (intact holds).
+3. **Keep Download 100% clean (`direction = "upload"`):** Prevents fake 1-frame damage clumps ("super-bullets") hitting Team B.
+4. **Always iterate presets via 1-tap `Pull AI Profiles` (`releases/ai_profiles.json`):** `v1.2.1` already has every Go engine knob (`bufferStall`, `pulseJitterMs`, `layerPulseOnBase`, `bimodalJitter`, `maxAddedDelayMs`, `dupPercent`, `udpOnly`) plus cache-busted 1-second sync and Auto-Recorded QA Reports.
+5. **Keep future skins/cosmetics load & NA→EU region-sim profiles OUT of active presets for now:** Team B is already physically connecting from NA to EU, and user wants active testing laser-focused on breaking Flagship Team A's aim assist first.
 
 ---
 
