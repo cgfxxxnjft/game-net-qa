@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-15 | Current App Version: **`GameNet QA v1.2.0` (`versionCode: 3`)**
+> Updated: 2026-12-15 | Current App Version: **`GameNet QA v1.2.1` (`versionCode: 4`)**
 
 ---
 
@@ -11,7 +11,7 @@
 | `https://github.com/cgfxxxnjft/game-net-qa` | **Active Game QA Android App (`GameNet QA`)** — `applicationId = "com.gamenetqa.app"` | **ACTIVE — safe to edit & update** |
 | `https://github.com/cgfxxxnjft/field-net-sim` | Original Construction / Field VPN (`FieldNet Sim v1.2.1`) — `applicationId = "com.fieldnetsim.app"` | **DO NOT TOUCH** (live client uses it + its updater) |
 
-*Note:* The custom TPP game engine codebase is **not** in this GitHub workspace (managed by separate agents).
+*Note:* The custom TPP game engine codebase is **not** in this GitHub workspace (managed by separate agents). Do NOT ask to inspect or rewrite game engine code here.
 
 ---
 
@@ -19,58 +19,59 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`v1.2.0`, 3.4 MB):**
+* **Samsung A15 APK (`v1.2.1`, build 4, ~3.4 MB):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
-* **In-App Auto-Updater Manifest:**
+* **In-App Auto-Updater Manifest (cache-busted in `v1.2.0+`):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (updates presets in 1 second with cache-busting, zero APK rebuild!):**
+* **1-Tap Cloud AI Presets Pack (cache-busted 1-second sync — zero APK rebuild needed!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
 
-### Important Signing Note
-* `v1.2.0` is signed with a persistent release keystore stored locally on the build VM (`signing/gamenetqa-release.jks`, gitignored from public GitHub for security; `SHA-256: 87df8ffd3ba5b3d47965ab65a87ba9d8f02068ca89eb21690292793a5c3bd2c9`).
-* Upgrading from `v1.1.0` → `v1.2.0` requires uninstalling `v1.1.0` once; all future updates built with this keystore install seamlessly via the in-app **Update** button.
-* **Updating presets (`ai_profiles.json`):** Needs **ZERO APK rebuild** and works in 1 tap (`Control tab → Pull AI Profiles`) from ANY chat/VM!
+### Important Signing Note for New Chats
+* `v1.2.0` and `v1.2.1` were both signed with the same persistent release keystore (`signing/gamenetqa-release.jks`, gitignored from the public repo for security; `SHA-256: 87df8ffd3ba5b3d47965ab65a87ba9d8f02068ca89eb21690292793a5c3bd2c9`). That allowed **1-tap in-app Update** from `v1.2.0` → `v1.2.1` with zero uninstall!
+* **Updating presets (`ai_profiles.json`) from ANY new chat/VM:** Needs **ZERO APK rebuild** and works in **1 second** with 1 tap (`Control tab → Pull AI Profiles`) — every engine knob (`bufferStall`, `stallKeepLatest`, `pulseOnMs`, `pulseOffMs`, `pulseJitterMs`, `layerPulseOnBase`, `bimodalJitter`, `spikeProbPercent`, `maxAddedDelayMs`, `dupPercent`, `udpOnly`, `asymmetricMode`, etc.) is ALREADY built into `v1.2.1`!
+* **Only if a brand-new chat/VM builds a NEW APK (`v1.3.0+`):** Because `signing/gamenetqa-release.jks` is kept off the public repo, a fresh VM will generate a new keystore and Android will ask for a one-time uninstall before installing a new APK from that new VM. Prefer iterating via `ai_profiles.json` (`Pull AI Profiles`) unless a real engine/UI feature is needed.
 
 ---
 
 ## 3. Complete Code Map (`cgfxxxnjft/game-net-qa`)
 
-### A. Go Packet-Shaping Engine (`go-engine/`)
-Cross-compiled static ELF binaries live in `app/src/main/jniLibs/{arm64-v8a,armeabi-v7a}/libnetengine.so`.
-* `go-engine/impairment.go` — Core packet shaper & controller:
-  * **Normal Shaper:** Latency, triangular Jitter (`±ms`), independent or Gilbert-Elliott burst Packet Loss (`0–100%`, correlation `0–85%`), Bandwidth Cap (virtual wire + configurable queue backlog, default `900 ms`), `PreserveOrder` (`true` = clumping, `false` = out-of-order arrival), Packet Duplication (`0–25%`).
-  * **Direction & Asymmetric Mode:** `upload`, `download`, `both` (note: in `both` mode, latency & jitter split 50/50 up/down, while `lossPercent` applies per pipe; `asymmetricMode = true` sets Upload and Download completely independently).
+### A. Go Packet-Shaping Engine (`go-engine/`) — Upgraded in `v1.2.0` (13/13 Go Unit Tests Passing)
+Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnetengine.so`.
+* `go-engine/impairment.go` — Core packet shaper, controller & real-time telemetry:
+  * **Normal & Bimodal 2-Speed Shaper:** Base latency, triangular jitter OR **2-speed bimodal jitter** (`bimodalJitter = true`, `spikeProbPercent` fast vs sharp spike — eliminates boring bell-curve middle), **Hard Delay Cap** (`maxAddedDelayMs` — stops `PreserveOrder` ping-ratchet bloat!), Gilbert-Elliott burst packet loss (`0–100%`, correlation `0–85%`), Bandwidth Cap (virtual wire + queue backlog), `PreserveOrder`, Packet Duplication (`0–25%`).
+  * **Direction & Asymmetric Mode:** `upload`, `download`, `both`, or `asymmetricMode = true` (independent Up/Down). *(Current QA rule: keep Download 100% clean to avoid fake 1-frame damage clumps on Team B.)*
   * **Game Traffic Only (`udpOnly`):** Inspects IPv4/IPv6 headers (`proto == 17`, skips DNS port 53) so TCP session heartbeats & DNS stay clean while UDP gameplay packets are shaped.
-  * **Stall Modes:** `bufferStall` (**Hold & Dump** — buffers up to 512 packets and dumps them in a burst when the stall ends) vs. `blackout` (**Silent Drop** — deletes 100% silently while Wi-Fi/5G stays connected).
-  * **Auto-Repeating Pulse Loop (`pulseOnMs` / `pulseOffMs`):** Hands-free repeating ON/OFF cycle; dumps held packets at the end of every ON phase when `bufferStall = true`.
-  * **Auto-Recovery Timer (`autoRecoverMs`):** `0` = stays running continuously; `> 0` = auto-stops after exact ms.
-* `go-engine/netstack.go` — `gVisor` userspace TUN forwarder (TCP proxy + per-flow UDP forwarder with 60s idle timeout, 15s for DNS). Passes `(cfg, pulseOn)` into `Upload.Submit` and `Download.Submit`.
+  * **Stall Modes:** `bufferStall` (**Hold & Dump** — `stallKeepLatest = 0` dumps ALL packets intact with 0% loss; `stallKeepLatest > 0` drops stale middle steps and fires newest N — *caution: `stallKeepLatest = 1` deletes ~35–40% of packets and causes reload loops on NA→EU!*) vs. `blackout` (Silent Drop).
+  * **Randomized Layered Pulse Loop:** `pulseOnMs`, `pulseOffMs`, **`pulseJitterMs`** (randomizes every cycle to defeat adaptive smoothers), and **`layerPulseOnBase`** (keeps low-ping wobble/bimodal jitter active during OFF gaps so Team A never gets a clean spray window!).
+  * **Clean Preset-Switch Flush:** `ApplyConfig()` automatically calls `FlushNow()` both when turning OFF and when switching presets/modes live (zero stuck packets).
+  * **Live Protocol & Real Added-Delay Telemetry:** Streams `udpUpPps`, `tcpUpPps`, `avgUpPacketBytes`, `addedDelayAvgMs`, and `addedDelayPeakMs` over the control socket every 120ms (sampled over a smooth 450ms window).
+* `go-engine/netstack.go` — `gVisor` userspace TUN forwarder (TCP proxy + per-flow UDP forwarder, 60s idle timeout, 15s DNS).
 * `go-engine/main.go` — Unix control socket (`set_config`, `get_stats`, `stop`) + 120 ms live stats streamer.
 * `go-engine/protect.go` — Android `VpnService.protect(fd)` and TUN `SCM_RIGHTS` handoff.
-* `go-engine/impairment_test.go` — 8 Go unit tests (all passing).
+* `go-engine/impairment_test.go` — 13 Go unit tests (all passing).
 
-### B. Android App & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
+### B. Android App, Auto-Recorder & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
 *(Internal Kotlin package remains `com.fieldnetsim.app`, while Android `applicationId` is `com.gamenetqa.app` so it runs cleanly side-by-side with `FieldNet Sim`.)*
-* `model/SimModels.kt` — `ImpairmentConfig`, `SimPreset`, `AiProfilePack`, `SimPresets` (7 built-in presets + live cloud override list), `EngineStats`.
-* `model/SimPrefs.kt` — SharedPreferences (`gamenetqa_prefs`), saves selected preset, Custom Lab config, synced Cloud AI Profile Pack, overlay position/opacity/scale/mode, and per-app target packages.
-* `update/AppUpdater.kt` — Fetches `releases/latest.json`, downloads/installs APK in-app, and fetches `releases/ai_profiles.json` for 1-tap preset sync.
-* `vpn/FieldNetVpnService.kt` — Local `VpnService` (`GameNet QA`), launches `libnetengine.so`, manages per-app targeting, foreground notifications, and overlay lifecycle.
+* `model/SimModels.kt` — `ImpairmentConfig` (all v1.2.x fields), `SimPreset`, `AiProfilePack`, `SimPresets` (7 built-in **Pack v5 Zero-Loss Aim-Assist Ladder** presets + live cloud override), `EngineStats` (with `udpUpPps`, `tcpUpPps`, `avgUpPacketBytes`, `addedDelayAvgMs`, `addedDelayPeakMs`).
+* `model/QaSessionRecorder.kt` — **(NEW in `v1.2.1`)** Thread-safe automatic per-preset live telemetry recorder! Automatically records duration, avg/peak `UDP Up (pps + avg B)`, avg/peak `TCP Up (pps)`, `Added Ping (avg / peak ms)`, Up/Down Kbps, and per-preset Passed/Dropped counts for `"Normal"` + every preset tested, persists to `SimPrefs`, and formats a clean paste-ready QA Report.
+* `model/SimPrefs.kt` — SharedPreferences (`gamenetqa_prefs`), saves selected preset, Custom Lab config, synced Cloud AI Profile Pack, **persisted QA session telemetry records** (`qa_session_records_json`), overlay settings, and per-app targets.
+* `update/AppUpdater.kt` — Cache-busted (`?t=timestamp` + `no-cache`) fetcher for `releases/latest.json`, in-app APK downloader/installer, and 1-second `releases/ai_profiles.json` puller.
+* `vpn/FieldNetVpnService.kt` — Local `VpnService` (`GameNet QA`), launches `libnetengine.so`, feeds every 120ms stats tick into `QaSessionRecorder`, persists every 2s + on stop, and exposes a **1-tap `Copy Report` action directly in the Android notification bar** (alongside `Normal` and `Stop`)!
 * `overlay/FloatingOverlayManager.kt` — High-speed floating overlay:
-  * **QA Pill Mode:** Scrollable `▾` preset menu (auto-refreshes when new AI profiles are pulled!), Lock Position (0 ms touch-down), **Tap Toggle** (stays ON), **Push-to-Hold** (finger down = ON, finger up = instant Normal), and optional **Click-Through Combo**.
-  * **QA Quick Dock Mode:** 4 instant buttons (`NORM`, `SMOOTH`, `HITCH`, `CLUMP`).
-* `ui/MainViewModel.kt` — Auto-checks for updates on launch, handles `pullAiProfiles()`, `resetBuiltInPresets()`, and `importCustomConfigJson()`.
-* `ui/DashboardTab.kt` — Control tab with Top Auto-Update Banner, Power Card, Live Traffic Monitor (`Download`, `Upload`, `Passed`, `Dropped`), 1-Tap **Pull Latest AI Test Profiles** card, Preset Cards, and In-App Updater.
-* `ui/CustomLabTab.kt` — Full manual lab + **Paste & Import AI Setting** JSON box + fine `5 Kbps` upload slider below `200 Kbps`.
-* `ui/AppsAndOverlayTab.kt` — Overlay settings + Per-App Targeting picker.
-* `ui/SimpleGuideTab.kt` — Plain-English Game QA guide.
-* `app/src/test/.../SimModelsTest.kt` — Kotlin unit tests (all passing).
+  * **QA Pill Mode:** Scrollable `▾` preset menu (auto-refreshes on `Pull AI Profiles`), Lock Position, Tap Toggle, Push-to-Hold, optional Click-Through Combo.
+  * **QA Quick Dock Mode:** 4 instant buttons whose labels dynamically sync from live preset `shortTag` values (mapped to IDs `smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`).
+* `ui/MainViewModel.kt` — Auto-checks updates on launch, exposes `sessionRecords`, handles `pullAiProfiles()`, `copySessionReport()`, `shareSessionReport()`, `clearSessionReport()`, and `importCustomConfigJson()`.
+* `ui/DashboardTab.kt` — Control tab with Top Auto-Update Banner, Power Card, **2-row Live Traffic Monitor** (`Download`, `Upload`, `Passed`, `Dropped` + `UDP Up`, `TCP Up`, `Added Ping`, `Peak Spike`), **Auto-Recorded QA Report Card** (`Copy Report` / `Share` / `Clear` — stays saved even after closing the game!), 1-Tap `Pull AI Profiles`, Preset Cards, and In-App Updater.
+* `ui/CustomLabTab.kt` — Manual lab + `Paste & Import AI Setting` JSON box *(reminder: presets on Control tab completely ignore Custom Lab sliders)*.
+* `ui/AppsAndOverlayTab.kt` & `ui/SimpleGuideTab.kt` — Overlay/per-app settings and plain-English guide.
+* `app/src/test/.../SimModelsTest.kt` — Kotlin unit tests covering Pack v5, `ImpairmentConfig` round-trip, `EngineStats` telemetry, and `QaSessionRecorder` aggregation/report formatting (all passing).
 
 ---
 
 ## 4. Rebuild Commands (Inside `cgfxxxnjft/game-net-qa`)
 
 ```bash
-# 1. Test & rebuild Go engine (only needed if editing go-engine/)
+# 1. Test & rebuild Go engine (ONLY needed if editing go-engine/)
 cd go-engine
 go test -v ./...
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libnetengine.so .
@@ -81,22 +82,8 @@ cd ..
 bash verify_apk.sh
 ```
 
-### Samsung Galaxy A15 Setup Notes
-* **Android Single-VPN Rule:** Android only allows ONE `VpnService` at a time. Never run a second commercial VPN alongside `GameNet QA`.
-* **Optional Accessibility "Restricted Setting" Unlock (Samsung One UI):**
-  `Settings → Apps → GameNet QA → top-right ⋮ menu → Allow restricted settings`, then `Settings → Accessibility → Installed apps → GameNet QA → ON`. *(Only required for Click-Through Combo; normal Tap Toggle & Push-to-Hold do not need Accessibility.)*
-
----
-
-## 5. Known `v1.1.0` Code Quirks (Must Respect Until `v1.2.0`)
-
-1. **`PreserveOrder = true` + Large Jitter Ping-Ratchet (`go-engine/impairment.go` lines 316–320):**
-   * Because `releaseAt` is clamped to `>= lastReleaseAt`, pairing large `jitterMs` (`±140 ms`) with `preserveOrder = true` causes every following packet to wait behind the slowest random packet — silently inflating real ping close to `latencyMs + jitterMs` (`~220–260 ms` instead of `120 ms`).
-2. **Quick Dock Hardcoded Preset IDs (`FloatingOverlayManager.kt` lines 526–540):**
-   * The 4-button Quick Dock looks up `"smooth_desync_med"`, `"fast_micro_hitch"`, and `"jiggle_clump"`. Any `ai_profiles.json` pushed for `v1.1.0` should reuse those IDs (or match slots 3, 4, and last) so Quick Dock buttons fire the intended profiles instead of mismatched fallbacks.
-3. **GitHub Raw Cache on `Pull AI Profiles` (`AppUpdater.kt`):**
-   * `raw.githubusercontent.com` has no cache-busting query string in `v1.1.0`, so newly pushed `ai_profiles.json` updates may take ~1–5 minutes to propagate on `Pull AI Profiles` (Custom Lab **Paste & Import JSON** is instant with zero cache wait).
-4. **Switching Active Presets Without Returning to Normal (`go-engine/impairment.go` line 649):**
-   * `FlushNow()` runs when turning impairment OFF (`NORMAL`), not when switching directly from one active Hold-and-Dump preset to another. Always tap `NORMAL` briefly before switching presets in `v1.1.0`.
-5. **In-App APK Update Signing:**
-   * Updating `ai_profiles.json` needs **zero** APK rebuild or reinstall. If a new `v1.2.0` APK is later built from a new VM without the original debug keystore, Android requires uninstalling `v1.1.0` once — after that, bundling a persistent keystore in `signing/gamenetqa-release.jks` makes all future in-app `Update` taps 1-click forever.
+### Quick Rules for All Future `ai_profiles.json` Updates
+1. Keep **Quick Dock IDs** intact (`smooth_desync_med` at slot #3, `fast_micro_hitch` at slot #4, `jiggle_clump` at slot #5) so Quick Dock maps cleanly.
+2. Always keep **Download 100% clean** (`direction = "upload"`) unless explicitly testing download behavior.
+3. Never stack steady `+120–200ms` upload delay (causes dying behind cover on NA→EU!).
+4. Never use `stallKeepLatest = 1` on a fast loop (deletes ~35–40% of packets and causes reload loops on NA→EU!).

@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -12,15 +14,19 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.net.VpnService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.provider.Settings
 import android.system.Os
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.fieldnetsim.app.MainActivity
 import com.fieldnetsim.app.model.EngineStats
 import com.fieldnetsim.app.model.ImpairmentConfig
+import com.fieldnetsim.app.model.QaSessionRecorder
 import com.fieldnetsim.app.model.SimPrefs
 import com.fieldnetsim.app.model.SimPresets
 import com.fieldnetsim.app.model.SimStateBus
@@ -47,7 +53,10 @@ class FieldNetVpnService : VpnService() {
     private val fastCmdExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "FieldNetFastCmd").apply { priority = Thread.MAX_PRIORITY }
     }
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var prefs: SimPrefs
+    private lateinit var sessionRecorder: QaSessionRecorder
+    private var lastReportSaveMs = 0L
     private var overlayManager: FloatingOverlayManager? = null
 
     private val running = AtomicBoolean(false)
@@ -65,6 +74,9 @@ class FieldNetVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         prefs = SimPrefs(this)
+        val savedRecords = prefs.getSessionRecords()
+        sessionRecorder = QaSessionRecorder(savedRecords)
+        SimStateBus.updateSessionRecords(savedRecords)
         ensureNotificationChannel()
         overlayManager = FloatingOverlayManager(
             context = this,
@@ -89,6 +101,12 @@ class FieldNetVpnService : VpnService() {
                 }
             }
             ACTION_UPDATE_OVERLAY -> refreshOverlay()
+            ACTION_COPY_REPORT -> copySessionReportToClipboard()
+            ACTION_CLEAR_REPORT -> {
+                val cleared = sessionRecorder.clearAll()
+                prefs.clearSessionRecords()
+                SimStateBus.updateSessionRecords(cleared)
+            }
         }
         return START_STICKY
     }
@@ -326,6 +344,13 @@ class FieldNetVpnService : VpnService() {
                         runCatching {
                             val stats = EngineStats.fromJson(JSONObject(raw))
                             SimStateBus.updateStats(stats)
+                            val nowMs = System.currentTimeMillis()
+                            val recs = sessionRecorder.onStatsSample(stats, nowMs)
+                            SimStateBus.updateSessionRecords(recs)
+                            if (nowMs - lastReportSaveMs >= 2000L) {
+                                lastReportSaveMs = nowMs
+                                prefs.saveSessionRecords(recs)
+                            }
                             overlayManager?.updateStats(stats)
                             if (lastNotifActive != stats.impairmentActive || lastNotifBlackout != stats.blackoutActive) {
                                 lastNotifActive = stats.impairmentActive
@@ -392,6 +417,10 @@ class FieldNetVpnService : VpnService() {
     private fun stopVpnEngine() {
         running.set(false)
         overlayManager?.hide()
+        sessionRecorder.resetTrackingAnchor()
+        val finalRecs = sessionRecorder.snapshot()
+        prefs.saveSessionRecords(finalRecs)
+        SimStateBus.updateSessionRecords(finalRecs)
 
         synchronized(controlWriteLock) {
             runCatching {
@@ -429,6 +458,25 @@ class FieldNetVpnService : VpnService() {
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun copySessionReportToClipboard() {
+        val recs = sessionRecorder.snapshot().ifEmpty { prefs.getSessionRecords() }
+        prefs.saveSessionRecords(recs)
+        val packLabel = prefs.getCloudProfilePack()?.packName
+        val report = QaSessionRecorder.formatShareableReport(recs, packLabel)
+        mainHandler.post {
+            runCatching {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("GameNet QA Report", report))
+                Toast.makeText(
+                    applicationContext,
+                    if (recs.isEmpty()) "No tests recorded yet — run a preset first"
+                    else "QA Report copied (${recs.size} presets) — paste in AI chat!",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun ensureNotificationChannel() {
@@ -474,6 +522,12 @@ class FieldNetVpnService : VpnService() {
             Intent(this, FieldNetVpnService::class.java).setAction(ACTION_RESTORE_NORMAL),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val copyReportIntent = PendingIntent.getService(
+            this,
+            4,
+            Intent(this, FieldNetVpnService::class.java).setAction(ACTION_COPY_REPORT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         val stopIntent = PendingIntent.getService(
             this,
             3,
@@ -488,9 +542,9 @@ class FieldNetVpnService : VpnService() {
             else -> "GameNet QA — Normal Speed"
         }
         val text = when {
-            stats.bufferStallActive || stats.blackoutActive -> "Wi-Fi / 5G stays connected. Tap Restore Normal anytime."
-            stats.impairmentActive -> "Adverse-network QA test active. Tap Restore Normal anytime."
-            else -> "Ready. Tap the floating button to start a QA test."
+            stats.bufferStallActive || stats.blackoutActive -> "Auto-recording stats. Tap Copy Report anytime after testing."
+            stats.impairmentActive -> "Auto-recording stats. Tap Copy Report after match to paste in chat."
+            else -> "Auto-recording live traffic. Tap Copy Report anytime."
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -499,8 +553,9 @@ class FieldNetVpnService : VpnService() {
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(openIntent)
-            .addAction(0, "Restore Normal", restoreIntent)
-            .addAction(0, "Stop Engine", stopIntent)
+            .addAction(0, "Normal", restoreIntent)
+            .addAction(0, "Copy Report", copyReportIntent)
+            .addAction(0, "Stop", stopIntent)
             .build()
     }
 
@@ -515,6 +570,8 @@ class FieldNetVpnService : VpnService() {
         const val ACTION_RESTORE_NORMAL = "com.gamenetqa.app.action.RESTORE_NORMAL"
         const val ACTION_TOGGLE_ARMED = "com.gamenetqa.app.action.TOGGLE_ARMED"
         const val ACTION_UPDATE_OVERLAY = "com.gamenetqa.app.action.UPDATE_OVERLAY"
+        const val ACTION_COPY_REPORT = "com.gamenetqa.app.action.COPY_REPORT"
+        const val ACTION_CLEAR_REPORT = "com.gamenetqa.app.action.CLEAR_REPORT"
         const val EXTRA_CONFIG_JSON = "extra_config_json"
 
         fun sendStart(context: Context) {
@@ -542,6 +599,11 @@ class FieldNetVpnService : VpnService() {
 
         fun sendUpdateOverlay(context: Context) {
             val intent = Intent(context, FieldNetVpnService::class.java).setAction(ACTION_UPDATE_OVERLAY)
+            context.startService(intent)
+        }
+
+        fun sendClearReport(context: Context) {
+            val intent = Intent(context, FieldNetVpnService::class.java).setAction(ACTION_CLEAR_REPORT)
             context.startService(intent)
         }
     }

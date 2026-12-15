@@ -85,20 +85,56 @@
    * Add cache-busting to `Pull AI Profiles` (`?t=timestamp`) for instant 1-second cloud sync.
    * Add a dedicated **persistent release signing key** (`signing/gamenetqa-release.jks`) so after one clean upgrade, all future APK updates work 1-tap inside the app forever.
 
-### Step E — `GameNet QA v1.2.0` + `Pack v3` (`Anti-Aim-Assist Low-Ping Engine Upgrade`)
-* *Targeted upgrade to existing Go engine + Android UI (no rebuild from scratch; 13/13 Go tests + Kotlin unit tests passing):*
-  1. **Keep-Latest Micro-Hold (`stallKeepLatest`):** Holds briefly (`80–170ms`), drops stale intermediate steps, and fires only the newest 1–2 packets immediately (`0ms` trailing lag) so Team B stays responsive behind cover while Team A loses smooth tracking.
-  2. **Randomized Pulse Timing (`pulseJitterMs`):** Unpredictable ON/OFF durations prevent Team A's adaptive smoother from locking onto a fixed rhythm.
-  3. **Layered Pulse (`layerPulseOnBase`):** Keeps light low-ping 2-speed wobble active during short OFF gaps — eliminates `v1.1.0`'s `0.45s` completely clean spray window.
-  4. **Two-Speed Bimodal Jitter (`bimodalJitter`) + Hard Delay Cap (`maxAddedDelayMs`):** Eliminates the boring bell-curve middle AND prevents `PreserveOrder` from ratcheting ping up to `+200ms`.
-  5. **Live Game Traffic & Real Added-Delay Telemetry (`DashboardTab`):** Shows live `UDP Up pps (avg bytes)`, `TCP Up pps`, `Added Ping (avg ms)`, and `Peak Spike (ms)` on the Control tab.
-  6. **App Quality Fixes:** Flushes held packets on direct preset switches, cache-busts `Pull AI Profiles` + Update checks for 1-second sync, and dynamically syncs Quick Dock button labels to live presets.
+### Step E — `GameNet QA v1.2.0` + `Pack v3` (`Keep-Latest` Engine Upgrade — **Reload-Loop Lesson!**)
+* *Engine upgrade (13/13 Go tests passing):* Added `stallKeepLatest`, `pulseJitterMs`, `layerPulseOnBase`, `bimodalJitter`, `maxAddedDelayMs`, live `UDP Up`/`TCP Up`/`Added Ping`/`Peak Spike` telemetry, cache-busted `Pull AI Profiles`, preset-switch flush, and dynamic Quick Dock labels.
+* **Real-World Test Result on Pack v3 `#3 Keep-Latest Snap — Sweet Spot ★` (`stallKeepLatest = 1`, `125ms ON / 135ms OFF`):**
+  * **Confirmed live server setup:** Team B (Samsung A15) is **ALREADY physically playing from North America on a European game server** (~110–150ms real ping before turning `GameNet QA` ON!).
+  * **What happened:** Team B occasionally saw a tiny aim-assist benefit, **BUT repeatedly got stuck in reload loops / glitching animations with noticeable delay**, and `#3` failed completely against high-end flagship devices.
+  * **Exact Root Cause:** Holding packets for `125ms` out of every `260ms` (~48% of match time) and dropping all but 1 packet (`stallKeepLatest = 1`) accidentally created **~35–40% effective upload packet loss** across the NA→EU link! That deleted Team B's reliable **Reload / Fire / Action RPCs**, forcing retransmits across the Atlantic and locking Team B into reload loops while Flagship Team A easily eliminated a glitching target.
+  * **Permanent Law Learned:** NEVER use `stallKeepLatest = 1` on a fast loop on NA→EU! Keep packet drops at **`0%`** (or ultra-low `<= 3%`) so reliable Reload/Fire RPCs NEVER loop!
+
+### Step F — `Pack v4` (`Zero-Loss NA-to-EU Pack` — **Reload Loops Fixed, But Too Mild!**)
+* *What was changed:* Pushed `0%` packet loss across `#1–#5` + `#7` (`#3`: `+5ms` vs `+70ms` out-of-order `0%` loss; `#4`: `90ms` intact Hold & Dump `0%` drop; `#5`: `+85ms` OOO + `12%` dup `0%` drop; `#6`: `3%` loss + `+65ms` OOO; `#7`: exact same as `#3` but `udpOnly = false`).
+* **Real-World Test Results Reported by User (tested across Flagship + upper-high-end devices & multiple pings):**
+  * **Reload loops fixed!**
+  * **`#3` (0% Loss OOO, `udpOnly = true`):** Not that good.
+  * **`#4` (90ms Intact Hold), `#6` (3% Loss OOO), and `#7` (All-Traffic OOO):** All felt **"pretty good"** and gave Team B occasional chances, **BUT felt almost identical to each other** — and **NONE of the 7 were truly strong enough to give Flagship Team A a genuinely hard time** (inconsistent: sometimes Flagship still melted Team B instantly).
+  * **Exact 3-Part Engineering Diagnosis of Why `#4`, `#6`, and `#7` Felt Nearly Identical & Too Mild:**
+    1. **All three stayed BELOW PUBG's `~100–130ms` client smoothing cushion:** `#6` (`+65ms`), `#7` (`+70ms`), and `#4` (`90ms` hold) only shift a running player ~1–1.5 feet — narrower than Team A's aim-assist lock cone, so Team A's smoother absorbed almost all of it.
+    2. **Natural fight-to-fight variance (`±150ms` + real NA→EU jitter) dwarfed the `~15–25ms` difference between `#4`, `#6`, and `#7`**, making them indistinguishable to human eyes during real TDM fights.
+    3. **Unresolved UDP vs. TCP Question (`#7` beat `#3` despite identical numbers except `udpOnly = false`):** User had not checked Live Traffic Monitor mid-match yet — so we still need one match of recorded `UDP Up` vs `TCP Up` telemetry to prove 100% whether the game sends movement/combat on UDP, TCP, or both!
+
+### Step G — `GameNet QA v1.2.1` (`versionCode: 4`) + `Pack v5` (`Zero-Loss Aim-Assist Break Ladder` — **CURRENT LIVE BUILD**)
+* **New App Features in `v1.2.1` (1-tap in-app Update over `v1.2.0` — same persistent signing key!):**
+  1. **Automatic Per-Preset Telemetry Recorder (`QaSessionRecorder.kt`):** Silently records `"Normal"` + every preset run (`duration`, avg/peak `UDP Up pps + avg bytes`, avg/peak `TCP Up pps`, real `Added Ping avg/peak ms`, Up/Down Kbps, Passed/Dropped) and persists to `SimPrefs` even after closing the game or stopping the VPN!
+  2. **1-Tap `Copy Report` Directly in the Android Notification Bar** (alongside `Normal` and `Stop`) + **Auto-Recorded QA Report Card** on the Control tab (`Copy Report` / `Share` / `Clear`) so the tester NEVER has to glance at stats mid-match!
+* **New `Pack v5` (`Zero-Loss Aim-Assist Break Ladder` — Built-in & pushed to `releases/ai_profiles.json`):**
+  * Steps cleanly right through the **previously untested middle zone** (`0%` packet loss so reloads stay 100% safe, `5ms` base ping so no Pack v2 `+200ms` behind-cover wall, short layered gaps so no `0.45s` clean spray window):
+    1. `#1 Clean Baseline (0% Loss)` — `+5ms` NA→EU reference
+    2. `#2 Ladder 1: 145ms Intact Hold (0% Drop)` — `115–175ms` hold (first step past ~120ms smoothing)
+    3. `#3 Ladder 2: 195ms Intact Hold ★ (0% Drop)` — `160–230ms` hold (~3–4ft strafe jump — **START HERE!**)
+    4. `#4 Ladder 3: 245ms Intact Hold (0% Drop)` — `205–285ms` hold (~4–5ft strafe jump)
+    5. `#5 Ladder 4: 290ms Max Hold (0% Drop)` — `245–335ms` upper ceiling test (still 0% loss!)
+    6. `#6 Big Out-of-Order +145ms (0% Drop)` — Pure 2-speed out-of-order (`+5ms` vs `+145ms`, `10%` dup, `0%` loss, no holds)
+    7. `#7 Ladder 2 (195ms) — ALL Traffic (UDP+TCP)` — Exact A/B twin of `#3` to directly prove UDP vs TCP!
 
 ---
 
-## 3. Current Next Step (Live 2-Phone QA on `v1.2.0`)
+## 3. Master Summary of Tested Zones (Do NOT Repeat Broken Zones!)
 
-* Uninstall `v1.1.0` once on Samsung Galaxy A15 and install `v1.2.0` (`GameNetQA-arm64.apk`).
-* Start with **`#3 Keep-Latest Snap — Sweet Spot ★`** (Download stays 100% clean) and note both:
-  1. What **Live Traffic Monitor** reports (`UDP Up /s`, `TCP Up /s`, `Added Ping`, `Peak Spike`).
-  2. How Team A's aim assist & instant-kill rate behave vs. Team B's cover survival across `#3 Snap Sweet Spot`, `#4 Random Micro-Hitch`, `#5 Two-Speed Spike`, `#6 Zero-Ping Burst Drops`, and (if live monitor shows TCP gameplay) `#7 Keep-Latest Snap (All Traffic)`.
+| Zone Tested | Pack / Build | Result on Team B (Samsung A15, NA→EU) vs Team A (Flagship) | Verdict |
+|---|---|---|---|
+| Steady `+120–220ms` upload delay | Pack v2 | Ping jumped `+200ms`; Team B died behind cover while Team A stayed locked on | **BANNED — hurts Team B** |
+| `Keep-Latest = 1` fast loop (`~40%` loss) | Pack v3 `#3` | Reload loops + glitching animations; failed vs high-end devices | **BANNED — breaks reloads** |
+| Mild `0%–3%` loss, `65–90ms` holds/spikes | Pack v4 | Reload loops fixed, slight help on `#4/#6/#7`, but too mild (under ~120ms smoothing) | **TOO MILD** |
+| **`0%` loss Intact Hold Ladder (`145 → 195 → 245 → 290ms`) + Big OOO (`+145ms`)** | **Pack v5 (`v1.2.1`)** | **READY TO TEST NEXT** (with Auto-Recorded QA Report!) | **ACTIVE TEST** |
+
+---
+
+## 4. Exact Next Steps for the New Chat
+
+1. User taps **`Update`** inside `GameNet QA v1.2.0` → upgrades in 1 tap to **`v1.2.1`** (and taps **`Pull AI Profiles`** if needed so **Pack v5** is active).
+2. User tests **`#3 (195ms ★)` → `#4 (245ms)` → `#5 (290ms)` → `#6 (Big OOO +145ms)` → `#7 (All Traffic 195ms)`**, then swipes down the notification bar (or opens `GameNet QA` after closing the game) and taps **`Copy Report`** → pastes it into the new chat!
+3. **First thing the new chat AI checks from the pasted report:**
+   * **`UDP Up` vs `TCP Up`:** If `UDP Up` is `~20–60/s`, UDP is confirmed and we stay `udpOnly = true`. If `UDP Up` is `0/s` and `TCP Up` carries the game, switch all future profiles to `udpOnly = false`!
+   * **Exact ladder breaking point:** Compare which step (`145ms`, `195ms`, `245ms`, or `290ms`) finally breaks Flagship Team A's aim assist vs where Team B starts feeling too much cover/hit lag, then fine-tune via 1-tap `Pull AI Profiles` (`ai_profiles.json`)!

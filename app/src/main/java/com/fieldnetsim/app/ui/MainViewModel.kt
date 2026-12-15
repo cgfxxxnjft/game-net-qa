@@ -37,6 +37,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val armedConfig = SimStateBus.armedConfig
     val overlayVisible = SimStateBus.overlayVisible
     val lastError = SimStateBus.lastError
+    val sessionRecords = SimStateBus.sessionRecords
 
     private val _presets = MutableStateFlow(SimPresets.ALL)
     val presetsList: StateFlow<List<SimPreset>> = _presets.asStateFlow()
@@ -103,6 +104,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             SimPresets.setCloudPresets(pack.presets)
             _presets.value = SimPresets.ALL
             _cloudPackLabel.value = pack.packName
+        }
+        val savedRecords = prefs.getSessionRecords()
+        if (savedRecords.isNotEmpty() && SimStateBus.sessionRecords.value.isEmpty()) {
+            SimStateBus.updateSessionRecords(savedRecords)
         }
         SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
         loadInstalledApps()
@@ -438,4 +443,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun presets(): List<SimPreset> = _presets.value
+
+    fun buildSessionReportText(): String {
+        val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
+        return com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(recs, _cloudPackLabel.value)
+    }
+
+    fun copySessionReport(): Int {
+        val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
+        val report = com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(recs, _cloudPackLabel.value)
+        val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("GameNet QA Report", report))
+        return recs.size
+    }
+
+    fun shareSessionReport() {
+        val report = buildSessionReportText()
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "GameNet QA Live Report")
+            putExtra(Intent.EXTRA_TEXT, report)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, "Send QA Report").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        appContext.startActivity(chooser)
+    }
+
+    fun clearSessionReport() {
+        prefs.clearSessionRecords()
+        SimStateBus.updateSessionRecords(emptyList())
+        if (stats.value.vpnRunning) {
+            FieldNetVpnService.sendClearReport(appContext)
+        }
+    }
 }

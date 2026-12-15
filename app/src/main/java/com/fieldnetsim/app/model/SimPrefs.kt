@@ -106,6 +106,17 @@ class SimPrefs(context: Context) {
         prefs.edit().putStringSet(KEY_TARGET_PACKAGES, packages.toSet()).apply()
     }
 
+    fun getSessionRecords(): List<PresetTelemetryRecord> =
+        QaSessionRecorder.decodeRecords(prefs.getString(KEY_SESSION_RECORDS_JSON, null))
+
+    fun saveSessionRecords(records: List<PresetTelemetryRecord>) {
+        prefs.edit().putString(KEY_SESSION_RECORDS_JSON, QaSessionRecorder.encodeRecords(records)).apply()
+    }
+
+    fun clearSessionRecords() {
+        prefs.edit().remove(KEY_SESSION_RECORDS_JSON).apply()
+    }
+
     fun getActiveConfigForSelectedPreset(): ImpairmentConfig {
         val id = getSelectedPresetId()
         if (id == "custom") {
@@ -118,6 +129,7 @@ class SimPrefs(context: Context) {
         private const val KEY_PRESET_ID = "selected_preset_id"
         private const val KEY_CUSTOM_CONFIG = "custom_config_json"
         private const val KEY_CLOUD_PACK_JSON = "cloud_ai_pack_json"
+        private const val KEY_SESSION_RECORDS_JSON = "qa_session_records_json"
         private const val KEY_OVERLAY_STYLE = "overlay_style"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_OVERLAY_LOCKED = "overlay_locked"

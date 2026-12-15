@@ -411,6 +411,93 @@ fun DashboardTab(
             }
         }
 
+        // Auto-Recorded Per-Preset QA Session Report (persists even after closing the game!)
+        item {
+            val sessionRecords by vm.sessionRecords.collectAsState()
+            val copiedNotice = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CardDark),
+                border = BorderStroke(1.dp, AccentBlue.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Auto-Recorded QA Report (${sessionRecords.size} presets)",
+                        color = AccentBlue,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (sessionRecords.isEmpty()) {
+                            "Starts recording UDP/TCP/Ping automatically once you run presets — swipe down notification bar or tap Copy Report after your match!"
+                        } else {
+                            "Saved on your phone even after closing the game. Tap Copy Report or Share to paste straight into AI chat:"
+                        },
+                        color = TextMuted,
+                        fontSize = 12.sp
+                    )
+                    if (sessionRecords.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        sessionRecords.takeLast(5).forEach { rec ->
+                            Text(
+                                text = "• ${rec.presetName} (${rec.durationSec}s): ${rec.compactOneLiner()}",
+                                color = TextPrimary,
+                                fontSize = 11.sp
+                            )
+                            Spacer(Modifier.height(2.dp))
+                        }
+                    }
+                    if (!copiedNotice.value.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = copiedNotice.value!!,
+                            color = AccentGreen,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val count = vm.copySessionReport()
+                                copiedNotice.value = if (count > 0) "Copied report ($count presets) ✓ — paste in chat!" else "No tests recorded yet."
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentBlue,
+                                contentColor = Color(0xFF041422)
+                            )
+                        ) {
+                            Text("Copy Report", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { vm.shareSessionReport() },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text("Share", color = TextPrimary, fontSize = 12.sp)
+                        }
+                        if (sessionRecords.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = {
+                                    vm.clearSessionReport()
+                                    copiedNotice.value = "Cleared session log."
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Clear", color = AccentRed, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1-Tap Pull Latest AI Profiles Card (No APK reinstall needed!)
         item {
             Card(
@@ -509,7 +596,7 @@ fun DashboardTab(
                 modifier = Modifier.padding(top = 4.dp)
             )
             Text(
-                text = "Start with #3 Smooth Desync — Sweet Spot or #4 Fast Micro-Hitch (0.18s / 0.45s).",
+                text = "Start with #3 Ladder 2 (195ms ★) and step up to #4 / #5. Tap Copy Report in notification bar after your match!",
                 color = TextMuted,
                 fontSize = 12.sp
             )

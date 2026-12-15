@@ -23,6 +23,9 @@ object SimStateBus {
     private val _overlayPrefsRevision = MutableStateFlow(0L)
     val overlayPrefsRevision: StateFlow<Long> = _overlayPrefsRevision.asStateFlow()
 
+    private val _sessionRecords = MutableStateFlow<List<PresetTelemetryRecord>>(emptyList())
+    val sessionRecords: StateFlow<List<PresetTelemetryRecord>> = _sessionRecords.asStateFlow()
+
     fun updateStats(newStats: EngineStats) {
         _stats.value = newStats
     }
@@ -41,5 +44,9 @@ object SimStateBus {
 
     fun bumpOverlayPrefsRevision() {
         _overlayPrefsRevision.value = _overlayPrefsRevision.value + 1L
+    }
+
+    fun updateSessionRecords(records: List<PresetTelemetryRecord>) {
+        _sessionRecords.value = records
     }
 }
