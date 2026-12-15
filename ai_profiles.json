@@ -1,136 +1,136 @@
 {
-  "packName": "PUBG-Style Smooth-Desync Pack v1",
+  "packName": "Breaking-Point Stress Pack v2",
   "updatedAt": "2026-12-15",
-  "notes": "Tuned for Samsung A15 (Team B) vs Flagship (Team A) on PUBG Mobile-style smoothing netcode. Start with #3 Smooth Desync — Sweet Spot.",
+  "notes": "Stronger tests to find the EXACT level where PUBG-style netcode breaks Team A's aim assist or rejects bullets while Team B stays online.",
   "presets": [
     {
-      "id": "clean_baseline",
-      "name": "1. Clean Baseline (Must Pass)",
-      "shortTag": "BASE",
-      "badgeColorHex": "0xFF10B981",
-      "plainEnglishDesc": "Light everyday Wi-Fi wobble. Team A's aim assist MUST feel 100% smooth here.",
-      "config": {
-        "enabled": true,
-        "udpOnly": true,
-        "latencyMs": 40,
-        "jitterMs": 25,
-        "lossPercent": 2.0,
-        "burstCorrelation": 0.0,
-        "direction": "both",
-        "preserveOrder": true,
-        "autoRecoverMs": 0,
-        "presetName": "Clean Baseline"
-      }
-    },
-    {
-      "id": "smooth_desync_light",
-      "name": "2. Smooth Desync — Light",
-      "shortTag": "SMOOTH-L",
-      "badgeColorHex": "0xFF38BDF8",
-      "plainEnglishDesc": "Stays inside PUBG-style character smoothing so Team B looks smooth on Team A's screen while testing subtle hitbox trail & aim-assist slip.",
-      "config": {
-        "enabled": true,
-        "udpOnly": true,
-        "latencyMs": 65,
-        "jitterMs": 45,
-        "lossPercent": 4.0,
-        "burstCorrelation": 35.0,
-        "direction": "upload",
-        "preserveOrder": true,
-        "autoRecoverMs": 0,
-        "presetName": "Smooth Light"
-      }
-    },
-    {
-      "id": "smooth_desync_med",
-      "name": "3. Smooth Desync — Sweet Spot ★",
-      "shortTag": "SMOOTH",
+      "id": "bp1_heavy_jitter_all",
+      "name": "1. Heavy Choppy Upload (All Traffic)",
+      "shortTag": "CHOPPY+",
       "badgeColorHex": "0xFFF59E0B",
-      "plainEnglishDesc": "START HERE: Built for PUBG-style netcode. Keeps Team B looking mostly normal while separating visual body from server hitbox on fast left/right strafes!",
+      "plainEnglishDesc": "START HERE: Works on BOTH UDP and TCP games. Heavy upload wobble + 12% burst drops with zero clean gaps.",
       "config": {
         "enabled": true,
-        "udpOnly": true,
-        "latencyMs": 85,
-        "jitterMs": 65,
-        "lossPercent": 6.0,
-        "burstCorrelation": 45.0,
-        "direction": "upload",
-        "preserveOrder": true,
-        "autoRecoverMs": 0,
-        "presetName": "Smooth Sweet"
-      }
-    },
-    {
-      "id": "fast_micro_hitch",
-      "name": "4. Fast Micro-Hitch (0.18s / 0.45s)",
-      "shortTag": "HITCH",
-      "badgeColorHex": "0xFFF97316",
-      "plainEnglishDesc": "Short 0.18s Hold & Dump every 0.45s (no long 1.4s normal gap!). Fast enough to fire 2–3 times inside EVERY 1v1 spray without obvious big teleports.",
-      "config": {
-        "enabled": true,
-        "bufferStall": true,
-        "udpOnly": true,
-        "direction": "upload",
-        "pulseOnMs": 180,
-        "pulseOffMs": 450,
-        "autoRecoverMs": 0,
-        "presetName": "Fast Hitch"
-      }
-    },
-    {
-      "id": "jiggle_clump",
-      "name": "5. Strong Jiggle Clump (Aim Break)",
-      "shortTag": "CLUMP",
-      "badgeColorHex": "0xFFA855F7",
-      "plainEnglishDesc": "Stronger upload packet clumping + 9% burst loss. Team B stays online and takes damage, while fast strafes heavily stress Team A's aim-assist lock.",
-      "config": {
-        "enabled": true,
-        "udpOnly": true,
-        "latencyMs": 95,
-        "jitterMs": 95,
-        "lossPercent": 9.0,
+        "udpOnly": false,
+        "latencyMs": 120,
+        "jitterMs": 140,
+        "lossPercent": 12.0,
         "burstCorrelation": 55.0,
         "direction": "upload",
         "preserveOrder": true,
         "autoRecoverMs": 0,
-        "presetName": "Jiggle Clump"
+        "presetName": "Heavy Choppy"
       }
     },
     {
-      "id": "tight_55k_up",
-      "name": "6. Tight Upload Pipe (55 Kbps)",
-      "shortTag": "55K UP",
-      "badgeColorHex": "0xFF06B6D4",
-      "plainEnglishDesc": "Squeezes Team B's upload to 55 Kbps so movement queues up smoothly behind the real player — just like busy home Wi-Fi.",
+      "id": "bp2_reorder_snap",
+      "name": "2. Out-of-Order Snap (Aim Breaker)",
+      "shortTag": "REORDER",
+      "badgeColorHex": "0xFFA855F7",
+      "plainEnglishDesc": "Scrambles Team B's outgoing steps (Keep Order OFF) so older steps arrive late — tests back-and-forth twitching that kicks off aim assist.",
       "config": {
         "enabled": true,
         "udpOnly": false,
-        "latencyMs": 45,
-        "jitterMs": 35,
-        "lossPercent": 3.0,
-        "burstCorrelation": 25.0,
-        "upBandwidthKbps": 55,
+        "latencyMs": 130,
+        "jitterMs": 150,
+        "lossPercent": 8.0,
+        "burstCorrelation": 40.0,
         "direction": "upload",
-        "preserveOrder": true,
+        "preserveOrder": false,
         "autoRecoverMs": 0,
-        "presetName": "55k Upload"
+        "presetName": "Reorder Snap"
       }
     },
     {
-      "id": "heavy_hitch_stress",
-      "name": "7. Visible Snap Stress (0.30s / 0.55s)",
-      "shortTag": "SNAP",
-      "badgeColorHex": "0xFFEF4444",
-      "plainEnglishDesc": "Heavy upper-limit test: 0.30s Hold & Dump every 0.55s. Finds the breaking point where smoothing gives up and Team B visibly jumps.",
+      "id": "bp3_stall_350",
+      "name": "3. Hold & Dump (0.35s / 0.55s)",
+      "shortTag": "HOLD 350",
+      "badgeColorHex": "0xFFF97316",
+      "plainEnglishDesc": "Freezes Team B's outgoing movement for 0.35s then dumps all steps at once every 0.9s — big enough to pull hitbox ~1.5–2m away during a strafe!",
       "config": {
         "enabled": true,
         "bufferStall": true,
         "udpOnly": true,
         "direction": "upload",
-        "pulseOnMs": 300,
+        "pulseOnMs": 350,
         "pulseOffMs": 550,
         "autoRecoverMs": 0,
-        "presetName": "Snap Stress"
+        "presetName": "Hold 350ms"
+      }
+    },
+    {
+      "id": "bp4_stall_550",
+      "name": "4. Deep Hold & Dump (0.55s / 0.65s)",
+      "shortTag": "HOLD 550",
+      "badgeColorHex": "0xFFEF4444",
+      "plainEnglishDesc": "Strong 0.55s movement hold + dump every 1.2s while staying online — specifically tests server blank-bullet rejection & hard aim-assist lock breaks!",
+      "config": {
+        "enabled": true,
+        "bufferStall": true,
+        "udpOnly": true,
+        "direction": "upload",
+        "pulseOnMs": 550,
+        "pulseOffMs": 650,
+        "autoRecoverMs": 0,
+        "presetName": "Hold 550ms"
+      }
+    },
+    {
+      "id": "bp5_heavy_drop_22",
+      "name": "5. Heavy 22% Burst Loss (Continuous)",
+      "shortTag": "22% LOSS",
+      "badgeColorHex": "0xFFEC4899",
+      "plainEnglishDesc": "Drops 22% of Team B's outgoing packets in heavy clumps continuously (zero clean gaps) while Team B still receives shots.",
+      "config": {
+        "enabled": true,
+        "udpOnly": false,
+        "latencyMs": 140,
+        "jitterMs": 130,
+        "lossPercent": 22.0,
+        "burstCorrelation": 65.0,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "22% Burst Up"
+      }
+    },
+    {
+      "id": "bp6_choked_25k",
+      "name": "6. Choked 25 Kbps Upload Jam",
+      "shortTag": "25K JAM",
+      "badgeColorHex": "0xFF06B6D4",
+      "plainEnglishDesc": "Squeezes Team B's upload down to 25 Kbps so movement queues up into a 0.5–0.9s traffic jam on every fight.",
+      "config": {
+        "enabled": true,
+        "udpOnly": false,
+        "latencyMs": 60,
+        "jitterMs": 50,
+        "lossPercent": 5.0,
+        "burstCorrelation": 35.0,
+        "upBandwidthKbps": 25,
+        "direction": "upload",
+        "preserveOrder": true,
+        "autoRecoverMs": 0,
+        "presetName": "25k Upload Jam"
+      }
+    },
+    {
+      "id": "bp7_both_chaos",
+      "name": "7. Extreme Bad 4G (Both Ways)",
+      "shortTag": "MAX 4G",
+      "badgeColorHex": "0xFFDC2626",
+      "plainEnglishDesc": "Max stress both directions (220ms ±200ms, 15% burst loss, out-of-order) while staying online — finds absolute breaking point.",
+      "config": {
+        "enabled": true,
+        "udpOnly": false,
+        "latencyMs": 220,
+        "jitterMs": 200,
+        "lossPercent": 15.0,
+        "burstCorrelation": 55.0,
+        "direction": "both",
+        "preserveOrder": false,
+        "autoRecoverMs": 0,
+        "presetName": "Extreme 4G"
       }
     }
   ]
