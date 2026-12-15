@@ -1,7 +1,7 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2.0",
-  "changelog": "• NEW Keep-Latest Micro-Hold: drops stale middle steps & fires newest position fast (no +200ms dying-behind-cover wall!)\n• NEW Randomized Layered Pulses: breaks Team A's adaptive smoother & kills the 0.45s clean spray gap\n• NEW 2-Speed Bimodal Jitter + Hard Ping Cap (no boring bell-curve middle, no ping ratchet)\n• NEW Live Traffic Monitor: shows UDP/TCP packets/sec, avg packet size & real added ping (avg/peak)\n• Fixed 1-second cache-busted Pull AI Profiles, preset-switch packet flush & live Quick Dock labels",
+  "versionCode": 4,
+  "versionName": "1.2.1",
+  "changelog": "• NEW Auto-Recorded QA Report: automatically tracks UDP Up, TCP Up, Added Ping, Peak Spike & Drops for EVERY preset you test (saved even after closing the game!)\n• NEW 1-Tap 'Copy Report' right in the Android Notification Bar + Control tab (Copy / Share / Clear)\n• NEW Pack v5 Zero-Loss Aim-Assist Break Ladder (145ms -> 195ms -> 245ms -> 290ms intact holds with 0% packet loss + Big OOO +145ms + All-Traffic 195ms A/B)\n• Same signing key as v1.2.0 — installs in 1 tap via Update (no uninstall!)",
   "arm64Url": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "armeabiUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "universalUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk"
