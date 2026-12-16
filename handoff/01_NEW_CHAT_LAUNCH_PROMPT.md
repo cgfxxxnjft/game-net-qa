@@ -32,9 +32,14 @@ Our **#1 QA goal** is to discover **under what exact network conditions Team A's
 - **Separate Construction Client App (DO NOT TOUCH):** `https://github.com/cgfxxxnjft/field-net-sim` — belongs to a live construction client. Never modify or overwrite it.
 
 **Read These 2 Handoff Files First Before Replying:**
-1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.2.1` engine + app code map, new Auto Preset Telemetry Recorder, Notification Bar 1-tap `Copy Report`, cache-busted 1-tap `Pull AI Profiles`, and signing-key note)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history from `v1.0.0` → `v1.2.1` and Pack v1 → Pack v5: why Pack v2 caused dying behind cover, why Pack v3 `#3` `Keep-Latest=1` caused reload loops, why Pack v4 `#4/#6/#7` felt nearly identical and too mild, and what Pack v5 is testing right now)
+1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.2.1` engine + app code map, Auto Preset Telemetry Recorder, Notification Bar 1-tap `Copy Report`, cache-busted `Pull AI Profiles`, and signing-key note)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.2.1` and Pack v1 → Pack v5, every user test result including Pack v5 `#3` & `#4`, and open ideas)
+
+**CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF TO THE PREVIOUS AI'S IDEAS:**
+- You are **100% encouraged** to question, audit, and challenge EVERYTHING the previous AI built (`go-engine/impairment.go`, `netstack.go`, Android app, and Pack v1–v5)!
+- Look for **flaws** in the previous AI's logic or code, and feel completely free to propose a **smarter, cleaner, or more powerful network-QA approach** (for example: inspecting real packet sizes/flows from my `Copy Report`, separating ping/keepalive/action packets from movement packets, designing a faster zero-placebo test method, etc.).
+- Every old version (`v1.0.0`–`v1.2.1`) and old preset pack (`Pack v1`–`v5`) is preserved in git history if we ever want to compare or roll back.
 
 **What I Need From You First:**
-1. Confirm in simple English that you read both handoff files and understand everything tested so far (including the reload-loop bug in Pack v3, why Pack v4 felt too mild, and what `v1.2.1` + Pack v5 is built to measure).
-2. Wait for my Pack v5 test results and pasted **Auto-Recorded QA Report** (`UDP Up`, `TCP Up`, `Added Ping`, `Peak Spike`, `Dropped`) before changing any files, pushing `ai_profiles.json`, or rebuilding an APK.
+1. Confirm in simple English that you read both handoff files and understand the full history, the **why** behind each change, and my latest Pack v5 observation (`#3` & `#4` raised in-game MS again and felt hard to separate from placebo in chaotic TDM matches).
+2. Share any **fresh flaws or stronger ideas** you already spot from reading the code/history — and wait for my pasted **Auto-Recorded QA Report** (`Copy Report`) + direction before changing any files, `ai_profiles.json`, or building an APK.

@@ -96,33 +96,52 @@
     6. `#6 Big Out-of-Order +145ms (0% Drop)` — Pure 2-speed out-of-order (`+5ms` vs `+145ms`, `10%` dup, `0%` loss, no holds)
     7. `#7 Ladder 2 (195ms) — ALL Traffic (UDP+TCP)` — Exact A/B twin of `#3` to directly prove UDP vs TCP!
 
+* **Early Live Feedback Reported by User on Pack v5 `#3 (195ms)` & `#4 (245ms)` (Mid-Testing):**
+  * **In-game MS (ping) visibly increased** when running `#3` and `#4` (expected because `bufferStall` holds ALL outgoing UDP packets — including the game's ping probes — inside the `195–245ms` hold bucket for >50% of the match!).
+  * **Hard to separate real effect from placebo in chaotic TDM fights:** User asked the key question — *"isn't all this technically doing just increasing ping, and isn't there a shortcut way to know for sure what works instead of guessing?"*
+  * **Why each major change was requested by the user & built by previous AIs (Full "WHY" Summary):**
+    * `v1.0.0`: User needed a standalone game-QA simulator separate from live client app `field-net-sim`, with UDP-only filtering, Hold & Dump, repeating loops, and mobile-shooter bandwidth scale.
+    * `v1.1.0 + Pack v1`: User caught that `1.4s` OFF gaps were too long (full 1v1 spray fits inside 1.4s) and needed 1-tap `Pull AI Profiles` + arm64-only fast updates. Pack v1 showed first glimmers of progress, but Flagship Team A still frequently melted Team B instantaneously.
+    * `Pack v2`: Previous AI panicked and cranked steady upload delay (`+120–220ms`) and turned `udpOnly` OFF → **backfired**, pushed ping `+200ms`, and made Team B die behind cover.
+    * `v1.2.0 + Pack v3`: Built to fix 4 engine flaws found in `v1.1.0` (bell-curve smooth middle, `0.45s` clean gap, fixed robotic pulse timers, and `PreserveOrder` ping-ratchet) + add live UDP/TCP & added-delay readout. **Flaw in Pack v3 `#3`:** `stallKeepLatest = 1` on a `125ms/135ms` loop accidentally caused ~35–40% upload packet loss across NA→EU → trapped Team B in reload loops!
+    * `Pack v4`: Built to fix the reload loops immediately with `0%` packet loss (`#1–#5`, `#7`) and tiny `3%` loss (`#6`). **Result:** Reload loops fixed, `#4`/`#6`/`#7` gave slight chances, but all stayed under PUBG's `~120ms` smoothing cushion (`65–90ms`) so they blurred together and weren't strong enough against Flagship Team A.
+    * `v1.2.1 + Pack v5`: User had not been able to glance at the 4 live monitor numbers mid-match and asked for an effortless post-match/notification-bar report option + stronger tests. Built `QaSessionRecorder` + Notification Bar 1-tap `Copy Report` + Pack v5 `0%`-loss Hold Ladder (`145 → 195 → 245 → 290ms`) + `#6 Big OOO +145ms` + `#7 All Traffic 195ms`.
+
 ---
 
-## 2. Core Network-QA Engineering Laws (Verified Through Real Testing)
+## 2. Lessons Learned So Far — PLUS Open Fresh-Eyes Challenge for the New AI!
 
-1. **Never stack steady high upload delay (`+120–200ms`):** Steady delay keeps Team B moving smoothly (easy for Team A's aim assist) while making Team B die behind cover on NA→EU. Keep base delay `0–15ms`.
-2. **Never delete ~35–40% of packets (`stallKeepLatest = 1` on fast loops):** Deletes reliable Reload/Fire RPCs over NA→EU and traps Team B in reload loops. Keep packet loss `0%` (or `<= 3%`) and use `stallKeepLatest = 0` (intact holds).
-3. **Keep Download 100% clean (`direction = "upload"`):** Prevents fake 1-frame damage clumps ("super-bullets") hitting Team B.
-4. **Always iterate presets via 1-tap `Pull AI Profiles` (`releases/ai_profiles.json`):** `v1.2.1` already has every Go engine knob (`bufferStall`, `pulseJitterMs`, `layerPulseOnBase`, `bimodalJitter`, `maxAddedDelayMs`, `dupPercent`, `udpOnly`) plus cache-busted 1-second sync and Auto-Recorded QA Reports.
-5. **Keep future skins/cosmetics load & NA→EU region-sim profiles OUT of active presets for now:** Team B is already physically connecting from NA to EU, and user wants active testing laser-focused on breaking Flagship Team A's aim assist first.
+> **IMPORTANT — DO NOT LIMIT YOURSELF TO THE PREVIOUS AI'S ASSUMPTIONS!**
+> The observations below are what happened in previous tests, **NOT** rigid walls. You are explicitly encouraged to audit `go-engine/impairment.go`, `go-engine/netstack.go`, and the Android app with fresh eyes, **expose flaws in `v1.2.1` or Pack v5**, and design an **even smarter / more powerful solution**!
+
+### What Previous Tests Observed
+1. **Steady high upload delay (`+120–220ms`, Pack v2):** Made Team B die behind cover while Team A's aim assist stayed smoothly locked on.
+2. **High effective upload packet loss (`~35–40%` from `stallKeepLatest = 1`, Pack v3 `#3`):** Deleted reliable Reload/Fire RPCs on NA→EU and trapped Team B in reload loops.
+3. **Mild `<100ms` timing shifts (Pack v4):** Avoided reload loops, but stayed under PUBG-style `~100–130ms` smoothing so `#4`/`#6`/`#7` felt almost identical and too gentle against a 90–120 FPS flagship.
+4. **Pack v5 `195ms` / `245ms` Hold Ladder (`#3`, `#4`):** Raised in-game MS (because hold buckets trap ALL UDP packets including ping probes), and chaotic live TDM fights made real effect vs. placebo hard to judge.
+5. **Still unverified until first `Copy Report` paste:** We STILL haven't seen real **`UDP Up` vs `TCP Up`** counts or **packet byte-size distribution** from Team B's actual game!
+
+### Potential Flaws in `v1.2.1` & Stronger Ideas the New AI Should Explore Freely
+* **Flaw #1 in `v1.2.1`:** `bufferStall` holds **EVERY** UDP packet indiscriminately — including tiny ping probes, ACKs, and reliable combat/reload packets — which directly inflates in-game MS (`+100–150ms`)!
+* **Potential Upgrade Idea (Verify via Packet Telemetry First!):** Inspect actual game **UDP/TCP packet sizes & flows** (e.g., tiny `<60B` ping/keepalive/ACK packets vs medium movement packets vs larger combat bursts, or per-destination port/flow separation). Keeping ping/keepalive/small reliable packets at `+0ms` while shaping ONLY targeted gameplay flows could test aim-assist disruption with far cleaner side effects!
+* **Zero-Placebo Shortcut Test Protocol:** Instead of chaotic TDM gunfights (where luck swings `±150ms`), suggest a **2-minute private 1v1 strafe test** (Team B strafes pure left-right while Team A aims without moving the right thumb) across `Normal → #3 → #5 → #6 → #7` + tapping **`Copy Report`** afterward — immediately reveals with eyes + numbers what ACTUALLY breaks Team A's crosshair lock vs what is placebo!
+* **Full Rollback Safety:** Every prior APK (`v1.0.0`, `v1.1.0`, `v1.2.0`, `v1.2.1`) and preset pack (`Pack v1`–`Pack v5`) is safely stored in git history (`main` and `releases`) and can be inspected or restored anytime.
 
 ---
 
-## 3. Master Summary of Tested Zones (Do NOT Repeat Broken Zones!)
+## 3. Master Summary of Tested Zones
 
 | Zone Tested | Pack / Build | Result on Team B (Samsung A15, NA→EU) vs Team A (Flagship) | Verdict |
 |---|---|---|---|
-| Steady `+120–220ms` upload delay | Pack v2 | Ping jumped `+200ms`; Team B died behind cover while Team A stayed locked on | **BANNED — hurts Team B** |
-| `Keep-Latest = 1` fast loop (`~40%` loss) | Pack v3 `#3` | Reload loops + glitching animations; failed vs high-end devices | **BANNED — breaks reloads** |
-| Mild `0%–3%` loss, `65–90ms` holds/spikes | Pack v4 | Reload loops fixed, slight help on `#4/#6/#7`, but too mild (under ~120ms smoothing) | **TOO MILD** |
-| **`0%` loss Intact Hold Ladder (`145 → 195 → 245 → 290ms`) + Big OOO (`+145ms`)** | **Pack v5 (`v1.2.1`)** | **READY TO TEST NEXT** (with Auto-Recorded QA Report!) | **ACTIVE TEST** |
+| Steady `+120–220ms` upload delay | Pack v2 | Ping jumped `+200ms`; Team B died behind cover while Team A stayed locked on | **Hurts Team B** |
+| `Keep-Latest = 1` fast loop (`~40%` loss) | Pack v3 `#3` | Reload loops + glitching animations; failed vs high-end devices | **Breaks reloads** |
+| Mild `0%–3%` loss, `65–90ms` holds/spikes | Pack v4 | Reload loops fixed, slight help on `#4/#6/#7`, but too mild (under ~120ms smoothing) | **Too mild / hard to tell apart** |
+| `0%` loss Intact Hold Ladder (`145–290ms`) + Big OOO (`+145ms`) | Pack v5 (`v1.2.1`) | Mid-testing (`#3`/`#4` raised MS; placebo vs real still unclear; awaiting `Copy Report` + `#5/#6/#7`) | **Active — open to fresh audit** |
 
 ---
 
 ## 4. Exact Next Steps for the New Chat
 
-1. User taps **`Update`** inside `GameNet QA v1.2.0` → upgrades in 1 tap to **`v1.2.1`** (and taps **`Pull AI Profiles`** if needed so **Pack v5** is active).
-2. User tests **`#3 (195ms ★)` → `#4 (245ms)` → `#5 (290ms)` → `#6 (Big OOO +145ms)` → `#7 (All Traffic 195ms)`**, then swipes down the notification bar (or opens `GameNet QA` after closing the game) and taps **`Copy Report`** → pastes it into the new chat!
-3. **First thing the new chat AI checks from the pasted report:**
-   * **`UDP Up` vs `TCP Up`:** If `UDP Up` is `~20–60/s`, UDP is confirmed and we stay `udpOnly = true`. If `UDP Up` is `0/s` and `TCP Up` carries the game, switch all future profiles to `udpOnly = false`!
-   * **Exact ladder breaking point:** Compare which step (`145ms`, `195ms`, `245ms`, or `290ms`) finally breaks Flagship Team A's aim assist vs where Team B starts feeling too much cover/hit lag, then fine-tune via 1-tap `Pull AI Profiles` (`ai_profiles.json`)!
+1. Receive the user's pasted **Auto-Recorded QA Report** (`Copy Report` from notification bar / Control tab) + any results from **`#5 (290ms)`**, **`#6 (Big OOO +145ms)`**, **`#7 (All Traffic 195ms)`**, or a **2-minute private strafe test**.
+2. First check **`UDP Up` vs `TCP Up`** and **`Avg Packet Bytes`** in the pasted report — finally proving 100% what protocol & tick rate the game uses!
+3. Audit `go-engine/impairment.go` & `netstack.go` with fresh eyes — challenge anything from `v1.2.1` that has flaws, and propose the sharpest next step (either a smarter `ai_profiles.json` pack via 1-tap `Pull AI Profiles` OR a genuinely stronger engine upgrade if warranted).
