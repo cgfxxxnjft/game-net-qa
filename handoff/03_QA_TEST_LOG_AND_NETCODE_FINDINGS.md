@@ -181,20 +181,17 @@
 | Mild `0%–3%` loss, `65–90ms` holds/spikes | Pack v4 | Reload loops fixed; noticeable help vs mid-end / slightly higher devices, too mild vs Flagship | **Helps vs mid-end; too weak vs Flagship** |
 | `0%` loss Hold Ladder (`145–290ms`) + Big OOO (`+145ms`) | Pack v5 (`v1.2.1`) | **Telemetry proven:** 98% pure UDP 60 Hz (`~76B`, `38 Kbps` up), `+65–97ms` avg ping, hidden `+120ms` A15 peak spikes; felt similar to Pack v4; Flagship still melts face-to-face | **Root causes fixed in `v1.3.0`** |
 | Fast-Path Raw UDP + Sawtooth Wave (`75/115/155ms`) + Ambush Reverse (`145/190ms`) + Tight `30K` Pacer (`0%` loss) | Pack v6 (`v1.3.0`) | **45+ min test (Issue #1 comment `7788556924`):** Engine fixes proven (`Normal +0ms/+0ms`, hidden `gVisor` spikes killed, X-Ray + Timeline + `Send to AI` live!). **Gameplay verdict: BIG FAILURE** — Wave smoothly added `+34–93ms` ping (6ms/pkt step = smooth 45Hz stream for Flagship); Ambush stayed clean 82% of match (longer than Flagship TTK). **X-Ray Bombshell:** `197,178` pkts on **UDP Port `10494`**: **`<60B` = `54%` (`107,336`), `60–84B` = `16%`, `85–130B` = `23%` (jumps to `31%` in combat!), `>130B` = `6%` (jumps to `8%` in combat!)**. Delaying all `<60B` packets inflated ping! | **Gameplay failed; unlocked X-Ray Size Targeting!** |
-| **`+0ms` Added-Ping Selective Packet-Size Burst Drops & Keep-Latest** (`<60B`, `<85B`, `60–130B`, vs `All UDP 0ms`) | **Pack v7 (`releases/ai_profiles.json` — 1-tap `Pull AI Profiles`)** | **CURRENT LIVE PACK:** Uses `minPacketBytes` / `maxPacketBytes` already inside `v1.3.0` with **`latencyMs = 0, jitterMs = 0`** (`+0ms` added ping!) to isolate which byte band carries Ping vs Movement vs Reloads/Gunfire and test breaking Flagship lock with **ZERO ping bloat**! | **Active — ready to test!** |
+| **`+0ms` Added-Ping Selective Packet-Size Burst Drops & Keep-Latest** (`<60B`, `<85B`, `60–130B`, vs `All UDP 0ms`) | **Pack v7 (`releases/ai_profiles.json` — 1-tap `Pull AI Profiles`)** | **Mid-testing (Issue #1 comment `7789613904`):** Timeline recorded 4 runs: `#3 Size <60B 0ms` (`101s`, `+0ms/+0ms`, `505` drops), `#4 Size <85B 0ms` (3 runs = `759s`, `+0ms/+0ms`, `2,707` drops), `#5 KL 60–130B` (`23s`, `+2ms/+107ms`, `118` drops), `#6 KL <85B` (`92s`, `+2ms/+118ms`, `1,354` drops = `~26%` total UDP!). `#2 (60–130B 0ms)` & `#7 (All UDP 0ms)` not run yet. Awaiting user's gameplay feedback on `#3/#4/#5/#6`! | **Active — awaiting user feel on `#3–#6`** |
 
 ---
 
-## 4. Exact Next Steps
+## 4. Permanent Reporting Rule & Exact Next Steps
 
-1. User taps **`Pull AI Profiles`** inside `GameNet QA v1.3.0` (1 second, zero APK reinstall!) to load **`Pack v7: Zero-Ping Size-Targeted Pack`**.
-2. Tap **`Clear`** on the QA Report card (for a clean fresh log), then test:
-   * **`#3 Size B: <60B Only ★ (0ms Ping!)`** — leaves ALL `60B+` combat/reload packets at `+0ms & 0% loss`, hits ONLY tiny `<60B` (`54%`) with `16%` clumped drops.
-   * **`#2 Size A: 60–130B Only (0ms Ping!)`** — leaves `<60B` (`54%`) and `>130B` (`6%`) at `+0ms & 0% loss`, hits ONLY `60–130B` (`39%`) with `14%` clumped drops.
-   * **`#4 Size C: <85B Only (0ms Ping!)`** — leaves ALL `85B+` combat/reload bursts (`29%`) at `+0ms & 0% loss`, hits ONLY `<85B` (`70%`).
-   * **`#5 (KL 60–130B)`** and **`#6 (KL <85B)`** — targeted `Keep-Latest = 1` with protected reloads/ping!
-   * **`#7 All UDP Burst Drop (0ms Delay)`** — direct A/B control with `+0ms` added delay.
-3. Tap **`Send to AI`** in the Notification Bar → AI reads [Issue #1](https://github.com/cgfxxxnjft/game-net-qa/issues/1) and correlates which exact byte band moved MS, which broke Flagship aim assist, and which kept reloads 100% clean!
+* **PERMANENT RULE (NEVER FORGET!):** Whenever pushing or explaining ANY preset pack, **ALWAYS clearly rank presets from STRONGEST → MILDEST and explain exactly what each one does!**
+* **Exact Next Steps:**
+  1. Receive user's gameplay verdict on Pack v7 **`#3 (<60B 0ms)`**, **`#4 (<85B 0ms)`**, **`#5 (KL 60–130B)`**, and **`#6 (KL <85B)`** (which kept MS flat, which kept reloads clean, and which actually broke Flagship's lock vs still got melted).
+  2. Use that exact byte-band proof to dial in **Pack v8** (1-second `Pull AI Profiles`) or targeted engine upgrade if needed!
+
 
 
 
