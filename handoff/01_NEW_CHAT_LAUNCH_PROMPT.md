@@ -32,13 +32,13 @@ Our **#1 QA goal** is to discover **under what exact network conditions in `Game
 **Where All Code & Live Files Live:**
 - **Game QA Android App Repo:** `https://github.com/cgfxxxnjft/game-net-qa`
   - `main` branch = full Go packet engine + Kotlin Android app + `handoff/` docs
-  - `releases` branch = compiled Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.0`, build 5**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v6: Low-MS 60Hz Aim-Assist Break Pack**)
+  - `releases` branch = compiled Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.0`, build 5**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v7: Zero-Ping Size-Targeted Pack**)
   - **Live Telemetry Issue (1-Tap `Send to AI`):** `https://github.com/cgfxxxnjft/game-net-qa/issues/1` (`gh issue view 1 -R cgfxxxnjft/game-net-qa --comments`)
 - **Separate Construction Client App (DO NOT TOUCH):** `https://github.com/cgfxxxnjft/field-net-sim` — belongs to a live construction client. Never modify or overwrite it.
 
 **Read These 2 Handoff Files First Before Replying:**
-1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.0` Fast-Path Raw UDP + Sawtooth Wave + Reverse Flush + Packet-Size X-Ray + Switch Timeline + 1-Tap Direct `Send to AI` code map)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.0` and Pack v1 → Pack v6, our clarified objectives, the full `SM-A156U` `Copy Report` telemetry proving `58–59 Hz` pure UDP, and next steps)
+1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.0` Fast-Path Raw UDP + Sawtooth Wave + Reverse Flush + Packet-Size Filter + X-Ray + Switch Timeline + 1-Tap Direct `Send to AI` code map)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.0` and Pack v1 → Pack v7, our clarified objectives, the `SM-A156U` 197k-pkt X-Ray proving Port `10494` byte bands `<60B 54% | 60-84B 16% | 85-130B 23% | >130B 6%`, Pack v6 failure diagnosis, and next steps)
 
 **CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF TO PREVIOUS AIs' IDEAS (NO FULL REBUILDS FROM SCRATCH):**
 - You are **100% encouraged** to question, audit, and challenge everything in `go-engine/impairment.go`, `netstack.go`, Android app, and Packs — while building **surgically on top of the existing app** (never rebuilding from scratch).
