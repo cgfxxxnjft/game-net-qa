@@ -37,11 +37,17 @@ data class ImpairmentConfig(
     val blackout: Boolean = false,
     val bufferStall: Boolean = false,
     val stallKeepLatest: Int = 0,
+    val flushReverse: Boolean = false,
     val udpOnly: Boolean = false,
+    val minPacketBytes: Int = 0,
+    val maxPacketBytes: Int = 0,
     val latencyMs: Int = 0,
     val jitterMs: Int = 0,
     val bimodalJitter: Boolean = false,
     val spikeProbPercent: Double = 35.0,
+    val wavePeriodMs: Int = 0,
+    val wavePeakMs: Int = 0,
+    val waveShape: String = "sawtooth",
     val maxAddedDelayMs: Int = 0,
     val lossPercent: Double = 0.0,
     val burstCorrelation: Double = 0.0,
@@ -69,11 +75,17 @@ data class ImpairmentConfig(
         put("blackout", blackout)
         put("bufferStall", bufferStall)
         put("stallKeepLatest", stallKeepLatest)
+        put("flushReverse", flushReverse)
         put("udpOnly", udpOnly)
+        put("minPacketBytes", minPacketBytes)
+        put("maxPacketBytes", maxPacketBytes)
         put("latencyMs", latencyMs)
         put("jitterMs", jitterMs)
         put("bimodalJitter", bimodalJitter)
         put("spikeProbPercent", spikeProbPercent)
+        put("wavePeriodMs", wavePeriodMs)
+        put("wavePeakMs", wavePeakMs)
+        put("waveShape", waveShape)
         put("maxAddedDelayMs", maxAddedDelayMs)
         put("lossPercent", lossPercent)
         put("burstCorrelation", burstCorrelation)
@@ -114,7 +126,11 @@ data class ImpairmentConfig(
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
 
         if (bufferStall) {
-            val mode = if (stallKeepLatest > 0) "Keep-Latest ($stallKeepLatest)" else "Hold & Dump"
+            val mode = when {
+                stallKeepLatest > 0 -> "Keep-Latest ($stallKeepLatest)"
+                flushReverse -> "Reverse Hold & Dump"
+                else -> "Hold & Dump"
+            }
             return "$mode ($dirTag • $scope)$loopTag$layerTag$timerTag"
         }
         if (blackout) {
@@ -127,6 +143,10 @@ data class ImpairmentConfig(
             parts += "↑${latencyMs}ms ±${jitterMs}ms ${lossPercent.toInt()}%"
             parts += "↓${downLatencyMs}ms ±${downJitterMs}ms ${downLossPercent.toInt()}%"
         } else {
+            if (wavePeriodMs > 0 && wavePeakMs > 0) {
+                val shapeLabel = if (waveShape == "triangle") "Tri Wave" else "Saw Wave"
+                parts += "$shapeLabel 0→${wavePeakMs}ms (${wavePeriodMs}ms)"
+            }
             if (bimodalJitter && jitterMs > 0) {
                 parts += "2-Speed ${latencyMs}ms/+${jitterMs}ms (${spikeProbPercent.toInt()}%)"
             } else {
@@ -134,6 +154,11 @@ data class ImpairmentConfig(
                 if (jitterMs > 0) parts += "±${jitterMs}ms wobble"
             }
             if (maxAddedDelayMs > 0) parts += "Cap ${maxAddedDelayMs}ms"
+            if (minPacketBytes > 0 || maxPacketBytes > 0) {
+                val lo = if (minPacketBytes > 0) "${minPacketBytes}B" else "0B"
+                val hi = if (maxPacketBytes > 0) "${maxPacketBytes}B" else "∞"
+                parts += "Size $lo–$hi"
+            }
             if (lossPercent > 0.0) {
                 val burst = if (burstCorrelation > 0.0) " (${burstCorrelation.toInt()}% clumps)" else ""
                 parts += "${lossPercent.toInt()}% loss$burst"
@@ -164,11 +189,17 @@ data class ImpairmentConfig(
             blackout = obj.optBoolean("blackout", false),
             bufferStall = obj.optBoolean("bufferStall", false),
             stallKeepLatest = obj.optInt("stallKeepLatest", 0),
+            flushReverse = obj.optBoolean("flushReverse", false),
             udpOnly = obj.optBoolean("udpOnly", false),
+            minPacketBytes = obj.optInt("minPacketBytes", 0),
+            maxPacketBytes = obj.optInt("maxPacketBytes", 0),
             latencyMs = obj.optInt("latencyMs", 0),
             jitterMs = obj.optInt("jitterMs", 0),
             bimodalJitter = obj.optBoolean("bimodalJitter", false),
             spikeProbPercent = obj.optDouble("spikeProbPercent", 35.0),
+            wavePeriodMs = obj.optInt("wavePeriodMs", 0),
+            wavePeakMs = obj.optInt("wavePeakMs", 0),
+            waveShape = obj.optString("waveShape", "sawtooth").ifBlank { "sawtooth" },
             maxAddedDelayMs = obj.optInt("maxAddedDelayMs", 0),
             lossPercent = obj.optDouble("lossPercent", 0.0),
             burstCorrelation = obj.optDouble("burstCorrelation", 0.0),
@@ -280,16 +311,15 @@ object SimPresets {
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "clean_baseline",
-            name = "1. Clean Baseline (0% Loss)",
+            name = "1. Clean Baseline (Fast UDP)",
             shortTag = "BASE",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "Pure NA→EU reference (+5ms, 0% loss). Use this to compare normal reloads, hit feel, and baseline UDP/TCP traffic.",
+            plainEnglishDesc = "Pure Fast-Path Raw UDP baseline (+0ms, 0% loss). Tests the lower baseline MS without gVisor overhead and captures clean Packet-Size X-Ray.",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 5,
-                maxAddedDelayMs = 20,
+                latencyMs = 0,
+                jitterMs = 0,
                 lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = true,
@@ -300,165 +330,153 @@ object SimPresets {
         ),
         SimPreset(
             id = "smooth_desync_light",
-            name = "2. Ladder 1: 145ms Intact Hold (0% Drop)",
-            shortTag = "145MS 0%",
+            name = "2. Sawtooth Wave 75ms (Ultra-Low MS)",
+            shortTag = "WAVE 75",
             badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "0% packet loss (no reload loops!). Holds ~115–175ms then dumps ALL packets intact over a short wobbly gap — first step past PUBG's ~120ms smoothing buffer.",
+            plainEnglishDesc = "Only ~+35ms avg MS (0% loss)! Continuously bends 100% of 60Hz UDP packet timing (0→75ms→0ms wave) so aim assist loses smooth speed lock without freezing shots.",
             config = ImpairmentConfig(
                 enabled = true,
-                bufferStall = true,
-                stallKeepLatest = 0,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 45,
-                bimodalJitter = true,
-                spikeProbPercent = 35.0,
-                maxAddedDelayMs = 65,
+                latencyMs = 0,
+                jitterMs = 15,
+                wavePeriodMs = 260,
+                wavePeakMs = 75,
+                waveShape = "sawtooth",
+                maxAddedDelayMs = 95,
                 lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 145L,
-                pulseOffMs = 155L,
-                pulseJitterMs = 30L,
-                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
                 presetId = "smooth_desync_light",
-                presetName = "Ladder 145ms 0%"
+                presetName = "Wave 75ms Low-MS"
             )
         ),
         SimPreset(
             id = "smooth_desync_med",
-            name = "3. Ladder 2: 195ms Intact Hold ★ (0% Drop)",
-            shortTag = "195MS ★",
+            name = "3. Sawtooth Wave 115ms ★ (Start Here)",
+            shortTag = "WAVE 115★",
             badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "START HERE: 0% packet loss (reloads stay safe!) + 160–230ms intact hold (~3–4ft strafe jump past smoothing) layered over a short out-of-order gap.",
+            plainEnglishDesc = "START HERE (~+50ms avg MS, 0% loss): Warps 100% of 60Hz UDP updates (no smooth fast lane!) to break Flagship aim-assist lock while keeping Team B shots responsive.",
             config = ImpairmentConfig(
                 enabled = true,
-                bufferStall = true,
-                stallKeepLatest = 0,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 55,
+                latencyMs = 0,
+                jitterMs = 22,
                 bimodalJitter = true,
-                spikeProbPercent = 38.0,
-                maxAddedDelayMs = 80,
+                spikeProbPercent = 35.0,
+                wavePeriodMs = 310,
+                wavePeakMs = 115,
+                waveShape = "sawtooth",
+                maxAddedDelayMs = 140,
                 lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 195L,
-                pulseOffMs = 165L,
-                pulseJitterMs = 35L,
-                layerPulseOnBase = true,
                 autoRecoverMs = 0L,
                 presetId = "smooth_desync_med",
-                presetName = "Ladder 195ms ★"
+                presetName = "Wave 115ms ★"
             )
         ),
         SimPreset(
             id = "fast_micro_hitch",
-            name = "4. Ladder 3: 245ms Intact Hold (0% Drop)",
-            shortTag = "245MS 0%",
+            name = "4. Ambush Reverse 145ms (Low Avg MS)",
+            shortTag = "AMB 145",
             badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "Stronger step (205–285ms hold, 0% dropped reloads!) — pulls Team B ~4–5ft sideways per strafe to break Flagship aim-assist lock without +200ms steady base ping.",
+            plainEnglishDesc = "Beats adaptive smoothers: stays clean +0ms for 650ms (low MS, fast shots), then fires a sharp 145ms newest-first Reverse Flush (0% loss, no reload loops).",
             config = ImpairmentConfig(
                 enabled = true,
                 bufferStall = true,
                 stallKeepLatest = 0,
+                flushReverse = true,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 55,
-                bimodalJitter = true,
-                spikeProbPercent = 35.0,
-                maxAddedDelayMs = 80,
+                latencyMs = 0,
+                jitterMs = 0,
                 lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 245L,
-                pulseOffMs = 175L,
-                pulseJitterMs = 40L,
-                layerPulseOnBase = true,
+                pulseOnMs = 145L,
+                pulseOffMs = 650L,
+                pulseJitterMs = 45L,
+                layerPulseOnBase = false,
                 autoRecoverMs = 0L,
                 presetId = "fast_micro_hitch",
-                presetName = "Ladder 245ms 0%"
+                presetName = "Ambush Rev 145ms"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "5. Ladder 4: 290ms Max Hold (0% Drop)",
-            shortTag = "290MS 0%",
+            name = "5. Tight 30 Kbps Pacer (60Hz Stretch)",
+            shortTag = "30K PACE",
             badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "Upper breaking-point test (245–335ms intact hold, still 0% packet loss!). Finds the exact ceiling where Flagship aim assist breaks vs where Team B feels too much hitch.",
+            plainEnglishDesc = "Built from your 38 Kbps report: gently squeezes upload to 30 Kbps (110ms cap, 0% intentional loss) to organically stretch & clump 60Hz timing like weak cellular upload.",
             config = ImpairmentConfig(
                 enabled = true,
-                bufferStall = true,
-                stallKeepLatest = 0,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 45,
-                bimodalJitter = true,
-                spikeProbPercent = 35.0,
-                maxAddedDelayMs = 70,
+                latencyMs = 0,
+                jitterMs = 18,
+                maxAddedDelayMs = 115,
                 lossPercent = 0.0,
+                upBandwidthKbps = 30,
+                queueBacklogMs = 110,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 290L,
-                pulseOffMs = 190L,
-                pulseJitterMs = 45L,
-                layerPulseOnBase = true,
+                pulseOnMs = 420L,
+                pulseOffMs = 360L,
+                pulseJitterMs = 80L,
+                layerPulseOnBase = false,
                 autoRecoverMs = 0L,
                 presetId = "jiggle_clump",
-                presetName = "Ladder 290ms 0%"
+                presetName = "Tight 30K Pacer"
             )
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "6. Big Out-of-Order +145ms (0% Drop)",
-            shortTag = "OOO 145",
+            name = "6. Heavy Sawtooth 155ms (0% Loss)",
+            shortTag = "WAVE 155",
             badgeColorHex = 0xFF06B6D4,
-            plainEnglishDesc = "No holds — pure 2-speed out-of-order (+5ms fast vs +145ms spike) + 10% duplicates, 0% dropped reloads. Tests big out-of-order jumps vs the Hold Ladder.",
+            plainEnglishDesc = "Stronger wave test (~+70ms avg MS, 0% loss): 0→155ms sawtooth + 35ms bimodal spikes across 100% of UDP packets (fixes Pack v5 #6's 58% smooth fast-lane flaw).",
             config = ImpairmentConfig(
                 enabled = true,
                 udpOnly = true,
-                latencyMs = 5,
-                jitterMs = 140,
+                latencyMs = 0,
+                jitterMs = 35,
                 bimodalJitter = true,
-                spikeProbPercent = 42.0,
-                maxAddedDelayMs = 165,
+                spikeProbPercent = 45.0,
+                wavePeriodMs = 380,
+                wavePeakMs = 155,
+                waveShape = "sawtooth",
+                maxAddedDelayMs = 180,
                 lossPercent = 0.0,
-                dupPercent = 10.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
                 autoRecoverMs = 0L,
                 presetId = "strong_ooo_0loss",
-                presetName = "Big OOO +145ms"
+                presetName = "Heavy Wave 155ms"
             )
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "7. Ladder 2 (195ms) — ALL Traffic (UDP+TCP)",
-            shortTag = "ALL 195",
+            name = "7. Sharp Ambush Reverse 190ms (0% Loss)",
+            shortTag = "AMB 190",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "Exact A/B twin of #3 applied to BOTH UDP + TCP traffic. Compare directly against #3 (and tap Copy Report to check UDP Up vs TCP Up!).",
+            plainEnglishDesc = "Clean +0ms for 520ms (keeps MS low) → sharp 190ms newest-first Reverse Flush (0% loss). Strongest single break without nonstop MS bloat.",
             config = ImpairmentConfig(
                 enabled = true,
                 bufferStall = true,
                 stallKeepLatest = 0,
-                udpOnly = false,
-                latencyMs = 5,
-                jitterMs = 55,
-                bimodalJitter = true,
-                spikeProbPercent = 38.0,
-                maxAddedDelayMs = 80,
+                flushReverse = true,
+                udpOnly = true,
+                latencyMs = 0,
+                jitterMs = 0,
                 lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 195L,
-                pulseOffMs = 165L,
-                pulseJitterMs = 35L,
-                layerPulseOnBase = true,
+                pulseOnMs = 190L,
+                pulseOffMs = 520L,
+                pulseJitterMs = 55L,
+                layerPulseOnBase = false,
                 autoRecoverMs = 0L,
                 presetId = "all_traffic_195",
-                presetName = "All Traffic 195ms"
+                presetName = "Ambush Rev 190ms"
             )
         )
     )
@@ -499,8 +517,15 @@ data class EngineStats(
     val udpUpPps: Double = 0.0,
     val tcpUpPps: Double = 0.0,
     val avgUpPacketBytes: Int = 0,
+    val avgTcpPacketBytes: Int = 0,
     val addedDelayAvgMs: Int = 0,
     val addedDelayPeakMs: Int = 0,
+    val udpSizeTiny: Long = 0L,
+    val udpSizeSmall: Long = 0L,
+    val udpSizeMed: Long = 0L,
+    val udpSizeLarge: Long = 0L,
+    val topUdpPort: Int = 0,
+    val topUdpPortPkts: Long = 0L,
     val statusMessage: String = "Ready — tap START ENGINE"
 ) {
     val totalDropped: Long get() = packetsDroppedUp + packetsDroppedDown
@@ -530,8 +555,15 @@ data class EngineStats(
             udpUpPps = obj.optDouble("udpUpPps", 0.0),
             tcpUpPps = obj.optDouble("tcpUpPps", 0.0),
             avgUpPacketBytes = obj.optInt("avgUpPacketBytes", 0),
+            avgTcpPacketBytes = obj.optInt("avgTcpPacketBytes", 0),
             addedDelayAvgMs = obj.optInt("addedDelayAvgMs", 0),
             addedDelayPeakMs = obj.optInt("addedDelayPeakMs", 0),
+            udpSizeTiny = obj.optLong("udpSizeTiny", 0L),
+            udpSizeSmall = obj.optLong("udpSizeSmall", 0L),
+            udpSizeMed = obj.optLong("udpSizeMed", 0L),
+            udpSizeLarge = obj.optLong("udpSizeLarge", 0L),
+            topUdpPort = obj.optInt("topUdpPort", 0),
+            topUdpPortPkts = obj.optLong("topUdpPortPkts", 0L),
             statusMessage = if (obj.optBoolean("running", true)) "Engine active" else "Stopped"
         )
     }

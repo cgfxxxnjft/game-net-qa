@@ -561,3 +561,254 @@ func TestLiveProtocolAndAddedDelayTelemetry(t *testing.T) {
 		t.Fatalf("expected real added delay peak >= 30ms, got avg=%d peak=%d", stats.AddedDelayAvgMs, stats.AddedDelayPeakMs)
 	}
 }
+
+func TestReverseFlushZeroLossNewestFirst(t *testing.T) {
+	var mu sync.Mutex
+	var received []string
+
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			mu.Lock()
+			received = append(received, string(pkt))
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:      true,
+		BufferStall:  true,
+		FlushReverse: true,
+		Direction:    "upload",
+		PulseOnMs:    110,
+		PulseOffMs:   200,
+		PresetId:     "rev_flush",
+	})
+
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	for i := 0; i < 4; i++ {
+		ctrl.Upload.Submit([]byte(fmt.Sprintf("p%d", i)), cfg, pulse)
+	}
+	time.Sleep(170 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(received) != 4 {
+		t.Fatalf("expected 4 intact packets (0%% loss), got %d: %v", len(received), received)
+	}
+	if received[0] != "p3" || received[3] != "p0" {
+		t.Fatalf("expected newest-first order [p3 p2 p1 p0], got %v", received)
+	}
+	if ctrl.Upload.packetsDropped.Load() != 0 {
+		t.Fatalf("expected 0 dropped packets on reverse flush, got %d", ctrl.Upload.packetsDropped.Load())
+	}
+}
+
+func TestSawtoothWavePacingLowAverageDelay(t *testing.T) {
+	var mu sync.Mutex
+	var delays []time.Duration
+
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			sentNs := int64(binary.BigEndian.Uint64(pkt))
+			d := time.Since(time.Unix(0, sentNs))
+			mu.Lock()
+			delays = append(delays, d)
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:       true,
+		Direction:     "upload",
+		WavePeriodMs:  200,
+		WavePeakMs:    100,
+		WaveShape:     "sawtooth",
+		PreserveOrder: false,
+		PresetId:      "wave_test",
+	})
+
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	for i := 0; i < 12; i++ {
+		pkt := make([]byte, 8)
+		binary.BigEndian.PutUint64(pkt, uint64(time.Now().UnixNano()))
+		ctrl.Upload.Submit(pkt, cfg, pulse)
+		time.Sleep(17 * time.Millisecond)
+	}
+	time.Sleep(160 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(delays) != 12 {
+		t.Fatalf("expected 12 wave-paced packets, got %d", len(delays))
+	}
+	var sum time.Duration
+	var minD, maxD time.Duration = time.Hour, 0
+	for _, d := range delays {
+		sum += d
+		if d < minD {
+			minD = d
+		}
+		if d > maxD {
+			maxD = d
+		}
+	}
+	avg := sum / time.Duration(len(delays))
+	if maxD < 60*time.Millisecond {
+		t.Fatalf("expected sawtooth wave peak >= 60ms, got max=%v (min=%v avg=%v)", maxD, minD, avg)
+	}
+	if avg > 85*time.Millisecond {
+		t.Fatalf("expected low average delay from sawtooth wave, got avg=%v", avg)
+	}
+}
+
+func TestSmartPacketSizeFilterBypassesTinyAndLarge(t *testing.T) {
+	var mu sync.Mutex
+	emittedAt := make(map[int]time.Time)
+
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			mu.Lock()
+			emittedAt[len(pkt)] = time.Now()
+			mu.Unlock()
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:        true,
+		UdpOnly:        true,
+		MinPacketBytes: 60,
+		MaxPacketBytes: 100,
+		LatencyMs:      80,
+		Direction:      "upload",
+		PreserveOrder:  false,
+		PresetId:       "size_filter",
+	})
+
+	tiny := makeFakeIPv4Packet(17, 40000, 7777, 16)  // 44B (<60B -> bypass at +0ms)
+	mid := makeFakeIPv4Packet(17, 40000, 7777, 48)   // 76B (in [60..100] -> delayed 80ms)
+	large := makeFakeIPv4Packet(17, 40000, 7777, 112) // 140B (>100B -> bypass at +0ms)
+
+	start := time.Now()
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	ctrl.Upload.Submit(tiny, cfg, pulse)
+	ctrl.Upload.Submit(mid, cfg, pulse)
+	ctrl.Upload.Submit(large, cfg, pulse)
+
+	time.Sleep(130 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if emittedAt[len(tiny)].Sub(start) > 25*time.Millisecond {
+		t.Fatalf("expected tiny 44B packet to bypass at +0ms, got %v", emittedAt[len(tiny)].Sub(start))
+	}
+	if emittedAt[len(large)].Sub(start) > 25*time.Millisecond {
+		t.Fatalf("expected large 140B packet to bypass at +0ms, got %v", emittedAt[len(large)].Sub(start))
+	}
+	if emittedAt[len(mid)].Sub(start) < 60*time.Millisecond {
+		t.Fatalf("expected mid 76B packet to be delayed ~80ms, got %v", emittedAt[len(mid)].Sub(start))
+	}
+}
+
+func TestXRaySizeBucketsTopPortAndNoTcpDilution(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:       true,
+		UdpOnly:       true,
+		Direction:     "upload",
+		LatencyMs:     60,
+		PreserveOrder: false,
+		PresetId:      "xray",
+	})
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	pTiny := makeFakeIPv4Packet(17, 50000, 10012, 20)  // 48B
+	pSmall := makeFakeIPv4Packet(17, 50000, 10012, 48) // 76B
+	pMed := makeFakeIPv4Packet(17, 50000, 10012, 72)   // 100B
+	pLarge := makeFakeIPv4Packet(17, 50000, 8888, 132) // 160B
+	pTcp := makeFakeIPv4Packet(6, 50001, 443, 60)
+
+	ctrl.Upload.Submit(pTiny, cfg, pulse)
+	ctrl.Upload.Submit(pSmall, cfg, pulse)
+	ctrl.Upload.Submit(pSmall, cfg, pulse)
+	ctrl.Upload.Submit(pMed, cfg, pulse)
+	ctrl.Upload.Submit(pLarge, cfg, pulse)
+	// Flood 50 untouched TCP packets: MUST NOT dilute UDP's 60ms AddedDelayAvgMs!
+	for i := 0; i < 50; i++ {
+		ctrl.Upload.Submit(pTcp, cfg, pulse)
+	}
+
+	time.Sleep(530 * time.Millisecond)
+	st := ctrl.SnapshotStats(true)
+	if st.UdpSizeTiny != 1 || st.UdpSizeSmall != 2 || st.UdpSizeMed != 1 || st.UdpSizeLarge != 1 {
+		t.Fatalf("unexpected X-Ray buckets: tiny=%d small=%d med=%d large=%d", st.UdpSizeTiny, st.UdpSizeSmall, st.UdpSizeMed, st.UdpSizeLarge)
+	}
+	if st.TopUdpPort != 10012 || st.TopUdpPortPkts != 4 {
+		t.Fatalf("expected top UDP port 10012 (4 pkts), got port=%d pkts=%d", st.TopUdpPort, st.TopUdpPortPkts)
+	}
+	if st.AddedDelayAvgMs < 45 {
+		t.Fatalf("expected UDP AddedDelayAvgMs >= 45ms without TCP dilution, got %dms", st.AddedDelayAvgMs)
+	}
+}
+
+func TestPresetSwitchClearsStaleDelayPeak(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:       true,
+		Direction:     "upload",
+		LatencyMs:     90,
+		PreserveOrder: false,
+		PresetId:      "heavy",
+	})
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	ctrl.Upload.Submit(makeFakeIPv4Packet(17, 50000, 7777, 48), cfg, pulse)
+	time.Sleep(520 * time.Millisecond)
+
+	before := ctrl.SnapshotStats(true)
+	if before.AddedDelayPeakMs < 70 {
+		t.Fatalf("expected >=70ms peak while active, got %dms", before.AddedDelayPeakMs)
+	}
+
+	// Switch back to Normal: stale peak MUST clear immediately (no +331ms bleed into Normal!).
+	ctrl.ApplyConfig(Config{
+		Enabled:  false,
+		PresetId: "normal",
+	})
+	after := ctrl.SnapshotStats(true)
+	if after.AddedDelayPeakMs != 0 || after.AddedDelayAvgMs != 0 {
+		t.Fatalf("expected 0ms delay immediately after switching to Normal, got avg=%d peak=%d", after.AddedDelayAvgMs, after.AddedDelayPeakMs)
+	}
+}
+
+func TestRawUdpHeaderChecksumsValid(t *testing.T) {
+	payload := []byte("hello-60hz-udp")
+	pkt := make([]byte, 28+len(payload))
+	copy(pkt[28:], payload)
+	srcIP := [4]byte{185, 199, 108, 153}
+	dstIP := [4]byte{10, 215, 174, 1}
+	buildIPv4UDPPacketHeader(pkt, srcIP, 10012, dstIP, 54321, 7)
+
+	// Verify IPv4 header checksum sums to 0 (RFC 791).
+	if cs := ipv4Checksum(pkt[0:20]); cs != 0 {
+		t.Fatalf("invalid IPv4 header checksum remainder: 0x%04x", cs)
+	}
+	// Verify UDP checksum sums to 0 (RFC 768).
+	if ucs := udpIPv4Checksum(srcIP, dstIP, pkt[20:]); ucs != 0 {
+		t.Fatalf("invalid UDP checksum remainder: 0x%04x", ucs)
+	}
+	if port, ok := parseGameUdpDstPort(pkt); !ok || port != 54321 {
+		t.Fatalf("expected parseGameUdpDstPort=54321, got port=%d ok=%v", port, ok)
+	}
+}
+

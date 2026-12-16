@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -145,6 +146,10 @@ func (cs *ControlServer) handleClient(conn *net.UnixConn) {
 }
 
 func main() {
+	// Reduce Go GC stop-the-world jitter & request smoother OS scheduling on mid-end Android phones.
+	debug.SetGCPercent(200)
+	_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, -5)
+
 	protectSock := flag.String("protect-sock", "", "Unix socket path for Android VpnService.protect(fd)")
 	tunSock := flag.String("tun-sock", "", "Unix socket path to receive TUN fd via SCM_RIGHTS")
 	controlSock := flag.String("control-sock", "", "Unix socket path for live JSON control and telemetry")

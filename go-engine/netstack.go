@@ -32,6 +32,7 @@ type NetStackEngine struct {
 	mtu             uint32
 	protectSockPath string
 	ctrl            *ImpairmentController
+	rawUdp          *RawUdpRelay
 	s               *stack.Stack
 	ep              *channel.Endpoint
 	cancel          context.CancelFunc
@@ -98,13 +99,24 @@ func StartNetStackEngine(tunFd int, mtu uint32, protectSockPath string, onStateC
 		onStateChange,
 	)
 
+	// Fast-Path Raw IPv4 UDP NAT Relay: bypasses gVisor userspace stack for UDP gameplay flows!
+	eng.rawUdp = NewRawUdpRelay(
+		ctx,
+		protectSockPath,
+		func(replyPkt []byte) {
+			cfg, pulseOn := eng.ctrl.GetConfigAndPulse()
+			eng.ctrl.Download.Submit(replyPkt, cfg, pulseOn)
+		},
+		&eng.ctrl.activeUdp,
+	)
+
 	// TCP Forwarder
 	tcpFwd := tcp.NewForwarder(s, 0, 2048, func(r *tcp.ForwarderRequest) {
 		eng.handleTCP(ctx, r)
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tcpFwd.HandlePacket)
 
-	// UDP Forwarder
+	// UDP Forwarder (fallback for IPv6 or fragmented IPv4 UDP)
 	udpFwd := udp.NewForwarder(s, func(r *udp.ForwarderRequest) bool {
 		eng.handleUDP(ctx, r)
 		return true
@@ -120,6 +132,9 @@ func StartNetStackEngine(tunFd int, mtu uint32, protectSockPath string, onStateC
 
 func (e *NetStackEngine) Stop() {
 	e.cancel()
+	if e.rawUdp != nil {
+		e.rawUdp.Stop()
+	}
 	e.ctrl.Stop()
 	e.ep.Close()
 	_ = e.tunFile.Close()
@@ -129,6 +144,10 @@ func (e *NetStackEngine) Stop() {
 
 func (e *NetStackEngine) injectIntoNetstack(pkt []byte) {
 	if len(pkt) < 1 {
+		return
+	}
+	// Fast-Path: forward standard IPv4 UDP straight through protected kernel sockets (0 gVisor tax!).
+	if e.rawUdp != nil && e.rawUdp.HandleUpload(pkt) {
 		return
 	}
 	var proto tcpip.NetworkProtocolNumber

@@ -26,6 +26,12 @@ object SimStateBus {
     private val _sessionRecords = MutableStateFlow<List<PresetTelemetryRecord>>(emptyList())
     val sessionRecords: StateFlow<List<PresetTelemetryRecord>> = _sessionRecords.asStateFlow()
 
+    private val _sessionTimeline = MutableStateFlow<List<SwitchTimelineEvent>>(emptyList())
+    val sessionTimeline: StateFlow<List<SwitchTimelineEvent>> = _sessionTimeline.asStateFlow()
+
+    private val _cloudSendStatus = MutableStateFlow<String?>(null)
+    val cloudSendStatus: StateFlow<String?> = _cloudSendStatus.asStateFlow()
+
     fun updateStats(newStats: EngineStats) {
         _stats.value = newStats
     }
@@ -46,7 +52,14 @@ object SimStateBus {
         _overlayPrefsRevision.value = _overlayPrefsRevision.value + 1L
     }
 
-    fun updateSessionRecords(records: List<PresetTelemetryRecord>) {
+    fun updateSessionRecords(records: List<PresetTelemetryRecord>, timeline: List<SwitchTimelineEvent>? = null) {
         _sessionRecords.value = records
+        if (timeline != null) {
+            _sessionTimeline.value = timeline
+        }
+    }
+
+    fun setCloudSendStatus(status: String?) {
+        _cloudSendStatus.value = status
     }
 }

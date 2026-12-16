@@ -411,10 +411,17 @@ fun DashboardTab(
             }
         }
 
-        // Auto-Recorded Per-Preset QA Session Report (persists even after closing the game!)
+        // Auto-Recorded Per-Preset QA Session Report + Direct 1-Tap Send to AI (Skip Copy/Paste!)
         item {
             val sessionRecords by vm.sessionRecords.collectAsState()
+            val sessionTimeline by vm.sessionTimeline.collectAsState()
+            val cloudSendStatus by vm.cloudSendStatus.collectAsState()
+            val aiTokenConfigured by vm.aiTokenConfigured.collectAsState()
+            val autoSendOnEnd by vm.autoSendOnMatchEnd.collectAsState()
             val copiedNotice = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+            val showTokenSetup = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val tokenInput = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -422,17 +429,24 @@ fun DashboardTab(
                 border = BorderStroke(1.dp, AccentBlue.copy(alpha = 0.55f))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Auto-Recorded QA Report (${sessionRecords.size} presets • ${sessionTimeline.size} switches)",
+                            color = AccentBlue,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Text(
-                        text = "Auto-Recorded QA Report (${sessionRecords.size} presets)",
-                        color = AccentBlue,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (sessionRecords.isEmpty()) {
-                            "Starts recording UDP/TCP/Ping automatically once you run presets — swipe down notification bar or tap Copy Report after your match!"
+                        text = if (aiTokenConfigured) {
+                            "Direct Send to AI is READY ✓ — swipe down notification bar & tap 'Send to AI' mid-match or after match (no copy/paste via Chromebook!)."
                         } else {
-                            "Saved on your phone even after closing the game. Tap Copy Report or Share to paste straight into AI chat:"
+                            "Auto-records X-Ray packet sizes, ports & every preset switch. Tap Setup Direct Send once to skip copying to your Chromebook!"
                         },
                         color = TextMuted,
                         fontSize = 12.sp
@@ -447,40 +461,58 @@ fun DashboardTab(
                             )
                             Spacer(Modifier.height(2.dp))
                         }
+                        val topPort = sessionRecords.lastOrNull { it.topUdpPort > 0 }?.topUdpPort ?: 0
+                        val totSized = sessionRecords.sumOf { it.totalSizedUdp }
+                        if (totSized > 0L) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "X-Ray: $totSized UDP pkts sized" + if (topPort > 0) " • Top UDP Port $topPort" else "",
+                                color = AccentPurple,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-                    if (!copiedNotice.value.isNullOrBlank()) {
+
+                    val activeNotice = cloudSendStatus ?: copiedNotice.value
+                    if (!activeNotice.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = copiedNotice.value!!,
-                            color = AccentGreen,
+                            text = activeNotice,
+                            color = if (activeNotice.contains("failed", ignoreCase = true)) Color(0xFFFCA5A5) else AccentGreen,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+
                     Spacer(Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = {
-                                val count = vm.copySessionReport()
-                                copiedNotice.value = if (count > 0) "Copied report ($count presets) ✓ — paste in chat!" else "No tests recorded yet."
-                            },
-                            modifier = Modifier.weight(1f),
+                            onClick = { vm.sendSessionReportToAi() },
+                            modifier = Modifier.weight(1.2f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AccentBlue,
-                                contentColor = Color(0xFF041422)
+                                containerColor = if (aiTokenConfigured) AccentGreen else AccentBlue,
+                                contentColor = Color(0xFF04140B)
                             )
                         ) {
-                            Text("Copy Report", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(
+                                text = if (aiTokenConfigured) "Send to AI" else "Send / Copy",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.sp
+                            )
                         }
                         OutlinedButton(
-                            onClick = { vm.shareSessionReport() },
+                            onClick = {
+                                val count = vm.copySessionReport()
+                                copiedNotice.value = if (count > 0) "Copied report ($count presets) ✓" else "No tests recorded yet."
+                            },
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("Share", color = TextPrimary, fontSize = 12.sp)
+                            Text("Copy", color = TextPrimary, fontSize = 12.sp)
                         }
                         if (sessionRecords.isNotEmpty()) {
                             OutlinedButton(
@@ -491,6 +523,100 @@ fun DashboardTab(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text("Clear", color = AccentRed, fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-Send when match ends (Normal / Stop)",
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (aiTokenConfigured) "Uploads automatically when you switch back to Normal or Stop." else "Set up 1-time GitHub token below to enable.",
+                                color = TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Switch(
+                            checked = autoSendOnEnd,
+                            enabled = aiTokenConfigured,
+                            onCheckedChange = { vm.setAutoSendOnMatchEnd(it) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = AccentGreen)
+                        )
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = { showTokenSetup.value = !showTokenSetup.value },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = if (showTokenSetup.value) {
+                                "Hide Direct Send Setup"
+                            } else if (aiTokenConfigured) {
+                                "Direct Send Token Saved ✓ (Tap to Change)"
+                            } else {
+                                "Setup 1-Tap Direct Send to AI (1-Time)"
+                            },
+                            color = AccentBlue,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (showTokenSetup.value) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Paste a GitHub Fine-Grained Token (permission: Issues Read & Write on game-net-qa only). Saved privately on your phone only:",
+                            color = TextMuted,
+                            fontSize = 11.sp
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        androidx.compose.material3.OutlinedTextField(
+                            value = tokenInput.value,
+                            onValueChange = { tokenInput.value = it },
+                            placeholder = { Text("github_pat_...", fontSize = 12.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    vm.saveAiUploadToken(tokenInput.value)
+                                    tokenInput.value = ""
+                                    showTokenSetup.value = false
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color(0xFF04140B))
+                            ) {
+                                Text("Save Token", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            if (aiTokenConfigured) {
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.saveAiUploadToken("")
+                                        tokenInput.value = ""
+                                        showTokenSetup.value = false
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Remove", color = AccentRed, fontSize = 12.sp)
+                                }
                             }
                         }
                     }
@@ -589,14 +715,14 @@ fun DashboardTab(
 
         item {
             Text(
-                text = "One-Tap Game QA Presets",
+                text = "One-Tap Game QA Presets (Pack v6 — Low-MS 60Hz)",
                 color = TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 4.dp)
             )
             Text(
-                text = "Start with #3 Ladder 2 (195ms ★) and step up to #4 / #5. Tap Copy Report in notification bar after your match!",
+                text = "Start with #3 Sawtooth Wave 115ms ★, then compare #4 Ambush Reverse 145ms and #5 Tight 30K Pacer!",
                 color = TextMuted,
                 fontSize = 12.sp
             )

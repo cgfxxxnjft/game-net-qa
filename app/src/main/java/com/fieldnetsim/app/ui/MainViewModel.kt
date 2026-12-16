@@ -38,6 +38,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val overlayVisible = SimStateBus.overlayVisible
     val lastError = SimStateBus.lastError
     val sessionRecords = SimStateBus.sessionRecords
+    val sessionTimeline = SimStateBus.sessionTimeline
+    val cloudSendStatus = SimStateBus.cloudSendStatus
+
+    private val _aiTokenConfigured = MutableStateFlow(prefs.getAiUploadToken().isNotBlank())
+    val aiTokenConfigured: StateFlow<Boolean> = _aiTokenConfigured.asStateFlow()
+
+    private val _autoSendOnMatchEnd = MutableStateFlow(prefs.isAutoSendOnMatchEnd())
+    val autoSendOnMatchEnd: StateFlow<Boolean> = _autoSendOnMatchEnd.asStateFlow()
 
     private val _presets = MutableStateFlow(SimPresets.ALL)
     val presetsList: StateFlow<List<SimPreset>> = _presets.asStateFlow()
@@ -106,8 +114,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _cloudPackLabel.value = pack.packName
         }
         val savedRecords = prefs.getSessionRecords()
+        val savedTimeline = prefs.getSessionTimeline()
         if (savedRecords.isNotEmpty() && SimStateBus.sessionRecords.value.isEmpty()) {
-            SimStateBus.updateSessionRecords(savedRecords)
+            SimStateBus.updateSessionRecords(savedRecords, savedTimeline)
         }
         SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
         loadInstalledApps()
@@ -446,15 +455,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun buildSessionReportText(): String {
         val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
-        return com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(recs, _cloudPackLabel.value)
+        val tl = sessionTimeline.value.ifEmpty { prefs.getSessionTimeline() }
+        return com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(
+            records = recs,
+            packLabel = _cloudPackLabel.value,
+            timeline = tl
+        )
     }
 
     fun copySessionReport(): Int {
         val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
-        val report = com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(recs, _cloudPackLabel.value)
+        val report = buildSessionReportText()
         val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         cm.setPrimaryClip(android.content.ClipData.newPlainText("GameNet QA Report", report))
         return recs.size
+    }
+
+    fun sendSessionReportToAi() {
+        val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
+        if (recs.isEmpty()) {
+            SimStateBus.setCloudSendStatus("No tests recorded yet — run a preset first.")
+            return
+        }
+        val report = buildSessionReportText()
+        val token = prefs.getAiUploadToken()
+        if (token.isBlank()) {
+            copySessionReport()
+            SimStateBus.setCloudSendStatus("Copied report ✓ — paste GitHub token below once for 1-tap Send to AI.")
+            return
+        }
+        SimStateBus.setCloudSendStatus("Sending report to AI...")
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = com.fieldnetsim.app.update.CloudReportUploader.uploadReportToGitHub(report, token)
+            SimStateBus.setCloudSendStatus(res.message)
+        }
+    }
+
+    fun saveAiUploadToken(token: String) {
+        val cleaned = token.trim()
+        prefs.setAiUploadToken(cleaned)
+        _aiTokenConfigured.value = cleaned.isNotBlank()
+        SimStateBus.setCloudSendStatus(
+            if (cleaned.isNotBlank()) "Direct Send to AI ready ✓ (Notification Bar button is now 'Send to AI'!)"
+            else "Token cleared — using Copy Report mode."
+        )
+        if (stats.value.vpnRunning) {
+            FieldNetVpnService.sendUpdateOverlay(appContext)
+        }
+    }
+
+    fun setAutoSendOnMatchEnd(enabled: Boolean) {
+        prefs.setAutoSendOnMatchEnd(enabled)
+        _autoSendOnMatchEnd.value = enabled
     }
 
     fun shareSessionReport() {
@@ -473,7 +525,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSessionReport() {
         prefs.clearSessionRecords()
-        SimStateBus.updateSessionRecords(emptyList())
+        SimStateBus.updateSessionRecords(emptyList(), emptyList())
+        SimStateBus.setCloudSendStatus(null)
         if (stats.value.vpnRunning) {
             FieldNetVpnService.sendClearReport(appContext)
         }

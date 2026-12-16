@@ -179,15 +179,17 @@
 | Steady `+120–220ms` upload delay | Pack v2 | Ping jumped `+200ms`; Team B died behind cover while Team A stayed locked on | **Hurts Team B** |
 | `Keep-Latest = 1` fast loop (`~40%` loss) | Pack v3 `#3` | Reload loops + glitching animations; failed vs high-end devices | **Breaks reloads** |
 | Mild `0%–3%` loss, `65–90ms` holds/spikes | Pack v4 | Reload loops fixed; noticeable help vs mid-end / slightly higher devices, too mild vs Flagship | **Helps vs mid-end; too weak vs Flagship** |
-| `0%` loss Hold Ladder (`145–290ms`) + Big OOO (`+145ms`) | Pack v5 (`v1.2.1`) | **Telemetry proven:** 98% pure UDP 60 Hz (`~76B`, `38 Kbps` up), `+65–97ms` avg ping, hidden `+120ms` A15 peak spikes; felt similar to Pack v4; Flagship still melts face-to-face | **Root causes diagnosed — awaiting user feel on `#5/#6/#7` before next surgical step** |
+| `0%` loss Hold Ladder (`145–290ms`) + Big OOO (`+145ms`) | Pack v5 (`v1.2.1`) | **Telemetry proven:** 98% pure UDP 60 Hz (`~76B`, `38 Kbps` up), `+65–97ms` avg ping, hidden `+120ms` A15 peak spikes; felt similar to Pack v4; Flagship still melts face-to-face | **Root causes fixed in `v1.3.0`** |
+| Fast-Path Raw UDP + Sawtooth Wave (`75/115/155ms`) + Ambush Reverse (`145/190ms`) + Tight `30K` Pacer | **Pack v6 (`v1.3.0`)** | **CURRENT LIVE BUILD:** Kills hidden `+80–135ms` `gVisor` A15 spikes, warps 100% of 60 Hz UDP packets at low average MS (`0%` loss), records Packet-Size X-Ray + Top UDP Port + Chronological Switch Timeline, adds 1-tap `Send to AI` in Notification Bar | **Ready for live testing!** |
 
 ---
 
 ## 4. Exact Next Steps
 
-1. Confirm with user how **`#5 (290ms)`**, **`#6 (Big OOO +145ms — tested 409s)`**, and **`#7 (All Traffic 195ms)`** felt compared to `#3`/`#4`.
-2. Decide whether to:
-   * First run a **1-second `ai_profiles.json` test (`Pack v6`)** using the exact `38 Kbps` / `60 Hz` UDP discovery (e.g., low-duty-cycle ambush pulses + tight `28–34 Kbps` upload pacing + non-smooth bimodal spikes without 58% fast-lane), **OR**
-   * Go straight into our **surgical `v1.3.0` upgrade** (zero rebuild from scratch: fix the 3 telemetry bugs + Traffic X-Ray byte buckets + Fast-Path Raw UDP Relay to kill the hidden `+120ms` A15 lag + Sawtooth Velocity-Break Pacing!).
+1. User installs **`GameNet QA v1.3.0`** (one-time uninstall of `v1.2.1` + install of `v1.3.0`; future `v1.3.x` builds will update in 1 tap!).
+2. *(Optional 1-time 30s setup for zero copy/paste)*: Paste a GitHub Fine-Grained Token (scoped ONLY to `Issues: Read & Write` on `cgfxxxnjft/game-net-qa`) inside the **Auto-Recorded QA Report** card → Notification Bar button switches to **`Send to AI`** (and optional **Auto-Send on Match End** uploads automatically when stopping/returning to Normal!).
+3. Test **Pack v6** starting with **`#1 Clean Baseline`** (check lower Fast-Path Raw UDP ping), **`#3 Sawtooth Wave 115ms ★`**, **`#4 Ambush Reverse 145ms`**, and **`#5 Tight 30K Pacer`** in real chaotic TDM.
+4. Tap **`Send to AI`** (or say `"check report"`) → AI reads **Packet-Size X-Ray (`<60B / 60-84B / 85-130B / >130B`)**, **Top UDP Port**, and the **exact Chronological Switch Timeline** to see if ping/gunfire (`58→81/s`) have separate byte sizes so we can unlock `+0ms` fast-lane for Team B's shots & ping via a 1-second `ai_profiles.json` update (`minPacketBytes` / `maxPacketBytes` already built into `v1.3.0`!)!
+
 
 

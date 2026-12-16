@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 
 /**
  * Aggregated live-monitor telemetry recorded automatically for one preset (or Normal baseline)
- * during live gameplay tests so the tester never has to watch numbers mid-match.
+ * during live gameplay tests, including Packet-Size X-Ray buckets and top UDP destination port.
  */
 data class PresetTelemetryRecord(
     val presetId: String,
@@ -25,6 +25,8 @@ data class PresetTelemetryRecord(
     val udpBytesSamples: Int = 0,
     val tcpPpsSum: Double = 0.0,
     val tcpPpsPeak: Double = 0.0,
+    val tcpBytesSum: Long = 0L,
+    val tcpBytesSamples: Int = 0,
     val upKbpsSum: Double = 0.0,
     val downKbpsSum: Double = 0.0,
     val addedDelayAvgSum: Long = 0L,
@@ -33,21 +35,39 @@ data class PresetTelemetryRecord(
     val packetsDown: Long = 0L,
     val droppedUp: Long = 0L,
     val droppedDown: Long = 0L,
+    val udpSizeTiny: Long = 0L,
+    val udpSizeSmall: Long = 0L,
+    val udpSizeMed: Long = 0L,
+    val udpSizeLarge: Long = 0L,
+    val topUdpPort: Int = 0,
     val lastUpdatedMs: Long = 0L
 ) {
     val durationSec: Int get() = (durationMs / 1000L).toInt()
     val avgUdpPps: Double get() = if (samples > 0) udpPpsSum / samples else 0.0
     val avgTcpPps: Double get() = if (samples > 0) tcpPpsSum / samples else 0.0
     val avgUdpBytes: Int get() = if (udpBytesSamples > 0) (udpBytesSum / udpBytesSamples).toInt() else 0
+    val avgTcpBytes: Int get() = if (tcpBytesSamples > 0) (tcpBytesSum / tcpBytesSamples).toInt() else 0
     val avgUpKbps: Double get() = if (samples > 0) upKbpsSum / samples else 0.0
     val avgDownKbps: Double get() = if (samples > 0) downKbpsSum / samples else 0.0
     val avgAddedDelayMs: Int get() = if (samples > 0) (addedDelayAvgSum.toDouble() / samples).roundToInt() else 0
     val totalDropped: Long get() = droppedUp + droppedDown
     val totalPassed: Long get() = packetsUp + packetsDown
+    val totalSizedUdp: Long get() = udpSizeTiny + udpSizeSmall + udpSizeMed + udpSizeLarge
 
     fun compactOneLiner(): String {
         val udpBytesPart = if (avgUdpBytes > 0) " (${avgUdpBytes}B)" else ""
-        return "UDP ${avgUdpPps.roundToInt()}/s$udpBytesPart • TCP ${avgTcpPps.roundToInt()}/s • +${avgAddedDelayMs}ms (pk +${addedDelayPeakMax}ms) • Drop $totalDropped"
+        return "UDP ${avgUdpPps.roundToInt()}/s$udpBytesPart • +${avgAddedDelayMs}ms (pk +${addedDelayPeakMax}ms) • Drop $totalDropped"
+    }
+
+    fun xRaySummary(): String? {
+        val tot = totalSizedUdp
+        if (tot <= 0L) return null
+        val pTiny = ((udpSizeTiny * 100.0) / tot).roundToInt()
+        val pSmall = ((udpSizeSmall * 100.0) / tot).roundToInt()
+        val pMed = ((udpSizeMed * 100.0) / tot).roundToInt()
+        val pLarge = ((udpSizeLarge * 100.0) / tot).roundToInt()
+        val portTag = if (topUdpPort > 0) " | Top Port: $topUdpPort" else ""
+        return "UDP Sizes: <60B $pTiny% (${udpSizeTiny}) | 60-84B $pSmall% (${udpSizeSmall}) | 85-130B $pMed% (${udpSizeMed}) | >130B $pLarge% (${udpSizeLarge})$portTag"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -61,6 +81,8 @@ data class PresetTelemetryRecord(
         put("udpBytesSamples", udpBytesSamples)
         put("tcpPpsSum", tcpPpsSum)
         put("tcpPpsPeak", tcpPpsPeak)
+        put("tcpBytesSum", tcpBytesSum)
+        put("tcpBytesSamples", tcpBytesSamples)
         put("upKbpsSum", upKbpsSum)
         put("downKbpsSum", downKbpsSum)
         put("addedDelayAvgSum", addedDelayAvgSum)
@@ -69,6 +91,11 @@ data class PresetTelemetryRecord(
         put("packetsDown", packetsDown)
         put("droppedUp", droppedUp)
         put("droppedDown", droppedDown)
+        put("udpSizeTiny", udpSizeTiny)
+        put("udpSizeSmall", udpSizeSmall)
+        put("udpSizeMed", udpSizeMed)
+        put("udpSizeLarge", udpSizeLarge)
+        put("topUdpPort", topUdpPort)
         put("lastUpdatedMs", lastUpdatedMs)
     }
 
@@ -84,6 +111,8 @@ data class PresetTelemetryRecord(
             udpBytesSamples = obj.optInt("udpBytesSamples", 0),
             tcpPpsSum = obj.optDouble("tcpPpsSum", 0.0),
             tcpPpsPeak = obj.optDouble("tcpPpsPeak", 0.0),
+            tcpBytesSum = obj.optLong("tcpBytesSum", 0L),
+            tcpBytesSamples = obj.optInt("tcpBytesSamples", 0),
             upKbpsSum = obj.optDouble("upKbpsSum", 0.0),
             downKbpsSum = obj.optDouble("downKbpsSum", 0.0),
             addedDelayAvgSum = obj.optLong("addedDelayAvgSum", 0L),
@@ -92,22 +121,80 @@ data class PresetTelemetryRecord(
             packetsDown = obj.optLong("packetsDown", 0L),
             droppedUp = obj.optLong("droppedUp", 0L),
             droppedDown = obj.optLong("droppedDown", 0L),
+            udpSizeTiny = obj.optLong("udpSizeTiny", 0L),
+            udpSizeSmall = obj.optLong("udpSizeSmall", 0L),
+            udpSizeMed = obj.optLong("udpSizeMed", 0L),
+            udpSizeLarge = obj.optLong("udpSizeLarge", 0L),
+            topUdpPort = obj.optInt("topUdpPort", 0),
             lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
         )
     }
 }
 
 /**
- * Thread-safe per-preset live telemetry recorder backed by JSON persistence in SimPrefs.
+ * Chronological record of each individual preset switch segment so AI can see
+ * exact switch order and duration during live matches.
  */
-class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList()) {
+data class SwitchTimelineEvent(
+    val startTimeMs: Long,
+    val presetId: String,
+    val presetName: String,
+    val durationMs: Long = 0L,
+    val samples: Int = 0,
+    val udpPpsSum: Double = 0.0,
+    val addedDelayAvgSum: Long = 0L,
+    val addedDelayPeakMax: Int = 0,
+    val droppedUp: Long = 0L
+) {
+    val durationSec: Int get() = (durationMs / 1000L).toInt()
+    val avgUdpPps: Int get() = if (samples > 0) (udpPpsSum / samples).roundToInt() else 0
+    val avgAddedDelayMs: Int get() = if (samples > 0) (addedDelayAvgSum.toDouble() / samples).roundToInt() else 0
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("startTimeMs", startTimeMs)
+        put("presetId", presetId)
+        put("presetName", presetName)
+        put("durationMs", durationMs)
+        put("samples", samples)
+        put("udpPpsSum", udpPpsSum)
+        put("addedDelayAvgSum", addedDelayAvgSum)
+        put("addedDelayPeakMax", addedDelayPeakMax)
+        put("droppedUp", droppedUp)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): SwitchTimelineEvent = SwitchTimelineEvent(
+            startTimeMs = obj.optLong("startTimeMs", 0L),
+            presetId = obj.optString("presetId", "unknown"),
+            presetName = obj.optString("presetName", "Unknown"),
+            durationMs = obj.optLong("durationMs", 0L),
+            samples = obj.optInt("samples", 0),
+            udpPpsSum = obj.optDouble("udpPpsSum", 0.0),
+            addedDelayAvgSum = obj.optLong("addedDelayAvgSum", 0L),
+            addedDelayPeakMax = obj.optInt("addedDelayPeakMax", 0),
+            droppedUp = obj.optLong("droppedUp", 0L)
+        )
+    }
+}
+
+/**
+ * Thread-safe per-preset live telemetry + chronological preset-switch timeline recorder
+ * backed by JSON persistence in SimPrefs.
+ */
+class QaSessionRecorder(
+    initialRecords: List<PresetTelemetryRecord> = emptyList(),
+    initialTimeline: List<SwitchTimelineEvent> = emptyList()
+) {
     private val lock = Any()
     private val records = LinkedHashMap<String, PresetTelemetryRecord>()
+    private val timeline = ArrayDeque<SwitchTimelineEvent>()
     private var prevStats: EngineStats? = null
     private var prevTimestampMs: Long = 0L
+    private var lastActiveKey: String? = null
 
     init {
         initialRecords.forEach { records[it.presetId] = it }
+        initialTimeline.takeLast(MAX_TIMELINE_EVENTS).forEach { timeline.addLast(it) }
     }
 
     fun onStatsSample(stats: EngineStats, nowMs: Long = System.currentTimeMillis()): List<PresetTelemetryRecord> {
@@ -115,6 +202,7 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
             if (!stats.vpnRunning) {
                 prevStats = null
                 prevTimestampMs = 0L
+                lastActiveKey = null
                 return records.values.toList()
             }
 
@@ -132,6 +220,10 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
             val dDown = if (prev != null && stats.packetsDown >= prev.packetsDown) stats.packetsDown - prev.packetsDown else 0L
             val dDropUp = if (prev != null && stats.packetsDroppedUp >= prev.packetsDroppedUp) stats.packetsDroppedUp - prev.packetsDroppedUp else 0L
             val dDropDown = if (prev != null && stats.packetsDroppedDown >= prev.packetsDroppedDown) stats.packetsDroppedDown - prev.packetsDroppedDown else 0L
+            val dTiny = if (prev != null && stats.udpSizeTiny >= prev.udpSizeTiny) stats.udpSizeTiny - prev.udpSizeTiny else 0L
+            val dSmall = if (prev != null && stats.udpSizeSmall >= prev.udpSizeSmall) stats.udpSizeSmall - prev.udpSizeSmall else 0L
+            val dMed = if (prev != null && stats.udpSizeMed >= prev.udpSizeMed) stats.udpSizeMed - prev.udpSizeMed else 0L
+            val dLarge = if (prev != null && stats.udpSizeLarge >= prev.udpSizeLarge) stats.udpSizeLarge - prev.udpSizeLarge else 0L
 
             prevStats = stats
             prevTimestampMs = nowMs
@@ -147,6 +239,8 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
                 udpBytesSamples = existing.udpBytesSamples + if (stats.avgUpPacketBytes > 0) 1 else 0,
                 tcpPpsSum = existing.tcpPpsSum + stats.tcpUpPps,
                 tcpPpsPeak = max(existing.tcpPpsPeak, stats.tcpUpPps),
+                tcpBytesSum = existing.tcpBytesSum + if (stats.avgTcpPacketBytes > 0) stats.avgTcpPacketBytes.toLong() else 0L,
+                tcpBytesSamples = existing.tcpBytesSamples + if (stats.avgTcpPacketBytes > 0) 1 else 0,
                 upKbpsSum = existing.upKbpsSum + stats.upKbps,
                 downKbpsSum = existing.downKbpsSum + stats.downKbps,
                 addedDelayAvgSum = existing.addedDelayAvgSum + stats.addedDelayAvgMs.toLong(),
@@ -155,9 +249,49 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
                 packetsDown = existing.packetsDown + dDown,
                 droppedUp = existing.droppedUp + dDropUp,
                 droppedDown = existing.droppedDown + dDropDown,
+                udpSizeTiny = existing.udpSizeTiny + dTiny,
+                udpSizeSmall = existing.udpSizeSmall + dSmall,
+                udpSizeMed = existing.udpSizeMed + dMed,
+                udpSizeLarge = existing.udpSizeLarge + dLarge,
+                topUdpPort = if (stats.topUdpPort > 0) stats.topUdpPort else existing.topUdpPort,
                 lastUpdatedMs = nowMs
             )
             records[key] = updated
+
+            // Track exact chronological switch timeline (each switch gets its own segment!).
+            if (lastActiveKey != key || timeline.isEmpty()) {
+                lastActiveKey = key
+                timeline.addLast(
+                    SwitchTimelineEvent(
+                        startTimeMs = nowMs,
+                        presetId = key,
+                        presetName = label,
+                        durationMs = dtMs,
+                        samples = 1,
+                        udpPpsSum = stats.udpUpPps,
+                        addedDelayAvgSum = stats.addedDelayAvgMs.toLong(),
+                        addedDelayPeakMax = stats.addedDelayPeakMs,
+                        droppedUp = dDropUp
+                    )
+                )
+                while (timeline.size > MAX_TIMELINE_EVENTS) {
+                    timeline.removeFirst()
+                }
+            } else {
+                val last = timeline.removeLast()
+                timeline.addLast(
+                    last.copy(
+                        presetName = label,
+                        durationMs = last.durationMs + dtMs,
+                        samples = last.samples + 1,
+                        udpPpsSum = last.udpPpsSum + stats.udpUpPps,
+                        addedDelayAvgSum = last.addedDelayAvgSum + stats.addedDelayAvgMs.toLong(),
+                        addedDelayPeakMax = max(last.addedDelayPeakMax, stats.addedDelayPeakMs),
+                        droppedUp = last.droppedUp + dDropUp
+                    )
+                )
+            }
+
             return records.values.toList()
         }
     }
@@ -166,14 +300,17 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
         synchronized(lock) {
             prevStats = null
             prevTimestampMs = 0L
+            lastActiveKey = null
         }
     }
 
     fun clearAll(): List<PresetTelemetryRecord> {
         synchronized(lock) {
             records.clear()
+            timeline.clear()
             prevStats = null
             prevTimestampMs = 0L
+            lastActiveKey = null
             return emptyList()
         }
     }
@@ -182,7 +319,13 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
         records.values.toList()
     }
 
+    fun timelineSnapshot(): List<SwitchTimelineEvent> = synchronized(lock) {
+        timeline.toList()
+    }
+
     companion object {
+        private const val MAX_TIMELINE_EVENTS = 40
+
         fun encodeRecords(list: List<PresetTelemetryRecord>): String {
             val arr = JSONArray()
             list.forEach { arr.put(it.toJson()) }
@@ -202,10 +345,30 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
             }.getOrElse { emptyList() }
         }
 
+        fun encodeTimeline(list: List<SwitchTimelineEvent>): String {
+            val arr = JSONArray()
+            list.forEach { arr.put(it.toJson()) }
+            return arr.toString()
+        }
+
+        fun decodeTimeline(raw: String?): List<SwitchTimelineEvent> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<SwitchTimelineEvent>()
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    out += SwitchTimelineEvent.fromJson(item)
+                }
+                out
+            }.getOrElse { emptyList() }
+        }
+
         fun formatShareableReport(
             records: List<PresetTelemetryRecord>,
             packLabel: String?,
-            deviceLabel: String = "${Build.MANUFACTURER} ${Build.MODEL}"
+            deviceLabel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
+            timeline: List<SwitchTimelineEvent> = emptyList()
         ): String {
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
             val sb = StringBuilder()
@@ -218,6 +381,23 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
                 sb.appendLine("No presets recorded yet. Start Engine and run a preset first.")
                 return sb.toString().trim()
             }
+
+            // Overall X-Ray Packet Size & Port Summary across the whole session
+            val sumTiny = records.sumOf { it.udpSizeTiny }
+            val sumSmall = records.sumOf { it.udpSizeSmall }
+            val sumMed = records.sumOf { it.udpSizeMed }
+            val sumLarge = records.sumOf { it.udpSizeLarge }
+            val sumTot = sumTiny + sumSmall + sumMed + sumLarge
+            val topPort = records.lastOrNull { it.topUdpPort > 0 }?.topUdpPort ?: 0
+            if (sumTot > 0L) {
+                val pT = ((sumTiny * 100.0) / sumTot).roundToInt()
+                val pS = ((sumSmall * 100.0) / sumTot).roundToInt()
+                val pM = ((sumMed * 100.0) / sumTot).roundToInt()
+                val pL = ((sumLarge * 100.0) / sumTot).roundToInt()
+                val portStr = if (topPort > 0) " | Top UDP Port: $topPort" else ""
+                sb.appendLine("Traffic X-Ray: <60B $pT% ($sumTiny) | 60-84B $pS% ($sumSmall) | 85-130B $pM% ($sumMed) | >130B $pL% ($sumLarge)$portStr")
+            }
+
             sb.appendLine()
             records.forEachIndexed { idx, rec ->
                 val udpInfo = if (rec.avgUdpBytes > 0) {
@@ -225,11 +405,28 @@ class QaSessionRecorder(initialRecords: List<PresetTelemetryRecord> = emptyList(
                 } else {
                     "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s)"
                 }
+                val tcpBytesPart = if (rec.avgTcpBytes > 0) ", ${rec.avgTcpBytes}B" else ""
                 sb.appendLine("${idx + 1}. ${rec.presetName} [${rec.presetId}] — ${rec.durationSec}s")
-                sb.appendLine("   UDP Up: $udpInfo | TCP Up: ${rec.avgTcpPps.roundToInt()}/s (pk ${rec.tcpPpsPeak.roundToInt()}/s)")
+                sb.appendLine("   UDP Up: $udpInfo | TCP Up: ${rec.avgTcpPps.roundToInt()}/s (pk ${rec.tcpPpsPeak.roundToInt()}/s$tcpBytesPart)")
                 sb.appendLine("   Added Ping: +${rec.avgAddedDelayMs}ms avg / +${rec.addedDelayPeakMax}ms peak")
                 sb.appendLine("   Speed: ${formatKbps(rec.avgUpKbps)} up / ${formatKbps(rec.avgDownKbps)} down | Passed: ${rec.totalPassed} | Dropped: ${rec.droppedUp} up / ${rec.droppedDown} down")
+                rec.xRaySummary()?.let { xray ->
+                    sb.appendLine("   $xray")
+                }
             }
+
+            // Include chronological Switch Timeline so AI can see exact switch order & durations!
+            val meaningfulSwitches = timeline.filter { it.durationSec >= 2 || it.samples >= 3 }
+            if (meaningfulSwitches.isNotEmpty()) {
+                val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+                sb.appendLine()
+                sb.appendLine("--- Preset Switch Timeline (Chronological) ---")
+                meaningfulSwitches.takeLast(25).forEach { ev ->
+                    val clock = if (ev.startTimeMs > 0L) clockFmt.format(Date(ev.startTimeMs)) else "--:--:--"
+                    sb.appendLine("$clock | ${ev.presetName} (${ev.durationSec}s) | UDP ${ev.avgUdpPps}/s | +${ev.avgAddedDelayMs}ms (pk +${ev.addedDelayPeakMax}ms) | Drop ${ev.droppedUp}")
+                }
+            }
+
             return sb.toString().trim()
         }
     }

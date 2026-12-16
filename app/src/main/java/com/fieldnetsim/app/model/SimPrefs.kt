@@ -113,8 +113,30 @@ class SimPrefs(context: Context) {
         prefs.edit().putString(KEY_SESSION_RECORDS_JSON, QaSessionRecorder.encodeRecords(records)).apply()
     }
 
+    fun getSessionTimeline(): List<SwitchTimelineEvent> =
+        QaSessionRecorder.decodeTimeline(prefs.getString(KEY_SESSION_TIMELINE_JSON, null))
+
+    fun saveSessionTimeline(events: List<SwitchTimelineEvent>) {
+        prefs.edit().putString(KEY_SESSION_TIMELINE_JSON, QaSessionRecorder.encodeTimeline(events)).apply()
+    }
+
     fun clearSessionRecords() {
-        prefs.edit().remove(KEY_SESSION_RECORDS_JSON).apply()
+        prefs.edit()
+            .remove(KEY_SESSION_RECORDS_JSON)
+            .remove(KEY_SESSION_TIMELINE_JSON)
+            .apply()
+    }
+
+    fun getAiUploadToken(): String = prefs.getString(KEY_AI_UPLOAD_TOKEN, "") ?: ""
+
+    fun setAiUploadToken(token: String) {
+        prefs.edit().putString(KEY_AI_UPLOAD_TOKEN, token.trim()).apply()
+    }
+
+    fun isAutoSendOnMatchEnd(): Boolean = prefs.getBoolean(KEY_AUTO_SEND_MATCH_END, false)
+
+    fun setAutoSendOnMatchEnd(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_SEND_MATCH_END, enabled).apply()
     }
 
     fun getActiveConfigForSelectedPreset(): ImpairmentConfig {
@@ -130,6 +152,9 @@ class SimPrefs(context: Context) {
         private const val KEY_CUSTOM_CONFIG = "custom_config_json"
         private const val KEY_CLOUD_PACK_JSON = "cloud_ai_pack_json"
         private const val KEY_SESSION_RECORDS_JSON = "qa_session_records_json"
+        private const val KEY_SESSION_TIMELINE_JSON = "qa_session_timeline_json"
+        private const val KEY_AI_UPLOAD_TOKEN = "ai_direct_upload_token"
+        private const val KEY_AUTO_SEND_MATCH_END = "ai_auto_send_match_end"
         private const val KEY_OVERLAY_STYLE = "overlay_style"
         private const val KEY_OVERLAY_ENABLED = "overlay_enabled"
         private const val KEY_OVERLAY_LOCKED = "overlay_locked"
