@@ -8,5 +8,7 @@ fi
 echo "=== $APK ==="
 ls -lh "$APK"
 unzip -l "$APK" | grep libnetengine.so
-/opt/android-sdk/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK" | head -n 10
-/opt/android-sdk/build-tools/35.0.0/aapt2 dump badging "$APK" | head -n 4
+APKSIG_OUT="$(/opt/android-sdk/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK")"
+printf '%s\n' "$APKSIG_OUT" | head -n 10
+AAPT_OUT="$(/opt/android-sdk/build-tools/35.0.0/aapt2 dump badging "$APK")"
+printf '%s\n' "$AAPT_OUT" | head -n 4

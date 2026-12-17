@@ -11,6 +11,15 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
+ * Live independent phone & network health snapshot sampled outside GameNet QA's VPN.
+ */
+data class LiveDeviceHealth(
+    val localPingMs: Int = -1, // Direct RTT to 1.1.1.1:443 (local ISP health)
+    val euPingMs: Int = -1,    // Direct NA->EU RTT to Frankfurt AWS (transatlantic health)
+    val tempC: Double = 0.0    // Samsung A15 battery/chassis temp in Celsius
+)
+
+/**
  * Aggregated live-monitor telemetry recorded automatically for one preset (or Normal baseline)
  * during live gameplay tests, including Packet-Size X-Ray buckets and top UDP destination port.
  */
@@ -178,31 +187,101 @@ data class SwitchTimelineEvent(
 }
 
 /**
- * Thread-safe per-preset live telemetry + chronological preset-switch timeline recorder
- * backed by JSON persistence in SimPrefs.
+ * Forensic 30-second slice OR user-tapped event marker ("WORKED" / "MELTED") capturing
+ * exact Upload/Download UDP rates, drops/sec, real ISP & EU ping, A15 phone temp, and game server IP:port.
+ */
+data class ForensicEntry(
+    val timeMs: Long,
+    val kind: String, // "SLICE", "WORKED", "MELTED"
+    val presetName: String,
+    val upUdpPps: Int,
+    val downUdpPps: Int,
+    val dropPerSec: Double,
+    val downKbps: Int,
+    val addedDelayAvgMs: Int,
+    val tinyPct: Int,
+    val localPingMs: Int,
+    val euPingMs: Int,
+    val tempC: Double,
+    val serverEndpoint: String
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("timeMs", timeMs)
+        put("kind", kind)
+        put("presetName", presetName)
+        put("upUdpPps", upUdpPps)
+        put("downUdpPps", downUdpPps)
+        put("dropPerSec", dropPerSec)
+        put("downKbps", downKbps)
+        put("addedDelayAvgMs", addedDelayAvgMs)
+        put("tinyPct", tinyPct)
+        put("localPingMs", localPingMs)
+        put("euPingMs", euPingMs)
+        put("tempC", tempC)
+        put("serverEndpoint", serverEndpoint)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): ForensicEntry = ForensicEntry(
+            timeMs = obj.optLong("timeMs", 0L),
+            kind = obj.optString("kind", "SLICE"),
+            presetName = obj.optString("presetName", "Normal"),
+            upUdpPps = obj.optInt("upUdpPps", 0),
+            downUdpPps = obj.optInt("downUdpPps", 0),
+            dropPerSec = obj.optDouble("dropPerSec", 0.0),
+            downKbps = obj.optInt("downKbps", 0),
+            addedDelayAvgMs = obj.optInt("addedDelayAvgMs", 0),
+            tinyPct = obj.optInt("tinyPct", 0),
+            localPingMs = obj.optInt("localPingMs", -1),
+            euPingMs = obj.optInt("euPingMs", -1),
+            tempC = obj.optDouble("tempC", 0.0),
+            serverEndpoint = obj.optString("serverEndpoint", "")
+        )
+    }
+}
+
+/**
+ * Thread-safe per-preset live telemetry + chronological switch timeline + 30s forensic slice recorder.
  */
 class QaSessionRecorder(
     initialRecords: List<PresetTelemetryRecord> = emptyList(),
-    initialTimeline: List<SwitchTimelineEvent> = emptyList()
+    initialTimeline: List<SwitchTimelineEvent> = emptyList(),
+    initialForensics: List<ForensicEntry> = emptyList()
 ) {
     private val lock = Any()
     private val records = LinkedHashMap<String, PresetTelemetryRecord>()
     private val timeline = ArrayDeque<SwitchTimelineEvent>()
+    private val forensics = ArrayDeque<ForensicEntry>()
+
     private var prevStats: EngineStats? = null
     private var prevTimestampMs: Long = 0L
     private var lastActiveKey: String? = null
 
+    // 30-second rolling forensic slice accumulators
+    private var sliceStartMs: Long = 0L
+    private var sliceSamples: Int = 0
+    private var sliceUpPpsSum: Double = 0.0
+    private var sliceDownPpsSum: Double = 0.0
+    private var sliceDownKbpsSum: Double = 0.0
+    private var sliceAddedMsSum: Long = 0L
+    private var sliceDropsUp: Long = 0L
+    private var sliceTiny: Long = 0L
+    private var sliceTotalSized: Long = 0L
+
     init {
         initialRecords.forEach { records[it.presetId] = it }
         initialTimeline.takeLast(MAX_TIMELINE_EVENTS).forEach { timeline.addLast(it) }
+        initialForensics.takeLast(MAX_FORENSIC_ENTRIES).forEach { forensics.addLast(it) }
     }
 
-    fun onStatsSample(stats: EngineStats, nowMs: Long = System.currentTimeMillis()): List<PresetTelemetryRecord> {
+    fun onStatsSample(
+        stats: EngineStats,
+        nowMs: Long = System.currentTimeMillis(),
+        health: LiveDeviceHealth = LiveDeviceHealth()
+    ): List<PresetTelemetryRecord> {
         synchronized(lock) {
             if (!stats.vpnRunning) {
-                prevStats = null
-                prevTimestampMs = 0L
-                lastActiveKey = null
+                resetTrackingLocked()
                 return records.values.toList()
             }
 
@@ -259,8 +338,10 @@ class QaSessionRecorder(
             records[key] = updated
 
             // Track exact chronological switch timeline (each switch gets its own segment!).
-            if (lastActiveKey != key || timeline.isEmpty()) {
+            val switched = (lastActiveKey != key || timeline.isEmpty())
+            if (switched) {
                 lastActiveKey = key
+                resetSliceLocked(nowMs)
                 timeline.addLast(
                     SwitchTimelineEvent(
                         startTimeMs = nowMs,
@@ -292,15 +373,114 @@ class QaSessionRecorder(
                 )
             }
 
+            // Accumulate 30-second forensic slice during active gameplay/preset runs.
+            if (sliceStartMs == 0L) sliceStartMs = nowMs
+            sliceSamples++
+            sliceUpPpsSum += stats.udpUpPps
+            sliceDownPpsSum += stats.downUdpPps
+            sliceDownKbpsSum += stats.downKbps
+            sliceAddedMsSum += stats.addedDelayAvgMs.toLong()
+            sliceDropsUp += dDropUp
+            sliceTiny += dTiny
+            sliceTotalSized += (dTiny + dSmall + dMed + dLarge)
+
+            val sliceElapsedMs = nowMs - sliceStartMs
+            if (sliceElapsedMs >= FORENSIC_SLICE_INTERVAL_MS && sliceSamples > 0) {
+                val avgUp = (sliceUpPpsSum / sliceSamples).roundToInt()
+                if (stats.impairmentActive || avgUp >= 15) {
+                    val elapsedSec = max(1.0, sliceElapsedMs / 1000.0)
+                    val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
+                    val srv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+                    addForensicEntryLocked(
+                        ForensicEntry(
+                            timeMs = nowMs,
+                            kind = "SLICE",
+                            presetName = label,
+                            upUdpPps = avgUp,
+                            downUdpPps = (sliceDownPpsSum / sliceSamples).roundToInt(),
+                            dropPerSec = (sliceDropsUp / elapsedSec * 10.0).roundToInt() / 10.0,
+                            downKbps = (sliceDownKbpsSum / sliceSamples).roundToInt(),
+                            addedDelayAvgMs = (sliceAddedMsSum.toDouble() / sliceSamples).roundToInt(),
+                            tinyPct = tinyPct,
+                            localPingMs = health.localPingMs,
+                            euPingMs = health.euPingMs,
+                            tempC = health.tempC,
+                            serverEndpoint = srv
+                        )
+                    )
+                }
+                resetSliceLocked(nowMs)
+            }
+
             return records.values.toList()
         }
     }
 
+    /**
+     * Stamps an immediate forensic snapshot when the user taps "Mark: Worked ✓" or "Mark: Melted 1ms ✗".
+     */
+    fun recordMarker(
+        kind: String,
+        stats: EngineStats,
+        health: LiveDeviceHealth,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<ForensicEntry> {
+        synchronized(lock) {
+            val label = if (stats.impairmentActive) stats.presetName.ifBlank { stats.presetId } else "Normal (Baseline)"
+            val elapsedSec = if (sliceStartMs > 0L && nowMs > sliceStartMs) max(1.0, (nowMs - sliceStartMs) / 1000.0) else 1.0
+            val dropRate = if (sliceDropsUp > 0L) (sliceDropsUp / elapsedSec * 10.0).roundToInt() / 10.0 else 0.0
+            val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
+            val srv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+            addForensicEntryLocked(
+                ForensicEntry(
+                    timeMs = nowMs,
+                    kind = kind.uppercase(Locale.US),
+                    presetName = label,
+                    upUdpPps = stats.udpUpPps.roundToInt(),
+                    downUdpPps = stats.downUdpPps.roundToInt(),
+                    dropPerSec = dropRate,
+                    downKbps = stats.downKbps.roundToInt(),
+                    addedDelayAvgMs = stats.addedDelayAvgMs,
+                    tinyPct = tinyPct,
+                    localPingMs = health.localPingMs,
+                    euPingMs = health.euPingMs,
+                    tempC = health.tempC,
+                    serverEndpoint = srv
+                )
+            )
+            return forensics.toList()
+        }
+    }
+
+    private fun addForensicEntryLocked(entry: ForensicEntry) {
+        forensics.addLast(entry)
+        while (forensics.size > MAX_FORENSIC_ENTRIES) {
+            forensics.removeFirst()
+        }
+    }
+
+    private fun resetSliceLocked(nowMs: Long) {
+        sliceStartMs = nowMs
+        sliceSamples = 0
+        sliceUpPpsSum = 0.0
+        sliceDownPpsSum = 0.0
+        sliceDownKbpsSum = 0.0
+        sliceAddedMsSum = 0L
+        sliceDropsUp = 0L
+        sliceTiny = 0L
+        sliceTotalSized = 0L
+    }
+
+    private fun resetTrackingLocked() {
+        prevStats = null
+        prevTimestampMs = 0L
+        lastActiveKey = null
+        resetSliceLocked(0L)
+    }
+
     fun resetTrackingAnchor() {
         synchronized(lock) {
-            prevStats = null
-            prevTimestampMs = 0L
-            lastActiveKey = null
+            resetTrackingLocked()
         }
     }
 
@@ -308,9 +488,8 @@ class QaSessionRecorder(
         synchronized(lock) {
             records.clear()
             timeline.clear()
-            prevStats = null
-            prevTimestampMs = 0L
-            lastActiveKey = null
+            forensics.clear()
+            resetTrackingLocked()
             return emptyList()
         }
     }
@@ -323,8 +502,14 @@ class QaSessionRecorder(
         timeline.toList()
     }
 
+    fun forensicSnapshot(): List<ForensicEntry> = synchronized(lock) {
+        forensics.toList()
+    }
+
     companion object {
         private const val MAX_TIMELINE_EVENTS = 40
+        private const val MAX_FORENSIC_ENTRIES = 60
+        private const val FORENSIC_SLICE_INTERVAL_MS = 30_000L
 
         fun encodeRecords(list: List<PresetTelemetryRecord>): String {
             val arr = JSONArray()
@@ -364,11 +549,31 @@ class QaSessionRecorder(
             }.getOrElse { emptyList() }
         }
 
+        fun encodeForensics(list: List<ForensicEntry>): String {
+            val arr = JSONArray()
+            list.forEach { arr.put(it.toJson()) }
+            return arr.toString()
+        }
+
+        fun decodeForensics(raw: String?): List<ForensicEntry> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = JSONArray(raw)
+                val out = mutableListOf<ForensicEntry>()
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    out += ForensicEntry.fromJson(item)
+                }
+                out
+            }.getOrElse { emptyList() }
+        }
+
         fun formatShareableReport(
             records: List<PresetTelemetryRecord>,
             packLabel: String?,
             deviceLabel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
-            timeline: List<SwitchTimelineEvent> = emptyList()
+            timeline: List<SwitchTimelineEvent> = emptyList(),
+            forensics: List<ForensicEntry> = emptyList()
         ): String {
             val ts = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
             val sb = StringBuilder()
@@ -377,7 +582,7 @@ class QaSessionRecorder(
             if (!packLabel.isNullOrBlank()) {
                 sb.appendLine("AI Pack: $packLabel")
             }
-            if (records.isEmpty()) {
+            if (records.isEmpty() && forensics.isEmpty()) {
                 sb.appendLine("No presets recorded yet. Start Engine and run a preset first.")
                 return sb.toString().trim()
             }
@@ -398,30 +603,59 @@ class QaSessionRecorder(
                 sb.appendLine("Traffic X-Ray: <60B $pT% ($sumTiny) | 60-84B $pS% ($sumSmall) | 85-130B $pM% ($sumMed) | >130B $pL% ($sumLarge)$portStr")
             }
 
-            sb.appendLine()
-            records.forEachIndexed { idx, rec ->
-                val udpInfo = if (rec.avgUdpBytes > 0) {
-                    "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s, ${rec.avgUdpBytes}B)"
-                } else {
-                    "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s)"
-                }
-                val tcpBytesPart = if (rec.avgTcpBytes > 0) ", ${rec.avgTcpBytes}B" else ""
-                sb.appendLine("${idx + 1}. ${rec.presetName} [${rec.presetId}] — ${rec.durationSec}s")
-                sb.appendLine("   UDP Up: $udpInfo | TCP Up: ${rec.avgTcpPps.roundToInt()}/s (pk ${rec.tcpPpsPeak.roundToInt()}/s$tcpBytesPart)")
-                sb.appendLine("   Added Ping: +${rec.avgAddedDelayMs}ms avg / +${rec.addedDelayPeakMax}ms peak")
-                sb.appendLine("   Speed: ${formatKbps(rec.avgUpKbps)} up / ${formatKbps(rec.avgDownKbps)} down | Passed: ${rec.totalPassed} | Dropped: ${rec.droppedUp} up / ${rec.droppedDown} down")
-                rec.xRaySummary()?.let { xray ->
-                    sb.appendLine("   $xray")
+            if (records.isNotEmpty()) {
+                sb.appendLine()
+                records.forEachIndexed { idx, rec ->
+                    val udpInfo = if (rec.avgUdpBytes > 0) {
+                        "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s, ${rec.avgUdpBytes}B)"
+                    } else {
+                        "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s)"
+                    }
+                    val tcpBytesPart = if (rec.avgTcpBytes > 0) ", ${rec.avgTcpBytes}B" else ""
+                    sb.appendLine("${idx + 1}. ${rec.presetName} [${rec.presetId}] — ${rec.durationSec}s")
+                    sb.appendLine("   UDP Up: $udpInfo | TCP Up: ${rec.avgTcpPps.roundToInt()}/s (pk ${rec.tcpPpsPeak.roundToInt()}/s$tcpBytesPart)")
+                    sb.appendLine("   Added Ping: +${rec.avgAddedDelayMs}ms avg / +${rec.addedDelayPeakMax}ms peak")
+                    sb.appendLine("   Speed: ${formatKbps(rec.avgUpKbps)} up / ${formatKbps(rec.avgDownKbps)} down | Passed: ${rec.totalPassed} | Dropped: ${rec.droppedUp} up / ${rec.droppedDown} down")
+                    rec.xRaySummary()?.let { xray ->
+                        sb.appendLine("   $xray")
+                    }
                 }
             }
 
-            // Include chronological Switch Timeline so AI can see exact switch order & durations!
+            val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+            // Forensic 30-second slices + Marked Events (Worked / Melted 1ms)
+            if (forensics.isNotEmpty()) {
+                sb.appendLine()
+                sb.appendLine("--- Forensic 30s Log & Marked Events (ISP Ping / EU Ping / Temp / Server) ---")
+                forensics.takeLast(35).forEach { f ->
+                    val clock = if (f.timeMs > 0L) clockFmt.format(Date(f.timeMs)) else "--:--:--"
+                    val tag = when (f.kind) {
+                        "WORKED" -> "[★ WORKED]"
+                        "MELTED" -> "[✗ MELTED 1ms]"
+                        else -> "[30s]"
+                    }
+                    val pingPart = buildString {
+                        if (f.localPingMs >= 0) append("ISP ${f.localPingMs}ms")
+                        if (f.euPingMs >= 0) {
+                            if (isNotEmpty()) append("/")
+                            append("EU ${f.euPingMs}ms")
+                        }
+                    }.ifBlank { "Ping --" }
+                    val tempPart = if (f.tempC > 0.0) String.format(Locale.US, "%.1fC", f.tempC) else "--C"
+                    val srvPart = if (f.serverEndpoint.isNotBlank()) " | Srv ${f.serverEndpoint}" else ""
+                    sb.appendLine(
+                        "$clock $tag ${f.presetName} | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
+                    )
+                }
+            }
+
+            // Chronological Switch Timeline
             val meaningfulSwitches = timeline.filter { it.durationSec >= 2 || it.samples >= 3 }
             if (meaningfulSwitches.isNotEmpty()) {
-                val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
                 sb.appendLine()
                 sb.appendLine("--- Preset Switch Timeline (Chronological) ---")
-                meaningfulSwitches.takeLast(25).forEach { ev ->
+                meaningfulSwitches.takeLast(20).forEach { ev ->
                     val clock = if (ev.startTimeMs > 0L) clockFmt.format(Date(ev.startTimeMs)) else "--:--:--"
                     sb.appendLine("$clock | ${ev.presetName} (${ev.durationSec}s) | UDP ${ev.avgUdpPps}/s | +${ev.avgAddedDelayMs}ms (pk +${ev.addedDelayPeakMax}ms) | Drop ${ev.droppedUp}")
                 }

@@ -44,7 +44,8 @@ class FloatingOverlayManager(
     private val onToggleArmed: () -> Unit,
     private val onApplyConfig: (ImpairmentConfig) -> Unit,
     private val onRestoreNormal: () -> Unit,
-    private val onOverlayPrefsChanged: () -> Unit = {}
+    private val onOverlayPrefsChanged: () -> Unit = {},
+    private val onMarkEvent: (String) -> Unit = {}
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -271,6 +272,23 @@ class FloatingOverlayManager(
             drawerScroll.visibility = View.GONE
             chevron.text = "▾"
         }
+
+        // 0) 1-Tap Forensic Event Markers (stamps exact second + server + ping + temp without stopping VPN!)
+        drawer.addView(makeDrawerButton("✓ Mark: Worked / Aim Broke", 0xFF10B981.toInt()) {
+            closeDrawer()
+            onMarkEvent("WORKED")
+        })
+        drawer.addView(makeDrawerButton("✗ Mark: Melted 1ms / Stopped", 0xFFEF4444.toInt()) {
+            closeDrawer()
+            onMarkEvent("MELTED")
+        })
+        drawer.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(6)
+            }
+            setBackgroundColor(0xFF334155.toInt())
+        })
 
         // 1) Lock / Unlock Position
         val lockBtn = makeDrawerButton("Lock Position (Instant Tap)", 0xFF38BDF8.toInt()) {

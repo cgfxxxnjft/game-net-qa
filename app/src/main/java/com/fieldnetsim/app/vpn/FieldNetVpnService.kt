@@ -9,10 +9,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.IntentFilter
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.net.VpnService
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +28,7 @@ import androidx.core.app.NotificationCompat
 import com.fieldnetsim.app.MainActivity
 import com.fieldnetsim.app.model.EngineStats
 import com.fieldnetsim.app.model.ImpairmentConfig
+import com.fieldnetsim.app.model.LiveDeviceHealth
 import com.fieldnetsim.app.model.QaSessionRecorder
 import com.fieldnetsim.app.model.SimPrefs
 import com.fieldnetsim.app.model.SimPresets
@@ -37,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -44,6 +49,8 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -70,14 +77,19 @@ class FieldNetVpnService : VpnService() {
     private var protectJob: Job? = null
     private var controlReadJob: Job? = null
     private var stderrJob: Job? = null
+    private var diagProbeJob: Job? = null
+
+    @Volatile
+    private var currentHealth = LiveDeviceHealth()
 
     override fun onCreate() {
         super.onCreate()
         prefs = SimPrefs(this)
         val savedRecords = prefs.getSessionRecords()
         val savedTimeline = prefs.getSessionTimeline()
-        sessionRecorder = QaSessionRecorder(savedRecords, savedTimeline)
-        SimStateBus.updateSessionRecords(savedRecords, savedTimeline)
+        val savedForensics = prefs.getForensicLog()
+        sessionRecorder = QaSessionRecorder(savedRecords, savedTimeline, savedForensics)
+        SimStateBus.updateSessionRecords(savedRecords, savedTimeline, savedForensics)
         ensureNotificationChannel()
         overlayManager = FloatingOverlayManager(
             context = this,
@@ -90,7 +102,8 @@ class FieldNetVpnService : VpnService() {
                     sendSessionReportToAi(silentIfEmpty = true)
                 }
             },
-            onOverlayPrefsChanged = { SimStateBus.bumpOverlayPrefsRevision() }
+            onOverlayPrefsChanged = { SimStateBus.bumpOverlayPrefsRevision() },
+            onMarkEvent = { kind -> recordForensicMarker(kind) }
         )
     }
 
@@ -121,10 +134,14 @@ class FieldNetVpnService : VpnService() {
             }
             ACTION_COPY_REPORT -> copySessionReportToClipboard()
             ACTION_SEND_REPORT -> sendSessionReportToAi(silentIfEmpty = false)
+            ACTION_MARK_EVENT -> {
+                val kind = intent.getStringExtra(EXTRA_MARK_KIND) ?: "MELTED"
+                recordForensicMarker(kind)
+            }
             ACTION_CLEAR_REPORT -> {
                 val cleared = sessionRecorder.clearAll()
                 prefs.clearSessionRecords()
-                SimStateBus.updateSessionRecords(cleared, emptyList())
+                SimStateBus.updateSessionRecords(cleared, emptyList(), emptyList())
                 SimStateBus.setCloudSendStatus(null)
             }
         }
@@ -238,6 +255,7 @@ class FieldNetVpnService : VpnService() {
 
                 // 6. Connect JSON control channel
                 connectControlSocket(controlSockPath)
+                startDiagnosticProbeLoop()
 
                 // Ensure clean normal initial state
                 sendConfigToEngine(ImpairmentConfig.normal())
@@ -365,13 +383,15 @@ class FieldNetVpnService : VpnService() {
                             val stats = EngineStats.fromJson(JSONObject(raw))
                             SimStateBus.updateStats(stats)
                             val nowMs = System.currentTimeMillis()
-                            val recs = sessionRecorder.onStatsSample(stats, nowMs)
+                            val recs = sessionRecorder.onStatsSample(stats, nowMs, currentHealth)
                             val tl = sessionRecorder.timelineSnapshot()
-                            SimStateBus.updateSessionRecords(recs, tl)
+                            val fl = sessionRecorder.forensicSnapshot()
+                            SimStateBus.updateSessionRecords(recs, tl, fl)
                             if (nowMs - lastReportSaveMs >= 2000L) {
                                 lastReportSaveMs = nowMs
                                 prefs.saveSessionRecords(recs)
                                 prefs.saveSessionTimeline(tl)
+                                prefs.saveForensicLog(fl)
                             }
                             overlayManager?.updateStats(stats)
                             if (lastNotifActive != stats.impairmentActive || lastNotifBlackout != stats.blackoutActive) {
@@ -385,6 +405,67 @@ class FieldNetVpnService : VpnService() {
             } catch (_: Exception) {
                 // Socket closed on shutdown
             }
+        }
+    }
+
+    private fun startDiagnosticProbeLoop() {
+        diagProbeJob?.cancel()
+        diagProbeJob = scope.launch {
+            while (isActive && running.get()) {
+                val tempC = readBatteryTempC()
+                val localMs = measureTcpConnectMs("1.1.1.1", 443)
+                val euMs = measureTcpConnectMs("ec2.eu-central-1.amazonaws.com", 443)
+                val next = LiveDeviceHealth(
+                    localPingMs = if (localMs >= 0) localMs else currentHealth.localPingMs,
+                    euPingMs = if (euMs >= 0) euMs else currentHealth.euPingMs,
+                    tempC = if (tempC > 0.0) tempC else currentHealth.tempC
+                )
+                currentHealth = next
+                SimStateBus.updateDeviceHealth(next)
+                delay(12_000L)
+            }
+        }
+    }
+
+    private fun readBatteryTempC(): Double {
+        return runCatching {
+            val intent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+            if (tenths > 0) tenths / 10.0 else 0.0
+        }.getOrDefault(0.0)
+    }
+
+    private fun measureTcpConnectMs(host: String, port: Int): Int {
+        return runCatching {
+            val startNs = System.nanoTime()
+            Socket().use { sock ->
+                sock.connect(InetSocketAddress(host, port), 2500)
+            }
+            ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceIn(1, 5000)
+        }.getOrDefault(-1)
+    }
+
+    private fun recordForensicMarker(kind: String) {
+        val tempC = readBatteryTempC()
+        val health = if (tempC > 0.0) currentHealth.copy(tempC = tempC) else currentHealth
+        currentHealth = health
+        SimStateBus.updateDeviceHealth(health)
+
+        val stats = SimStateBus.stats.value
+        val fl = sessionRecorder.recordMarker(kind, stats, health)
+        val recs = sessionRecorder.snapshot()
+        val tl = sessionRecorder.timelineSnapshot()
+        prefs.saveForensicLog(fl)
+        SimStateBus.updateSessionRecords(recs, tl, fl)
+
+        val label = if (kind.equals("WORKED", ignoreCase = true)) {
+            "Marked: WORKED ✓ (saved to report!)"
+        } else {
+            "Marked: MELTED 1ms ✗ (saved to report!)"
+        }
+        SimStateBus.setCloudSendStatus(label)
+        mainHandler.post {
+            Toast.makeText(applicationContext, label, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -445,9 +526,11 @@ class FieldNetVpnService : VpnService() {
         sessionRecorder.resetTrackingAnchor()
         val finalRecs = sessionRecorder.snapshot()
         val finalTimeline = sessionRecorder.timelineSnapshot()
+        val finalForensics = sessionRecorder.forensicSnapshot()
         prefs.saveSessionRecords(finalRecs)
         prefs.saveSessionTimeline(finalTimeline)
-        SimStateBus.updateSessionRecords(finalRecs, finalTimeline)
+        prefs.saveForensicLog(finalForensics)
+        SimStateBus.updateSessionRecords(finalRecs, finalTimeline, finalForensics)
 
         // Optional Auto-Send when stopping engine after a match (uses an independent background thread so stopSelf won't kill upload).
         if (finalRecs.isNotEmpty() && prefs.isAutoSendOnMatchEnd()) {
@@ -456,7 +539,8 @@ class FieldNetVpnService : VpnService() {
                 val reportText = QaSessionRecorder.formatShareableReport(
                     records = finalRecs,
                     packLabel = prefs.getCloudProfilePack()?.packName,
-                    timeline = finalTimeline
+                    timeline = finalTimeline,
+                    forensics = finalForensics
                 )
                 Thread {
                     val res = com.fieldnetsim.app.update.CloudReportUploader.uploadReportToGitHub(reportText, token)
@@ -485,6 +569,7 @@ class FieldNetVpnService : VpnService() {
         controlReadJob?.cancel()
         protectJob?.cancel()
         stderrJob?.cancel()
+        diagProbeJob?.cancel()
 
         runCatching { protectServer?.close() }
         protectServer = null
@@ -509,13 +594,16 @@ class FieldNetVpnService : VpnService() {
     private fun buildFormattedReport(): Pair<Int, String> {
         val recs = sessionRecorder.snapshot().ifEmpty { prefs.getSessionRecords() }
         val tl = sessionRecorder.timelineSnapshot().ifEmpty { prefs.getSessionTimeline() }
+        val fl = sessionRecorder.forensicSnapshot().ifEmpty { prefs.getForensicLog() }
         prefs.saveSessionRecords(recs)
         prefs.saveSessionTimeline(tl)
+        prefs.saveForensicLog(fl)
         val packLabel = prefs.getCloudProfilePack()?.packName
         val report = QaSessionRecorder.formatShareableReport(
             records = recs,
             packLabel = packLabel,
-            timeline = tl
+            timeline = tl,
+            forensics = fl
         )
         return recs.size to report
     }
@@ -642,9 +730,9 @@ class FieldNetVpnService : VpnService() {
         }
         val reportLabel = if (hasDirectToken) "Send to AI" else "Copy Report"
         val text = if (hasDirectToken) {
-            "Recording X-Ray + switches. Tap Send to AI anytime (no copy/paste!)."
+            "Recording 30s forensics + ISP/EU ping + temp. Tap Send to AI anytime."
         } else {
-            "Recording X-Ray + switches. Tap Copy Report anytime after match."
+            "Recording 30s forensics + ISP/EU ping + temp. Tap Copy Report anytime."
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
@@ -672,8 +760,10 @@ class FieldNetVpnService : VpnService() {
         const val ACTION_UPDATE_OVERLAY = "com.gamenetqa.app.action.UPDATE_OVERLAY"
         const val ACTION_COPY_REPORT = "com.gamenetqa.app.action.COPY_REPORT"
         const val ACTION_SEND_REPORT = "com.gamenetqa.app.action.SEND_REPORT"
+        const val ACTION_MARK_EVENT = "com.gamenetqa.app.action.MARK_EVENT"
         const val ACTION_CLEAR_REPORT = "com.gamenetqa.app.action.CLEAR_REPORT"
         const val EXTRA_CONFIG_JSON = "extra_config_json"
+        const val EXTRA_MARK_KIND = "extra_mark_kind"
 
         fun sendStart(context: Context) {
             val intent = Intent(context, FieldNetVpnService::class.java).setAction(ACTION_START)
@@ -710,6 +800,14 @@ class FieldNetVpnService : VpnService() {
 
         fun sendReportToAi(context: Context) {
             val intent = Intent(context, FieldNetVpnService::class.java).setAction(ACTION_SEND_REPORT)
+            context.startService(intent)
+        }
+
+        fun sendMarkEvent(context: Context, kind: String) {
+            val intent = Intent(context, FieldNetVpnService::class.java).apply {
+                action = ACTION_MARK_EVENT
+                putExtra(EXTRA_MARK_KIND, kind)
+            }
             context.startService(intent)
         }
     }

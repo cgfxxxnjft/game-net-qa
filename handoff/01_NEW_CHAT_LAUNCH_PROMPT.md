@@ -33,17 +33,17 @@ Our **#1 QA goal** is to discover **under what exact network conditions in `Game
 **Where All Code & Live Files Live:**
 - **Game QA Android App Repo:** `https://github.com/cgfxxxnjft/game-net-qa`
   - `main` branch = full Go packet engine + Kotlin Android app + `handoff/` docs
-  - `releases` branch = compiled Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.0`, build 5**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v8: Zero-Gap Consistent 0ms-Ping Pack — rolled back after Pack v9 failed!**)
-  - **Live Telemetry Issue (1-Tap `Send to AI`):** `https://github.com/cgfxxxnjft/game-net-qa/issues/1` (`gh issue view 1 -R cgfxxxnjft/game-net-qa --comments`)
+  - `releases` branch = compiled Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.1`, build 6 — 1-tap update over `v1.3.0`, zero uninstall!**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v8: Zero-Gap Consistent 0ms-Ping Pack — kept intact while `v1.3.1` diagnoses why Match 1 vs Match 2 consistency shifts!**)
+  - **Live Telemetry Issue (1-Tap `Send to AI`):** `https://github.com/cgfxxxnjft/game-net-qa/issues/1` (`gh api repos/cgfxxxnjft/game-net-qa/issues/1/comments`)
 - **Separate Construction Client App (DO NOT TOUCH):** `https://github.com/cgfxxxnjft/field-net-sim` — belongs to a live construction client. Never modify or overwrite it.
 
 **Read These 2 Handoff Files First Before Replying:**
-1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.0` Fast-Path Raw UDP + Sawtooth Wave + Reverse Flush + Packet-Size Filter + X-Ray + Switch Timeline + 1-Tap Direct `Send to AI` code map)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.0` and Pack v1 → Pack v9 rollback to Pack v8, Pack v8 `#7`/`#4` success, Pack v9 40–42% loss failure lesson, and next diagnostic step)
+1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.1` Go engine + Android code map, Fast-Path Raw UDP, X-Ray, **4 Forensic Sensors: 30s slices, real ISP/EU ping probes, A15 phone temp, live game server IP:port + Download UDP PPS, and 1-tap `✓ Worked` / `✗ Melted 1ms` markers**)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.1` and Pack v1 → Pack v9 rollback to Pack v8, Pack v8 `#7`/`#4` success, Pack v9 40–42% loss failure lesson, and why `v1.3.1` forensic diagnostics were added)
 
 **CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF TO PREVIOUS AIs' IDEAS (NO FULL REBUILDS FROM SCRATCH):**
 - You are **100% encouraged** to question, audit, and challenge everything in `go-engine/impairment.go`, `netstack.go`, Android app, and Packs — while building **surgically on top of the existing app** (never rebuilding from scratch).
-- Every old version (`v1.0.0`–`v1.2.1`) and old preset pack (`Pack v1`–`v5`) is preserved in git history for easy rollback.
+- Every old version (`v1.0.0`–`v1.3.0`) and old preset pack (`Pack v1`–`v9`) is preserved in git history for easy rollback.
 
 **What I Need From You First:**
 1. Confirm in simple English that you read both handoff files and understand the clarified objectives, full history, and proven `Copy Report` data.

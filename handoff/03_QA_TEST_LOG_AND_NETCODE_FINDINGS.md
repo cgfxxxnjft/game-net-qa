@@ -187,13 +187,19 @@
 
 ---
 
-## 4. Permanent Rules & Exact Next Steps
+## 4. Permanent Rules, Shizuku Clarification & Active `v1.3.1` Forensic Phase
 
 * **PERMANENT RULE #1 (NEVER FORGET!):** Whenever pushing or explaining ANY preset pack, **ALWAYS clearly rank presets from STRONGEST → MILDEST and explain exactly what each one does!**
 * **PERMANENT RULE #2 (NEVER JUMP ON UNPROVEN THEORIES!):** Never push a brand-new pack or crank loss above `~32%` based on an unverified guess. Always separate **proven data** from **theories**, and ask before shipping major changes!
-* **Current Live State:** `releases/ai_profiles.json` is cleanly rolled back to **exact Pack v8 (`41a17f9`)**.
-* **Proposed Next Diagnostic Upgrade (Wait for user go-ahead — 1-tap `v1.3.1` in-app Update, ZERO uninstall since same signing key!):**
-  * Add **Per-Minute Timeline Breakdown** (Upload PPS, Download PPS/Kbps, UDP Sizes, Drops every 30–60s inside long runs) + **Samsung A15 Battery/Thermal Temp** + **1-Tap Event Marker (`Worked ✓` / `Melted 1ms ✗`)** so we can compare **Minute 1 (Worked Great)** vs **Minute 4 (Stopped Working)** with 100% hard facts instead of guessing!
+* **Confirmed Shizuku Fact:** `GameNet QA` has **ZERO** Shizuku dependency (uses Android `VpnService` + Go `libnetengine.so`). Shizuku closing cannot stop or weaken `GameNet QA` (only if the tester runs a separate Shizuku FPS/refresh-rate helper on the A15 could Shizuku affect that separate app).
+* **Confirmed Match-to-Match Pattern (Pack v8 & Pack v9):** User confirmed that even on Pack v9 `#7`, it suddenly worked **really well in Match 1**, and then became **inconsistent in Match 2** — just like Pack v8 `#7`! Since Pack v8 already eliminated the random `0.5s–1.5s` clean gaps (`blackout = true` timed clumps fire continuously every `~220–245ms`), this points straight to an external/environmental variable changing between Match 1 and Match 2 (e.g., different EU server IP/port/datacenter, real NA→EU ping shift, Samsung A15 thermal throttling, or server download tick-rate shift).
+* **Active Build & Pack (LIVE NOW):**
+  * **App:** **`GameNet QA v1.3.1` (`versionCode = 6`)** — 1-tap In-App Update over `v1.3.0` (same release keystore, ZERO uninstall!). Adds **4 Forensic Diagnostic Sensors** without touching Pack v8:
+    1. **Auto 30-Second Forensic Slices** (`Up/Down UDP pps`, `Drop/s`, `Down Kbps`, `<60B%`, `+ms`) throughout every match.
+    2. **Direct Real Ping Probes outside VPN** (`1.1.1.1:443` ISP ping + `ec2.eu-central-1.amazonaws.com:443` NA→EU transatlantic ping every 12s).
+    3. **Samsung A15 Live Phone Temperature (`°C`)** + **Live Game Server `IP:port`** (resets every 0.45s so new match servers appear immediately!).
+    4. **1-Tap Mid-Match Event Markers (`✓ Mark: Worked / Aim Broke` and `✗ Mark: Melted 1ms / Stopped`)** right at the top of the floating pill `▾` dropdown AND in the QA Report card!
+  * **Live Preset Pack (`releases/ai_profiles.json`):** Kept strictly on **exact Pack v8 (`41a17f9`)** so we diagnose with hard Match 1 (`[★ WORKED]`) vs Match 2 (`[✗ MELTED 1ms]`) data BEFORE designing Pack v10!
 
 
 

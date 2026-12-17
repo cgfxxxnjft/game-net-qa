@@ -515,6 +515,7 @@ data class EngineStats(
     val activeTcpConns: Long = 0L,
     val activeUdpSessions: Long = 0L,
     val udpUpPps: Double = 0.0,
+    val downUdpPps: Double = 0.0,
     val tcpUpPps: Double = 0.0,
     val avgUpPacketBytes: Int = 0,
     val avgTcpPacketBytes: Int = 0,
@@ -526,6 +527,7 @@ data class EngineStats(
     val udpSizeLarge: Long = 0L,
     val topUdpPort: Int = 0,
     val topUdpPortPkts: Long = 0L,
+    val topUdpServer: String = "",
     val statusMessage: String = "Ready — tap START ENGINE"
 ) {
     val totalDropped: Long get() = packetsDroppedUp + packetsDroppedDown
@@ -553,6 +555,7 @@ data class EngineStats(
             activeTcpConns = obj.optLong("activeTcpConns", 0L),
             activeUdpSessions = obj.optLong("activeUdpSessions", 0L),
             udpUpPps = obj.optDouble("udpUpPps", 0.0),
+            downUdpPps = obj.optDouble("downUdpPps", 0.0),
             tcpUpPps = obj.optDouble("tcpUpPps", 0.0),
             avgUpPacketBytes = obj.optInt("avgUpPacketBytes", 0),
             avgTcpPacketBytes = obj.optInt("avgTcpPacketBytes", 0),
@@ -564,6 +567,7 @@ data class EngineStats(
             udpSizeLarge = obj.optLong("udpSizeLarge", 0L),
             topUdpPort = obj.optInt("topUdpPort", 0),
             topUdpPortPkts = obj.optLong("topUdpPortPkts", 0L),
+            topUdpServer = obj.optString("topUdpServer", ""),
             statusMessage = if (obj.optBoolean("running", true)) "Engine active" else "Stopped"
         )
     }

@@ -120,10 +120,18 @@ class SimPrefs(context: Context) {
         prefs.edit().putString(KEY_SESSION_TIMELINE_JSON, QaSessionRecorder.encodeTimeline(events)).apply()
     }
 
+    fun getForensicLog(): List<ForensicEntry> =
+        QaSessionRecorder.decodeForensics(prefs.getString(KEY_FORENSIC_LOG_JSON, null))
+
+    fun saveForensicLog(entries: List<ForensicEntry>) {
+        prefs.edit().putString(KEY_FORENSIC_LOG_JSON, QaSessionRecorder.encodeForensics(entries)).apply()
+    }
+
     fun clearSessionRecords() {
         prefs.edit()
             .remove(KEY_SESSION_RECORDS_JSON)
             .remove(KEY_SESSION_TIMELINE_JSON)
+            .remove(KEY_FORENSIC_LOG_JSON)
             .apply()
     }
 
@@ -153,6 +161,7 @@ class SimPrefs(context: Context) {
         private const val KEY_CLOUD_PACK_JSON = "cloud_ai_pack_json"
         private const val KEY_SESSION_RECORDS_JSON = "qa_session_records_json"
         private const val KEY_SESSION_TIMELINE_JSON = "qa_session_timeline_json"
+        private const val KEY_FORENSIC_LOG_JSON = "qa_forensic_log_json"
         private const val KEY_AI_UPLOAD_TOKEN = "ai_direct_upload_token"
         private const val KEY_AUTO_SEND_MATCH_END = "ai_auto_send_match_end"
         private const val KEY_OVERLAY_STYLE = "overlay_style"

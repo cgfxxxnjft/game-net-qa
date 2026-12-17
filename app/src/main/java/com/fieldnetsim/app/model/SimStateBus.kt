@@ -29,6 +29,12 @@ object SimStateBus {
     private val _sessionTimeline = MutableStateFlow<List<SwitchTimelineEvent>>(emptyList())
     val sessionTimeline: StateFlow<List<SwitchTimelineEvent>> = _sessionTimeline.asStateFlow()
 
+    private val _forensicLog = MutableStateFlow<List<ForensicEntry>>(emptyList())
+    val forensicLog: StateFlow<List<ForensicEntry>> = _forensicLog.asStateFlow()
+
+    private val _deviceHealth = MutableStateFlow(LiveDeviceHealth())
+    val deviceHealth: StateFlow<LiveDeviceHealth> = _deviceHealth.asStateFlow()
+
     private val _cloudSendStatus = MutableStateFlow<String?>(null)
     val cloudSendStatus: StateFlow<String?> = _cloudSendStatus.asStateFlow()
 
@@ -52,11 +58,22 @@ object SimStateBus {
         _overlayPrefsRevision.value = _overlayPrefsRevision.value + 1L
     }
 
-    fun updateSessionRecords(records: List<PresetTelemetryRecord>, timeline: List<SwitchTimelineEvent>? = null) {
+    fun updateSessionRecords(
+        records: List<PresetTelemetryRecord>,
+        timeline: List<SwitchTimelineEvent>? = null,
+        forensics: List<ForensicEntry>? = null
+    ) {
         _sessionRecords.value = records
         if (timeline != null) {
             _sessionTimeline.value = timeline
         }
+        if (forensics != null) {
+            _forensicLog.value = forensics
+        }
+    }
+
+    fun updateDeviceHealth(health: LiveDeviceHealth) {
+        _deviceHealth.value = health
     }
 
     fun setCloudSendStatus(status: String?) {

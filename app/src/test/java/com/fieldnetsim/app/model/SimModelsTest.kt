@@ -97,7 +97,9 @@ class SimModelsTest {
               "udpSizeMed": 25,
               "udpSizeLarge": 3,
               "topUdpPort": 10012,
-              "topUdpPortPkts": 215
+              "topUdpPortPkts": 215,
+              "downUdpPps": 44.2,
+              "topUdpServer": "18.156.10.22:10494"
             }
         """.trimIndent()
         val stats = EngineStats.fromJson(JSONObject(raw))
@@ -105,6 +107,8 @@ class SimModelsTest {
         assertEquals(0L, stats.totalDropped)
         assertEquals(270L, stats.totalPackets)
         assertEquals(58.5, stats.udpUpPps, 0.01)
+        assertEquals(44.2, stats.downUdpPps, 0.01)
+        assertEquals("18.156.10.22:10494", stats.topUdpServer)
         assertEquals(76, stats.avgUpPacketBytes)
         assertEquals(64, stats.avgTcpPacketBytes)
         assertEquals(48, stats.addedDelayAvgMs)
@@ -154,6 +158,7 @@ class SimModelsTest {
             packetsUp = 100,
             packetsDown = 120,
             udpUpPps = 58.0,
+            downUdpPps = 45.0,
             tcpUpPps = 1.0,
             avgUpPacketBytes = 74,
             addedDelayAvgMs = 0,
@@ -162,7 +167,8 @@ class SimModelsTest {
             udpSizeSmall = 80,
             udpSizeMed = 10,
             udpSizeLarge = 2,
-            topUdpPort = 10012
+            topUdpPort = 10012,
+            topUdpServer = "18.156.10.22:10012"
         )
         val s2 = s1.copy(packetsUp = 160, packetsDown = 160, udpSizeSmall = 140)
         val s3 = s2.copy(
@@ -173,6 +179,7 @@ class SimModelsTest {
             packetsDown = 210,
             packetsDroppedUp = 0,
             udpUpPps = 59.0,
+            downUdpPps = 46.0,
             tcpUpPps = 1.0,
             avgUpPacketBytes = 76,
             addedDelayAvgMs = 49,
@@ -181,7 +188,8 @@ class SimModelsTest {
             udpSizeSmall = 190,
             udpSizeMed = 22,
             udpSizeLarge = 4,
-            topUdpPort = 10012
+            topUdpPort = 10012,
+            topUdpServer = "18.156.10.22:10012"
         )
         val s4 = s3.copy(packetsUp = 280, packetsDown = 260, udpSizeSmall = 240)
         recorder.onStatsSample(s1, 1000L)
@@ -210,6 +218,85 @@ class SimModelsTest {
         assertTrue(report.contains("Traffic X-Ray:"))
         assertTrue(report.contains("Top UDP Port: 10012"))
         assertTrue(report.contains("Preset Switch Timeline"))
+    }
+
+    @Test
+    fun qaSessionRecorderCapturesForensicSlicesAndMarkedEvents() {
+        val recorder = QaSessionRecorder()
+        val healthMatch1 = LiveDeviceHealth(localPingMs = 28, euPingMs = 114, tempC = 36.4)
+        val healthMatch2 = LiveDeviceHealth(localPingMs = 31, euPingMs = 152, tempC = 41.8)
+
+        val base = EngineStats(
+            vpnRunning = true,
+            impairmentActive = true,
+            presetId = "all_traffic_195",
+            presetName = "MAX Timed 75ms ALL",
+            packetsUp = 100,
+            packetsDown = 100,
+            packetsDroppedUp = 30,
+            downKbps = 52.0,
+            udpUpPps = 60.0,
+            downUdpPps = 48.0,
+            addedDelayAvgMs = 0,
+            udpSizeTiny = 550,
+            udpSizeSmall = 150,
+            udpSizeMed = 240,
+            udpSizeLarge = 60,
+            topUdpPort = 10494,
+            topUdpServer = "18.156.10.22:10494"
+        )
+
+        recorder.onStatsSample(base, 1_000L, healthMatch1)
+        recorder.onStatsSample(
+            base.copy(packetsUp = 1000, packetsDown = 900, packetsDroppedUp = 310),
+            16_000L,
+            healthMatch1
+        )
+        // Cross 30s mark -> automatic [30s] forensic slice generated
+        recorder.onStatsSample(
+            base.copy(packetsUp = 1900, packetsDown = 1700, packetsDroppedUp = 590),
+            32_000L,
+            healthMatch1
+        )
+
+        val workedEntry = recorder.recordMarker("WORKED", base, healthMatch1, 35_000L).last()
+        assertEquals("WORKED", workedEntry.kind)
+        assertEquals("18.156.10.22:10494", workedEntry.serverEndpoint)
+
+        val match2Stats = base.copy(
+            downUdpPps = 34.0,
+            downKbps = 36.0,
+            topUdpPort = 10279,
+            topUdpServer = "35.158.99.41:10279"
+        )
+        val meltedEntry = recorder.recordMarker("MELTED", match2Stats, healthMatch2, 95_000L).last()
+        assertEquals("MELTED", meltedEntry.kind)
+        assertEquals(152, meltedEntry.euPingMs)
+
+        val forensics = recorder.forensicSnapshot()
+        assertTrue(forensics.size >= 3)
+        assertTrue(forensics.any { it.kind == "SLICE" })
+        assertTrue(forensics.any { it.kind == "WORKED" })
+        assertTrue(forensics.any { it.kind == "MELTED" })
+
+        val roundTripped = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
+        assertEquals(forensics.size, roundTripped.size)
+        assertEquals("35.158.99.41:10279", roundTripped.last().serverEndpoint)
+
+        val report = QaSessionRecorder.formatShareableReport(
+            records = recorder.snapshot(),
+            packLabel = "Pack v8",
+            deviceLabel = "Samsung A15",
+            timeline = recorder.timelineSnapshot(),
+            forensics = roundTripped
+        )
+        assertTrue(report.contains("Forensic 30s Log & Marked Events"))
+        assertTrue(report.contains("[30s]"))
+        assertTrue(report.contains("[★ WORKED]"))
+        assertTrue(report.contains("[✗ MELTED 1ms]"))
+        assertTrue(report.contains("ISP 28ms/EU 114ms"))
+        assertTrue(report.contains("41.8C"))
+        assertTrue(report.contains("Srv 35.158.99.41:10279"))
     }
 
     @Test

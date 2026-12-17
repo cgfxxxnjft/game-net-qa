@@ -39,6 +39,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val lastError = SimStateBus.lastError
     val sessionRecords = SimStateBus.sessionRecords
     val sessionTimeline = SimStateBus.sessionTimeline
+    val forensicLog = SimStateBus.forensicLog
+    val deviceHealth = SimStateBus.deviceHealth
     val cloudSendStatus = SimStateBus.cloudSendStatus
 
     private val _aiTokenConfigured = MutableStateFlow(prefs.getAiUploadToken().isNotBlank())
@@ -115,8 +117,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val savedRecords = prefs.getSessionRecords()
         val savedTimeline = prefs.getSessionTimeline()
-        if (savedRecords.isNotEmpty() && SimStateBus.sessionRecords.value.isEmpty()) {
-            SimStateBus.updateSessionRecords(savedRecords, savedTimeline)
+        val savedForensics = prefs.getForensicLog()
+        if ((savedRecords.isNotEmpty() || savedForensics.isNotEmpty()) && SimStateBus.sessionRecords.value.isEmpty()) {
+            SimStateBus.updateSessionRecords(savedRecords, savedTimeline, savedForensics)
         }
         SimStateBus.updateArmedConfig(prefs.getActiveConfigForSelectedPreset())
         loadInstalledApps()
@@ -456,10 +459,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun buildSessionReportText(): String {
         val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
         val tl = sessionTimeline.value.ifEmpty { prefs.getSessionTimeline() }
+        val fl = forensicLog.value.ifEmpty { prefs.getForensicLog() }
         return com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(
             records = recs,
             packLabel = _cloudPackLabel.value,
-            timeline = tl
+            timeline = tl,
+            forensics = fl
+        )
+    }
+
+    fun markForensicEvent(kind: String) {
+        if (!stats.value.vpnRunning) {
+            SimStateBus.setCloudSendStatus("Start Engine first to mark Worked / Melted events.")
+            return
+        }
+        FieldNetVpnService.sendMarkEvent(appContext, kind)
+        SimStateBus.setCloudSendStatus(
+            if (kind == "WORKED") "Marked ✓ Worked / Aim Broke right now!"
+            else "Marked ✗ Melted 1ms / Stopped right now!"
         )
     }
 
@@ -473,7 +490,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendSessionReportToAi() {
         val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
-        if (recs.isEmpty()) {
+        val fl = forensicLog.value.ifEmpty { prefs.getForensicLog() }
+        if (recs.isEmpty() && fl.isEmpty()) {
             SimStateBus.setCloudSendStatus("No tests recorded yet — run a preset first.")
             return
         }
@@ -525,7 +543,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearSessionReport() {
         prefs.clearSessionRecords()
-        SimStateBus.updateSessionRecords(emptyList(), emptyList())
+        SimStateBus.updateSessionRecords(emptyList(), emptyList(), emptyList())
         SimStateBus.setCloudSendStatus(null)
         if (stats.value.vpnRunning) {
             FieldNetVpnService.sendClearReport(appContext)

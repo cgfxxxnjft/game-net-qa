@@ -3,6 +3,7 @@ package main
 import (
 	"container/heap"
 	"encoding/binary"
+	"fmt"
 	"math/rand"
 	"sync"
 	"sync/atomic"
@@ -49,7 +50,7 @@ type Config struct {
 	PresetName        string  `json:"presetName"`
 }
 
-// Stats is streamed back to Android for live counters, ms countdown, and Packet-Size/Port X-Ray.
+// Stats is streamed back to Android for live counters, ms countdown, and Packet-Size/Port/Server X-Ray.
 type Stats struct {
 	Running            bool    `json:"running"`
 	ImpairmentActive   bool    `json:"impairmentActive"`
@@ -71,6 +72,7 @@ type Stats struct {
 	ActiveTcpConns     int64   `json:"activeTcpConns"`
 	ActiveUdpSessions  int64   `json:"activeUdpSessions"`
 	UdpUpPps           float64 `json:"udpUpPps"`
+	DownUdpPps         float64 `json:"downUdpPps"`
 	TcpUpPps           float64 `json:"tcpUpPps"`
 	AvgUpPacketBytes   int     `json:"avgUpPacketBytes"`
 	AvgTcpPacketBytes  int     `json:"avgTcpPacketBytes"`
@@ -80,8 +82,9 @@ type Stats struct {
 	UdpSizeSmall       uint64  `json:"udpSizeSmall"`   // 60..84B IP packets
 	UdpSizeMed         uint64  `json:"udpSizeMed"`     // 85..130B IP packets
 	UdpSizeLarge       uint64  `json:"udpSizeLarge"`   // >130B IP packets
-	TopUdpPort         int     `json:"topUdpPort"`     // Most active outgoing game UDP dst port
+	TopUdpPort         int     `json:"topUdpPort"`     // Most active outgoing game UDP dst port (live window)
 	TopUdpPortPkts     uint64  `json:"topUdpPortPkts"` // Packets seen on TopUdpPort
+	TopUdpServer       string  `json:"topUdpServer"`   // Most active live game UDP server ip:port
 }
 
 type scheduledPacket struct {
@@ -120,48 +123,73 @@ const (
 	defaultMaxQueueBacklogMs = 900 * time.Millisecond
 )
 
-// parseGameUdpDstPort returns (dstPort, true) if pkt is an IPv4 or IPv6 UDP datagram
+type udpEndpointKey struct {
+	ip    [4]byte
+	hasV4 bool
+	port  uint16
+}
+
+func (k udpEndpointKey) String() string {
+	if k.port == 0 {
+		return ""
+	}
+	if k.hasV4 {
+		return fmt.Sprintf("%d.%d.%d.%d:%d", k.ip[0], k.ip[1], k.ip[2], k.ip[3], k.port)
+	}
+	return fmt.Sprintf(":%d", k.port)
+}
+
+// parseGameUdpEndpoint returns (endpoint, true) if pkt is an IPv4 or IPv6 UDP datagram
 // excluding DNS (port 53), so TCP match heartbeats/login and DNS stay healthy.
-func parseGameUdpDstPort(pkt []byte) (uint16, bool) {
+func parseGameUdpEndpoint(pkt []byte) (udpEndpointKey, bool) {
 	if len(pkt) < 20 {
-		return 0, false
+		return udpEndpointKey{}, false
 	}
 	ver := pkt[0] >> 4
 	switch ver {
 	case 4:
 		ihl := int(pkt[0]&0x0f) * 4
 		if ihl < 20 || len(pkt) < ihl+8 {
-			return 0, false
+			return udpEndpointKey{}, false
 		}
 		if pkt[9] != 17 { // IPPROTO_UDP
-			return 0, false
+			return udpEndpointKey{}, false
 		}
 		srcPort := binary.BigEndian.Uint16(pkt[ihl : ihl+2])
 		dstPort := binary.BigEndian.Uint16(pkt[ihl+2 : ihl+4])
 		if srcPort == 53 || dstPort == 53 {
-			return 0, false
+			return udpEndpointKey{}, false
 		}
-		return dstPort, true
+		var ep udpEndpointKey
+		copy(ep.ip[:], pkt[16:20])
+		ep.hasV4 = true
+		ep.port = dstPort
+		return ep, true
 	case 6:
 		if len(pkt) < 48 {
-			return 0, false
+			return udpEndpointKey{}, false
 		}
 		if pkt[6] != 17 { // IPPROTO_UDP (base header)
-			return 0, false
+			return udpEndpointKey{}, false
 		}
 		srcPort := binary.BigEndian.Uint16(pkt[40:42])
 		dstPort := binary.BigEndian.Uint16(pkt[42:44])
 		if srcPort == 53 || dstPort == 53 {
-			return 0, false
+			return udpEndpointKey{}, false
 		}
-		return dstPort, true
+		return udpEndpointKey{port: dstPort}, true
 	default:
-		return 0, false
+		return udpEndpointKey{}, false
 	}
 }
 
+func parseGameUdpDstPort(pkt []byte) (uint16, bool) {
+	ep, ok := parseGameUdpEndpoint(pkt)
+	return ep.port, ok
+}
+
 func isGameUdpPacket(pkt []byte) bool {
-	_, ok := parseGameUdpDstPort(pkt)
+	_, ok := parseGameUdpEndpoint(pkt)
 	return ok
 }
 
@@ -186,26 +214,26 @@ type ShaperPipe struct {
 	isUpload bool
 	emit     func([]byte)
 
-	mu             sync.Mutex
-	heap           packetHeap
-	heldPackets    []heldPacket // Packets buffered during Hold-and-Dump / Keep-Latest stall phase
-	seq            uint64
-	nextWireFree   time.Time
-	lastReleaseAt  time.Time
-	waveAnchor     time.Time
-	waveCycleIdx   int64
-	waveCycleFuzz  float64
-	inBurstLoss    bool
-	rng            *rand.Rand
-	wakeCh         chan struct{}
-	stopCh         chan struct{}
-	stopped        bool
+	mu            sync.Mutex
+	heap          packetHeap
+	heldPackets   []heldPacket // Packets buffered during Hold-and-Dump / Keep-Latest stall phase
+	seq           uint64
+	nextWireFree  time.Time
+	lastReleaseAt time.Time
+	waveAnchor    time.Time
+	waveCycleIdx  int64
+	waveCycleFuzz float64
+	inBurstLoss   bool
+	rng           *rand.Rand
+	wakeCh        chan struct{}
+	stopCh        chan struct{}
+	stopped       bool
 
 	packetsPassed  atomic.Uint64
 	packetsDropped atomic.Uint64
 	bytesPassed    atomic.Uint64
 
-	// Live traffic, X-Ray size histogram, top UDP port & real added-delay diagnostics
+	// Live traffic, X-Ray size histogram, top UDP port/server & real added-delay diagnostics
 	udpSeenPkts  atomic.Uint64
 	udpSeenBytes atomic.Uint64
 	tcpSeenPkts  atomic.Uint64
@@ -215,8 +243,11 @@ type ShaperPipe struct {
 	udpSizeMed   atomic.Uint64 // 85..130B IP
 	udpSizeLarge atomic.Uint64 // >130B IP
 
-	portMu     sync.Mutex
-	portCounts map[uint16]uint64
+	portMu            sync.Mutex
+	portCounts        map[uint16]uint64
+	recentEndpoints   map[udpEndpointKey]uint64
+	lastTopEndpoint   udpEndpointKey
+	lastTopPortTotal  uint64
 
 	delaySumUs  atomic.Int64
 	delayCount  atomic.Int64
@@ -226,12 +257,13 @@ type ShaperPipe struct {
 func NewShaperPipe(isUpload bool, emit func([]byte)) *ShaperPipe {
 	now := time.Now()
 	p := &ShaperPipe{
-		isUpload:      isUpload,
-		emit:          emit,
-		waveAnchor:    now,
-		waveCycleIdx:  -1,
-		waveCycleFuzz: 1.0,
-		portCounts:    make(map[uint16]uint64, 16),
+		isUpload:        isUpload,
+		emit:            emit,
+		waveAnchor:      now,
+		waveCycleIdx:    -1,
+		waveCycleFuzz:   1.0,
+		portCounts:      make(map[uint16]uint64, 16),
+		recentEndpoints: make(map[udpEndpointKey]uint64, 16),
 		rng: rand.New(rand.NewSource(now.UnixNano() ^ func() int64 {
 			if isUpload {
 				return 0x51a3f2
@@ -261,26 +293,41 @@ func (p *ShaperPipe) ResetDelayDiag() {
 	p.delayPeakUs.Store(0)
 }
 
-func (p *ShaperPipe) recordUdpPort(dstPort uint16) {
+func (p *ShaperPipe) recordUdpEndpoint(ep udpEndpointKey) {
+	if ep.port == 0 {
+		return
+	}
 	p.portMu.Lock()
-	if len(p.portCounts) < 256 || p.portCounts[dstPort] > 0 {
-		p.portCounts[dstPort]++
+	if len(p.portCounts) < 256 || p.portCounts[ep.port] > 0 {
+		p.portCounts[ep.port]++
+	}
+	if len(p.recentEndpoints) < 64 || p.recentEndpoints[ep] > 0 {
+		p.recentEndpoints[ep]++
 	}
 	p.portMu.Unlock()
 }
 
-func (p *ShaperPipe) topUdpPortSnapshot() (int, uint64) {
+// consumeLiveTopEndpoint returns the most active UDP game server in the current diag window
+// (switching instantly when the user joins a new match on a different EU server!).
+func (p *ShaperPipe) consumeLiveTopEndpoint() (int, uint64, string) {
 	p.portMu.Lock()
 	defer p.portMu.Unlock()
-	var bestPort uint16
-	var bestCnt uint64
-	for port, cnt := range p.portCounts {
-		if cnt > bestCnt {
-			bestCnt = cnt
-			bestPort = port
+	var bestEp udpEndpointKey
+	var bestRecent uint64
+	for ep, cnt := range p.recentEndpoints {
+		if cnt > bestRecent {
+			bestRecent = cnt
+			bestEp = ep
 		}
 	}
-	return int(bestPort), bestCnt
+	if bestRecent > 0 {
+		p.lastTopEndpoint = bestEp
+		p.lastTopPortTotal = p.portCounts[bestEp.port]
+		for k := range p.recentEndpoints {
+			delete(p.recentEndpoints, k)
+		}
+	}
+	return int(p.lastTopEndpoint.port), p.lastTopPortTotal, p.lastTopEndpoint.String()
 }
 
 func (p *ShaperPipe) recordEmitDelay(enqueuedAt time.Time) {
@@ -373,8 +420,8 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		return
 	}
 
-	// Lightweight protocol, packet-size X-Ray & destination port telemetry.
-	udpDstPort, isUdpGame := parseGameUdpDstPort(pkt)
+	// Lightweight protocol, packet-size X-Ray & destination server/port telemetry.
+	udpEp, isUdpGame := parseGameUdpEndpoint(pkt)
 	if isUdpGame {
 		p.udpSeenPkts.Add(1)
 		p.udpSeenBytes.Add(uint64(pktLen))
@@ -388,8 +435,8 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		default:
 			p.udpSizeLarge.Add(1)
 		}
-		if p.isUpload && udpDstPort > 0 {
-			p.recordUdpPort(udpDstPort)
+		if p.isUpload && udpEp.port > 0 {
+			p.recordUdpEndpoint(udpEp)
 		}
 	} else if isTcpPacket(pkt) {
 		p.tcpSeenPkts.Add(1)
@@ -756,15 +803,20 @@ type ImpairmentController struct {
 	downKbps          float64
 	lastDiagAt        time.Time
 	lastUdpUpPkts     uint64
+	lastUdpDownPkts   uint64
 	lastUdpUpBytes    uint64
 	lastTcpUpPkts     uint64
 	lastTcpUpBytes    uint64
 	udpUpPps          float64
+	downUdpPps        float64
 	tcpUpPps          float64
 	avgUpPacketBytes  int
 	avgTcpPacketBytes int
 	addedDelayAvgMs   int
 	addedDelayPeakMs  int
+	topUdpPort        int
+	topUdpPortPkts    uint64
+	topUdpServer      string
 }
 
 func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()) *ImpairmentController {
@@ -1048,10 +1100,10 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	bytesUp := c.Upload.bytesPassed.Load()
 	bytesDown := c.Download.bytesPassed.Load()
 	udpUpPkts := c.Upload.udpSeenPkts.Load()
+	udpDownPkts := c.Download.udpSeenPkts.Load()
 	udpUpBytes := c.Upload.udpSeenBytes.Load()
 	tcpUpPkts := c.Upload.tcpSeenPkts.Load()
 	tcpUpBytes := c.Upload.tcpSeenBytes.Load()
-	topUdpPort, topUdpPortPkts := c.Upload.topUdpPortSnapshot()
 
 	c.rateMu.Lock()
 	now := time.Now()
@@ -1066,10 +1118,12 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	diagDt := now.Sub(c.lastDiagAt).Seconds()
 	if diagDt >= 0.45 {
 		dUdp := udpUpPkts - c.lastUdpUpPkts
+		dDownUdp := udpDownPkts - c.lastUdpDownPkts
 		dUdpBytes := udpUpBytes - c.lastUdpUpBytes
 		dTcp := tcpUpPkts - c.lastTcpUpPkts
 		dTcpBytes := tcpUpBytes - c.lastTcpUpBytes
 		c.udpUpPps = float64(dUdp) / diagDt
+		c.downUdpPps = float64(dDownUdp) / diagDt
 		c.tcpUpPps = float64(dTcp) / diagDt
 		if dUdp > 0 {
 			c.avgUpPacketBytes = int(dUdpBytes / dUdp)
@@ -1082,9 +1136,17 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 			c.avgTcpPacketBytes = 0
 		}
 		c.lastUdpUpPkts = udpUpPkts
+		c.lastUdpDownPkts = udpDownPkts
 		c.lastUdpUpBytes = udpUpBytes
 		c.lastTcpUpPkts = tcpUpPkts
 		c.lastTcpUpBytes = tcpUpBytes
+
+		port, portPkts, srv := c.Upload.consumeLiveTopEndpoint()
+		if port > 0 {
+			c.topUdpPort = port
+			c.topUdpPortPkts = portPkts
+			c.topUdpServer = srv
+		}
 
 		dSumUs := c.Upload.delaySumUs.Swap(0)
 		dCount := c.Upload.delayCount.Swap(0)
@@ -1101,11 +1163,15 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	upKbps := c.upKbps
 	downKbps := c.downKbps
 	udpUpPps := c.udpUpPps
+	downUdpPps := c.downUdpPps
 	tcpUpPps := c.tcpUpPps
 	avgUpBytes := c.avgUpPacketBytes
 	avgTcpBytes := c.avgTcpPacketBytes
 	delayAvgMs := c.addedDelayAvgMs
 	delayPeakMs := c.addedDelayPeakMs
+	topUdpPort := c.topUdpPort
+	topUdpPortPkts := c.topUdpPortPkts
+	topUdpServer := c.topUdpServer
 	c.rateMu.Unlock()
 
 	return Stats{
@@ -1129,6 +1195,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		ActiveTcpConns:     c.activeTcp.Load(),
 		ActiveUdpSessions:  c.activeUdp.Load(),
 		UdpUpPps:           udpUpPps,
+		DownUdpPps:         downUdpPps,
 		TcpUpPps:           tcpUpPps,
 		AvgUpPacketBytes:   avgUpBytes,
 		AvgTcpPacketBytes:  avgTcpBytes,
@@ -1140,5 +1207,6 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		UdpSizeLarge:       c.Upload.udpSizeLarge.Load(),
 		TopUdpPort:         topUdpPort,
 		TopUdpPortPkts:     topUdpPortPkts,
+		TopUdpServer:       topUdpServer,
 	}
 }

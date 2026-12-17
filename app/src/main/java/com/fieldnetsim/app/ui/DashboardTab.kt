@@ -360,6 +360,7 @@ fun DashboardTab(
         // Live Traffic Monitor
         if (stats.vpnRunning) {
             item {
+                val health by vm.deviceHealth.collectAsState()
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -406,6 +407,41 @@ fun DashboardTab(
                                 if (stats.addedDelayPeakMs > 160) AccentRed else AccentBlue
                             )
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            MetricTile(
+                                "Down UDP",
+                                "${stats.downUdpPps.toInt()}/s",
+                                AccentBlue
+                            )
+                            MetricTile(
+                                "ISP Ping",
+                                if (health.localPingMs >= 0) "${health.localPingMs}ms" else "--",
+                                if (health.localPingMs > 80) AccentRed else AccentGreen
+                            )
+                            MetricTile(
+                                "EU Ping",
+                                if (health.euPingMs >= 0) "${health.euPingMs}ms" else "--",
+                                if (health.euPingMs > 180) AccentRed else AccentAmber
+                            )
+                            MetricTile(
+                                "Phone Temp",
+                                if (health.tempC > 0.0) String.format(java.util.Locale.US, "%.1f°C", health.tempC) else "--",
+                                if (health.tempC >= 41.0) AccentRed else TextPrimary
+                            )
+                        }
+                        if (stats.topUdpServer.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Active Game Server: ${stats.topUdpServer}",
+                                color = AccentPurple,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -415,6 +451,7 @@ fun DashboardTab(
         item {
             val sessionRecords by vm.sessionRecords.collectAsState()
             val sessionTimeline by vm.sessionTimeline.collectAsState()
+            val forensicLog by vm.forensicLog.collectAsState()
             val cloudSendStatus by vm.cloudSendStatus.collectAsState()
             val aiTokenConfigured by vm.aiTokenConfigured.collectAsState()
             val autoSendOnEnd by vm.autoSendOnMatchEnd.collectAsState()
@@ -435,7 +472,7 @@ fun DashboardTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Auto-Recorded QA Report (${sessionRecords.size} presets • ${sessionTimeline.size} switches)",
+                            text = "Auto-Recorded QA Report (${sessionRecords.size} presets • ${forensicLog.size} logs)",
                             color = AccentBlue,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -444,9 +481,9 @@ fun DashboardTab(
                     }
                     Text(
                         text = if (aiTokenConfigured) {
-                            "Direct Send to AI is READY ✓ — swipe down notification bar & tap 'Send to AI' mid-match or after match (no copy/paste via Chromebook!)."
+                            "Auto-logs every 30s (ISP/EU ping, temp, game server IP:port). Tap ✓ Worked / ✗ Melted 1ms in the floating pill menu or below, then tap 'Send to AI'!"
                         } else {
-                            "Auto-records X-Ray packet sizes, ports & every preset switch. Tap Setup Direct Send once to skip copying to your Chromebook!"
+                            "Auto-records 30s forensic logs, X-Ray packet sizes, ports & every preset switch. Tap Setup Direct Send once to skip copying to your Chromebook!"
                         },
                         color = TextMuted,
                         fontSize = 12.sp
@@ -491,6 +528,35 @@ fun DashboardTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
+                            onClick = { vm.markForensicEvent("WORKED") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentGreen.copy(alpha = 0.22f),
+                                contentColor = AccentGreen
+                            )
+                        ) {
+                            Text("✓ Mark Worked", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = { vm.markForensicEvent("MELTED") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentRed.copy(alpha = 0.22f),
+                                contentColor = AccentRed
+                            )
+                        ) {
+                            Text("✗ Mark Melted 1ms", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
                             onClick = { vm.sendSessionReportToAi() },
                             modifier = Modifier.weight(1.2f),
                             shape = RoundedCornerShape(10.dp),
@@ -514,7 +580,7 @@ fun DashboardTab(
                         ) {
                             Text("Copy", color = TextPrimary, fontSize = 12.sp)
                         }
-                        if (sessionRecords.isNotEmpty()) {
+                        if (sessionRecords.isNotEmpty() || forensicLog.isNotEmpty()) {
                             OutlinedButton(
                                 onClick = {
                                     vm.clearSessionReport()

@@ -812,3 +812,37 @@ func TestRawUdpHeaderChecksumsValid(t *testing.T) {
 	}
 }
 
+func TestDownUdpPpsAndLiveTopServerSwitch(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	// Match 1 server: 10.0.0.2:10494 + download UDP packets
+	up1 := makeFakeIPv4Packet(17, 50000, 10494, 48)
+	down1 := makeFakeIPv4Packet(17, 10494, 50000, 64)
+	for i := 0; i < 6; i++ {
+		ctrl.Upload.Submit(up1, cfg, pulse)
+		ctrl.Download.Submit(down1, cfg, pulse)
+	}
+	time.Sleep(500 * time.Millisecond)
+	st1 := ctrl.SnapshotStats(true)
+	if st1.DownUdpPps <= 0 {
+		t.Fatalf("expected non-zero DownUdpPps, got %.1f", st1.DownUdpPps)
+	}
+	if st1.TopUdpPort != 10494 || st1.TopUdpServer == "" {
+		t.Fatalf("expected TopUdpPort=10494 and non-empty TopUdpServer, got port=%d srv=%q", st1.TopUdpPort, st1.TopUdpServer)
+	}
+
+	// Match 2 switches to new port 10279: live window must switch immediately without being stuck on Match 1!
+	up2 := makeFakeIPv4Packet(17, 50000, 10279, 48)
+	for i := 0; i < 3; i++ {
+		ctrl.Upload.Submit(up2, cfg, pulse)
+	}
+	time.Sleep(500 * time.Millisecond)
+	st2 := ctrl.SnapshotStats(true)
+	if st2.TopUdpPort != 10279 {
+		t.Fatalf("expected live switch to TopUdpPort=10279, got port=%d srv=%q", st2.TopUdpPort, st2.TopUdpServer)
+	}
+}
+
+
