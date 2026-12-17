@@ -201,6 +201,25 @@
     4. **1-Tap Mid-Match Event Markers (`✓ Mark: Worked / Aim Broke` and `✗ Mark: Melted 1ms / Stopped`)** right at the top of the floating pill `▾` dropdown AND in the QA Report card!
   * **Live Preset Pack (`releases/ai_profiles.json`):** Kept strictly on **exact Pack v8 (`41a17f9`)** so we diagnose with hard Match 1 (`[★ WORKED]`) vs Match 2 (`[✗ MELTED 1ms]`) data BEFORE designing Pack v10!
 
+---
+
+## 5. First `v1.3.1` Forensic Report Breakthrough (Comment #8 — 2026-12-16 22:41–22:56 EST)
+
+* **Exact Match 1 vs Match 2 Side-by-Side (100% Hard Sensor Data — ZERO Guessing!):**
+  * **Match 1 (`22:42:03–22:47:29` — BAD / Melted even from start):**
+    * **Game Server:** `162.62.66.144:11021`
+    * **Download UDP from Server:** **`28–30/s` (`~30 Hz`)** | **Upload UDP:** `56/s` (`Drop 17.2–18.3/s` on `#7`, `10.1–11.0/s` on `#4`)
+    * **Phone Temp:** `28.5–28.6°C` (**100% ruled out thermal throttling!**)
+    * **Real ISP / EU Ping:** `ISP 28–53ms` / `EU 147–159ms` (brief transatlantic spikes `309–377ms`)
+  * **Match 2 (`22:48:46–22:55:36` — "INCREDIBLE RESULTS"!!):**
+    * **Game Server:** **`162.62.60.219:10687`** (DIFFERENT IP & PORT!)
+    * **Download UDP from Server:** **`38–39/s` (`~40 Hz` — 33% HIGHER server tick/snapshot rate than Match 1!)** | **Upload UDP:** **`60–62/s`** (`Drop 18.3–20.0/s` on `#7` for `3m 42s`, then `12.0/s` on `#4` for `1m 43s`, all at **`+0ms` added ping**!)
+    * **Phone Temp:** `28.4–28.6°C` (cool) | **Real ISP / EU Ping:** `ISP 25–44ms` / `EU 148–158ms` (brief spikes `303–354ms`, including `334ms` at `22:49:16` during start of Match 2 before user toggled OFF/ON!)
+* **3 Huge Conclusions:**
+  1. **Thermal throttling on the Samsung A15 is RULED OUT (`28.5°C` steady).**
+  2. **Different EU Match Servers Run Different Server Tick/Download Rates (`~30 Hz` on `162.62.66.144:11021` vs `~40 Hz` on `162.62.60.219:10687`)!** A `40 Hz` server (`25ms`/tick) loses ~3 full ticks inside Pack v8 `#7`'s `75ms` clump, breaking aim assist cleanly, whereas a slower `30 Hz` server (`33ms`/tick) has a wider built-in smoothing cushion and only loses ~2 ticks. **Need 2–3 more matches on `v1.3.1` to confirm if `Down 38–40/s` vs `Down 28–30/s` predicts "Incredible" vs "Bad" every single time!**
+  3. **Mid-Match "Turned Off" Caught Live (`Clean Baseline` Trap):** At `22:53:14` (middle of Match 2) AND at `22:44:19`, `22:46:10`, `22:47:29`, `22:55:36` — right at the same second as `[★ WORKED]` — the active preset switched to **`1. Clean Baseline` (`0%` drops = OFF!)**, which also overwrote the floating pill's armed preset so tapping the pill OFF/ON kept activating `Clean Baseline` (`0%` drops) instead of `#7`! Verify with user how `Clean Baseline` got tapped so we can prevent accidental `Clean Baseline` switches if needed.
+
 
 
 
