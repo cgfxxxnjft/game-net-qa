@@ -65,6 +65,7 @@ class FloatingOverlayManager(
     private var pillTitle: TextView? = null
     private var pillSub: TextView? = null
     private var pillContainer: LinearLayout? = null
+    private var presetDrawerContainer: LinearLayout? = null
     private var presetDrawerScroll: ScrollView? = null
     private var drawerLockBtn: TextView? = null
     private var drawerHoldBtn: TextView? = null
@@ -156,6 +157,7 @@ class FloatingOverlayManager(
         pillTitle = null
         pillSub = null
         pillContainer = null
+        presetDrawerContainer = null
         presetDrawerScroll = null
         drawerLockBtn = null
         drawerHoldBtn = null
@@ -226,7 +228,10 @@ class FloatingOverlayManager(
             setPadding(sdp(12), sdp(4), sdp(6), sdp(4))
             setOnClickListener {
                 drawerOpen = !drawerOpen
-                presetDrawerScroll?.visibility = if (drawerOpen) View.VISIBLE else View.GONE
+                presetDrawerContainer?.visibility = if (drawerOpen) View.VISIBLE else View.GONE
+                if (drawerOpen) {
+                    presetDrawerScroll?.scrollTo(0, 0)
+                }
                 text = if (drawerOpen) "▴" else "▾"
                 refreshMenuButtons()
             }
@@ -243,52 +248,96 @@ class FloatingOverlayManager(
         )
         wrapper.addView(pill)
 
-        // Scrollable dropdown menu under the arrow button (capped height so it ALWAYS scrolls cleanly!)
-        val maxDrawerHeight = (context.resources.displayMetrics.heightPixels * 0.42f)
+        // Outer dropdown container: fixed non-scrolling Mark bar on TOP + ScrollView presets BELOW
+        // (100% isolated so tapping Worked / Melted can NEVER scroll into or trigger a preset!)
+        val maxDrawerHeight = (context.resources.displayMetrics.heightPixels * 0.40f)
             .toInt()
-            .coerceIn(dp(220), dp(340))
+            .coerceIn(dp(200), dp(320))
 
-        val drawerScroll = ScrollView(context).apply {
+        val drawerContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            isVerticalScrollBarEnabled = true
-            isScrollbarFadingEnabled = false
             background = roundedBg(0xF50F172A.toInt(), 0xFF334155.toInt(), dp(16), dp(1))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(
-                dp(235),
-                maxDrawerHeight
+                dp(242),
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(6)
             }
+        }
+        presetDrawerContainer = drawerContainer
+
+        fun closeDrawer() {
+            drawerOpen = false
+            drawerContainer.visibility = View.GONE
+            chevron.text = "▾"
+        }
+
+        // Fixed non-scrolling 2-button Forensic Mark Row (completely outside ScrollView!)
+        val markRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        val markWorkedBtn = TextView(context).apply {
+            text = "✓ Worked"
+            gravity = Gravity.CENTER
+            setTextColor(0xFF86EFAC.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            background = roundedBg(0xFF064E3B.toInt(), 0xFF10B981.toInt(), dp(10), dp(1))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(5)
+            }
+            setOnClickListener {
+                closeDrawer()
+                onMarkEvent("WORKED")
+            }
+        }
+        val markMeltedBtn = TextView(context).apply {
+            text = "✗ Melted 1ms"
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFCA5A5.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            background = roundedBg(0xFF450A0A.toInt(), 0xFFEF4444.toInt(), dp(10), dp(1))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener {
+                closeDrawer()
+                onMarkEvent("MELTED")
+            }
+        }
+        markRow.addView(markWorkedBtn)
+        markRow.addView(markMeltedBtn)
+        drawerContainer.addView(markRow)
+
+        drawerContainer.addView(View(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                bottomMargin = dp(6)
+            }
+            setBackgroundColor(0xFF334155.toInt())
+        })
+
+        val drawerScroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                maxDrawerHeight
+            )
         }
         presetDrawerScroll = drawerScroll
 
         val drawer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
         }
-
-        fun closeDrawer() {
-            drawerOpen = false
-            drawerScroll.visibility = View.GONE
-            chevron.text = "▾"
-        }
-
-        // 0) 1-Tap Forensic Event Markers (stamps exact second + server + ping + temp without stopping VPN!)
-        drawer.addView(makeDrawerButton("✓ Mark: Worked / Aim Broke", 0xFF10B981.toInt()) {
-            closeDrawer()
-            onMarkEvent("WORKED")
-        })
-        drawer.addView(makeDrawerButton("✗ Mark: Melted 1ms / Stopped", 0xFFEF4444.toInt()) {
-            closeDrawer()
-            onMarkEvent("MELTED")
-        })
-        drawer.addView(View(context).apply {
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                topMargin = dp(2)
-                bottomMargin = dp(6)
-            }
-            setBackgroundColor(0xFF334155.toInt())
-        })
 
         // 1) Lock / Unlock Position
         val lockBtn = makeDrawerButton("Lock Position (Instant Tap)", 0xFF38BDF8.toInt()) {
@@ -386,7 +435,8 @@ class FloatingOverlayManager(
         })
 
         drawerScroll.addView(drawer)
-        wrapper.addView(drawerScroll)
+        drawerContainer.addView(drawerScroll)
+        wrapper.addView(drawerContainer)
         return wrapper
     }
 
@@ -771,89 +821,90 @@ class FloatingOverlayManager(
         val accReady = FieldNetAccessibilityService.isEnabled(context)
         val comboReady = comboOn && accReady
 
+        val loss60Int = stats.rollingLoss60s.toInt().coerceIn(0, 100)
+        val heatColor = when {
+            stats.rollingLoss60s >= 25.0 -> 0xFFEF4444.toInt() // RED: Hot / Adapt Zone
+            stats.rollingLoss60s >= 15.0 -> 0xFFF59E0B.toInt() // YELLOW: Warming Up
+            else -> 0xFF22C55E.toInt()                         // GREEN: Fresh / Safe
+        }
+        val heatTextColor = when {
+            stats.rollingLoss60s >= 25.0 -> 0xFFFCA5A5.toInt()
+            stats.rollingLoss60s >= 15.0 -> 0xFFFDE68A.toInt()
+            else -> 0xFF86EFAC.toInt()
+        }
+
         val activeSubText = when {
-            holdMode && holdSessionActive -> "Release finger to stop"
+            holdMode && holdSessionActive -> "60s: ${loss60Int}% • RELEASE"
+            stats.autoGuardCooling -> "60s: ${loss60Int}% • COOLING"
             stats.remainingRecoverMs > 0 -> {
-                if (stats.remainingRecoverMs < 1000L) "${stats.remainingRecoverMs}ms left"
-                else String.format("%.1fs left", stats.remainingRecoverMs / 1000.0)
+                val rem = if (stats.remainingRecoverMs < 1000L) "${stats.remainingRecoverMs}ms"
+                else String.format("%.1fs", stats.remainingRecoverMs / 1000.0)
+                "60s: ${loss60Int}% • $rem"
             }
-            stats.bufferStallActive -> "HOLDING • Dump next"
-            stats.blackoutActive -> "DROPPING • Online"
-            stats.impairmentActive && !stats.pulsePhaseOn -> "LOOP GAP • Tap to stop"
-            else -> "ACTIVE • Tap to stop"
+            stats.impairmentActive -> "60s: ${loss60Int}% • ON"
+            else -> "60s: ${loss60Int}% • OFF"
         }
 
         if (currentStyle == OverlayStyle.FIELD_PILL) {
-            when {
-                stats.blackoutActive -> {
-                    pillDot?.background = circleBg(0xFFEF4444.toInt())
-                    pillContainer?.background = roundedBg(0xF02B0B0E.toInt(), 0xFFEF4444.toInt(), sdp(24), dp(2))
-                    pillTitle?.text = "DROP STALL"
-                    pillSub?.text = activeSubText
-                    pillSub?.setTextColor(0xFFFCA5A5.toInt())
+            if (stats.impairmentActive) {
+                val fill = when {
+                    stats.autoGuardCooling -> 0xF00B1D36.toInt() // Cool blue tint while Auto-Guard rests
+                    stats.rollingLoss60s >= 25.0 -> 0xF02B0B0E.toInt()
+                    stats.rollingLoss60s >= 15.0 -> 0xF0261A07.toInt()
+                    else -> 0xF00A2218.toInt()
                 }
-                stats.bufferStallActive -> {
-                    pillDot?.background = circleBg(0xFFF97316.toInt())
-                    pillContainer?.background = roundedBg(0xF02B1607.toInt(), 0xFFF97316.toInt(), sdp(24), dp(2))
-                    pillTitle?.text = "HOLD & DUMP"
-                    pillSub?.text = activeSubText
-                    pillSub?.setTextColor(0xFFFED7AA.toInt())
+                val border = if (stats.autoGuardCooling) 0xFF38BDF8.toInt() else heatColor
+                pillDot?.background = circleBg(heatColor)
+                pillContainer?.background = roundedBg(fill, border, sdp(24), dp(2))
+                // NEVER hide the real preset name behind generic "DROP STALL"!
+                pillTitle?.text = stats.presetName.uppercase().take(15)
+                pillSub?.text = activeSubText
+                pillSub?.setTextColor(if (stats.autoGuardCooling) 0xFF7DD3FC.toInt() else heatTextColor)
+            } else {
+                pillDot?.background = circleBg(heatColor)
+                pillContainer?.background = roundedBg(0xEB0E1624.toInt(), heatColor, sdp(24), dp(2))
+                pillTitle?.text = when {
+                    comboReady -> "COMBO • 60s:${loss60Int}%"
+                    holdMode && locked -> "HOLD • 60s:${loss60Int}%"
+                    else -> "NORMAL • 60s:${loss60Int}%"
                 }
-                stats.impairmentActive -> {
-                    pillDot?.background = circleBg(0xFFF59E0B.toInt())
-                    pillContainer?.background = roundedBg(0xF0261A07.toInt(), 0xFFF59E0B.toInt(), sdp(24), dp(2))
-                    pillTitle?.text = stats.presetName.uppercase().take(14)
-                    pillSub?.text = activeSubText
-                    pillSub?.setTextColor(0xFFFDE68A.toInt())
+                val prefix = when {
+                    holdMode && !locked -> "UNLOCKED • "
+                    locked -> "🔒 "
+                    else -> ""
                 }
-                else -> {
-                    pillDot?.background = circleBg(0xFF22C55E.toInt())
-                    pillContainer?.background = roundedBg(0xEB0E1624.toInt(), 0xFF22C55E.toInt(), sdp(24), dp(2))
-                    pillTitle?.text = when {
-                        comboReady -> "COMBO READY"
-                        holdMode && locked -> "HOLD TO TEST"
-                        else -> "NORMAL"
+                pillSub?.text = "$prefix${armed.presetName.take(15)}"
+                pillSub?.setTextColor(
+                    when {
+                        stats.rollingLoss60s >= 25.0 -> 0xFFFCA5A5.toInt()
+                        stats.rollingLoss60s >= 15.0 -> 0xFFFDE68A.toInt()
+                        comboReady -> 0xFFD8B4FE.toInt()
+                        holdMode -> 0xFFFDE68A.toInt()
+                        else -> 0xFF94A3B8.toInt()
                     }
-                    val prefix = when {
-                        holdMode && !locked -> "UNLOCKED • "
-                        locked -> "🔒 "
-                        else -> ""
-                    }
-                    pillSub?.text = "$prefix${armed.presetName.take(15)}"
-                    pillSub?.setTextColor(
-                        when {
-                            comboReady -> 0xFFD8B4FE.toInt()
-                            holdMode -> 0xFFFDE68A.toInt()
-                            else -> 0xFF94A3B8.toInt()
-                        }
-                    )
-                }
+                )
             }
         } else {
             val deckModeTag = if (holdMode) "HOLD" else "TAP"
             when {
-                stats.blackoutActive -> {
-                    deckStatusText?.text = "● DROP STALL • $activeSubText"
-                    deckStatusText?.setTextColor(0xFFEF4444.toInt())
-                }
-                stats.bufferStallActive -> {
-                    deckStatusText?.text = "● HOLD & DUMP • $activeSubText"
-                    deckStatusText?.setTextColor(0xFFF97316.toInt())
+                stats.autoGuardCooling -> {
+                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • COOL (${loss60Int}%)"
+                    deckStatusText?.setTextColor(0xFF38BDF8.toInt())
                 }
                 stats.impairmentActive -> {
-                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(14)} • $activeSubText"
-                    deckStatusText?.setTextColor(0xFFF59E0B.toInt())
+                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • 60s:${loss60Int}%"
+                    deckStatusText?.setTextColor(heatColor)
                 }
                 else -> {
-                    deckStatusText?.text = "● DOCK ($deckModeTag) • NORMAL"
-                    deckStatusText?.setTextColor(0xFF22C55E.toInt())
+                    deckStatusText?.text = "● DOCK ($deckModeTag) • 60s:${loss60Int}%"
+                    deckStatusText?.setTextColor(heatColor)
                 }
             }
 
             highlightDeckKey(deckBtnNormal, !stats.impairmentActive, 0xFF16A34A.toInt())
-            highlightDeckKey(deckBtnJitter, stats.impairmentActive && stats.presetId == "stream_jitter", 0xFF9333EA.toInt())
-            highlightDeckKey(deckBtnLowUp, stats.impairmentActive && stats.presetId == "weak_upload", 0xFF0284C7.toInt())
-            highlightDeckKey(deckBtnDrop, stats.blackoutActive, 0xFFDC2626.toInt())
+            highlightDeckKey(deckBtnJitter, stats.impairmentActive && stats.presetId == "smooth_desync_med", 0xFF9333EA.toInt())
+            highlightDeckKey(deckBtnLowUp, stats.impairmentActive && stats.presetId == "fast_micro_hitch", 0xFF0284C7.toInt())
+            highlightDeckKey(deckBtnDrop, stats.impairmentActive && stats.presetId == "jiggle_clump", 0xFFDC2626.toInt())
         }
     }
 

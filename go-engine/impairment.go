@@ -40,14 +40,16 @@ type Config struct {
 	PulseOnMs         int64   `json:"pulseOnMs"`         // >0 = repeating pulse ON duration in ms (hands-free mini-hitch loop)
 	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
 	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
-	LayerPulseOnBase  bool    `json:"layerPulseOnBase"`  // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
-	AsymmetricMode    bool    `json:"asymmetricMode"`    // Independent upload vs download latency/jitter/loss
-	DownLatencyMs     int     `json:"downLatencyMs"`
-	DownJitterMs      int     `json:"downJitterMs"`
-	DownLossPercent   float64 `json:"downLossPercent"`
-	DownBurstCorr     float64 `json:"downBurstCorr"`
-	PresetId          string  `json:"presetId"`
-	PresetName        string  `json:"presetName"`
+	LayerPulseOnBase       bool    `json:"layerPulseOnBase"`       // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
+	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
+	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
+	AsymmetricMode         bool    `json:"asymmetricMode"`         // Independent upload vs download latency/jitter/loss
+	DownLatencyMs          int     `json:"downLatencyMs"`
+	DownJitterMs           int     `json:"downJitterMs"`
+	DownLossPercent        float64 `json:"downLossPercent"`
+	DownBurstCorr          float64 `json:"downBurstCorr"`
+	PresetId               string  `json:"presetId"`
+	PresetName             string  `json:"presetName"`
 }
 
 // Stats is streamed back to Android for live counters, ms countdown, and Packet-Size/Port/Server X-Ray.
@@ -57,6 +59,7 @@ type Stats struct {
 	BlackoutActive     bool    `json:"blackoutActive"`
 	BufferStallActive  bool    `json:"bufferStallActive"`
 	PulsePhaseOn       bool    `json:"pulsePhaseOn"`
+	AutoGuardCooling   bool    `json:"autoGuardCooling"`
 	PresetId           string  `json:"presetId"`
 	PresetName         string  `json:"presetName"`
 	RemainingRecoverMs int64   `json:"remainingRecoverMs"`
@@ -78,6 +81,8 @@ type Stats struct {
 	AvgTcpPacketBytes  int     `json:"avgTcpPacketBytes"`
 	AddedDelayAvgMs    int     `json:"addedDelayAvgMs"`
 	AddedDelayPeakMs   int     `json:"addedDelayPeakMs"`
+	RollingLoss30s     float64 `json:"rollingLoss30s"`
+	RollingLoss60s     float64 `json:"rollingLoss60s"`
 	UdpSizeTiny        uint64  `json:"udpSizeTiny"`    // <60B IP packets
 	UdpSizeSmall       uint64  `json:"udpSizeSmall"`   // 60..84B IP packets
 	UdpSizeMed         uint64  `json:"udpSizeMed"`     // 85..130B IP packets
@@ -817,6 +822,17 @@ type ImpairmentController struct {
 	topUdpPort        int
 	topUdpPortPkts    uint64
 	topUdpServer      string
+
+	// Real 30s/60s rolling upload loss tracker (1-second buckets, zero hot-path lock overhead)
+	ringSec           [60]int64
+	ringUdpSeen       [60]uint64
+	ringUdpDrop       [60]uint64
+	ringLastUdpSeen   uint64
+	ringLastUdpDrop   uint64
+	rollingLoss30s    float64
+	rollingLoss60s    float64
+	autoGuardHeatCool bool
+	autoGuardCooling  atomic.Bool
 }
 
 func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()) *ImpairmentController {
@@ -862,6 +878,32 @@ func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.D
 	return time.Duration(durMs) * time.Millisecond
 }
 
+// nextPulseOnDurLocked locks ON drop clumps so random jitter NEVER shrinks a clump below 90%
+// of baseMs (fixing Pack v8 inconsistency where ±30ms shrank 75ms clumps down to weak 45ms).
+func (c *ImpairmentController) nextPulseOnDurLocked(baseMs, jitterMs int64) time.Duration {
+	if baseMs <= 0 {
+		return 25 * time.Millisecond
+	}
+	effJitter := jitterMs
+	maxShrink := baseMs / 10 // cap ON variation to +/-10% so every clump stays full aim-break width
+	if effJitter > maxShrink {
+		effJitter = maxShrink
+	}
+	durMs := baseMs
+	if effJitter > 0 {
+		span := effJitter*2 + 1
+		durMs += c.pulseRng.Int63n(span) - effJitter
+	}
+	minFloor := baseMs - maxShrink
+	if minFloor < 25 {
+		minFloor = 25
+	}
+	if durMs < minFloor {
+		durMs = minFloor
+	}
+	return time.Duration(durMs) * time.Millisecond
+}
+
 func (c *ImpairmentController) Stop() {
 	c.mu.Lock()
 	if c.recoverTimer != nil {
@@ -885,8 +927,13 @@ func (c *ImpairmentController) GetConfig() Config {
 
 func (c *ImpairmentController) GetConfigAndPulse() (Config, bool) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.cfg, c.pulsePhaseOn
+	cfg := c.cfg
+	pulseOn := c.pulsePhaseOn
+	c.mu.RUnlock()
+	if cfg.Enabled && cfg.AutoGuardMaxLoss60s > 0 && c.autoGuardCooling.Load() {
+		cfg.Enabled = false
+	}
+	return cfg, pulseOn
 }
 
 // ApplyConfig updates active impairment parameters immediately and arms/cancels
@@ -961,6 +1008,18 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.PulseJitterMs < 0 {
 		cfg.PulseJitterMs = 0
 	}
+	if cfg.AutoGuardMaxLoss60s < 0 {
+		cfg.AutoGuardMaxLoss60s = 0
+	}
+	if cfg.AutoGuardMaxLoss60s > 90 {
+		cfg.AutoGuardMaxLoss60s = 90
+	}
+	if cfg.AutoGuardResumeLoss60s < 0 {
+		cfg.AutoGuardResumeLoss60s = 0
+	}
+	if cfg.AutoGuardResumeLoss60s > 90 {
+		cfg.AutoGuardResumeLoss60s = 90
+	}
 
 	c.mu.Lock()
 	wasEnabled := c.cfg.Enabled
@@ -970,6 +1029,10 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	c.cfg = cfg
 	c.timerGen++
 	gen := c.timerGen
+
+	if !cfg.Enabled || cfg.AutoGuardMaxLoss60s <= 0 {
+		c.autoGuardCooling.Store(false)
+	}
 
 	if c.recoverTimer != nil {
 		c.recoverTimer.Stop()
@@ -994,7 +1057,7 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 
 	if cfg.Enabled && cfg.PulseOnMs > 0 && cfg.PulseOffMs > 0 {
 		c.pulsePhaseOn = true
-		dur := c.nextPulseDurLocked(cfg.PulseOnMs, cfg.PulseJitterMs)
+		dur := c.nextPulseOnDurLocked(cfg.PulseOnMs, cfg.PulseJitterMs)
 		c.pulseTimer = time.AfterFunc(dur, func() {
 			c.togglePulse(gen)
 		})
@@ -1030,11 +1093,12 @@ func (c *ImpairmentController) togglePulse(gen uint64) {
 	nowOn := c.pulsePhaseOn
 	keepLatest := c.cfg.StallKeepLatest
 	flushReverse := c.cfg.FlushReverse
-	baseMs := c.cfg.PulseOffMs
+	var nextDur time.Duration
 	if nowOn {
-		baseMs = c.cfg.PulseOnMs
+		nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
+	} else {
+		nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
 	}
-	nextDur := c.nextPulseDurLocked(baseMs, c.cfg.PulseJitterMs)
 	c.pulseTimer = time.AfterFunc(nextDur, func() {
 		c.togglePulse(gen)
 	})
@@ -1062,6 +1126,7 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	c.cfg.Blackout = false
 	c.cfg.BufferStall = false
 	c.pulsePhaseOn = true
+	c.autoGuardCooling.Store(false)
 	c.recoverTimer = nil
 	if c.pulseTimer != nil {
 		c.pulseTimer.Stop()
@@ -1104,6 +1169,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	udpUpBytes := c.Upload.udpSeenBytes.Load()
 	tcpUpPkts := c.Upload.tcpSeenPkts.Load()
 	tcpUpBytes := c.Upload.tcpSeenBytes.Load()
+	droppedUp := c.Upload.packetsDropped.Load()
 
 	c.rateMu.Lock()
 	now := time.Now()
@@ -1115,6 +1181,59 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.lastBytesDown = bytesDown
 		c.lastSampleAt = now
 	}
+
+	// Update real 1-second 60-slot rolling upload loss ring buffer (tracks BOTH active and Normal rest!)
+	sec := now.Unix()
+	slot := int(sec % 60)
+	if slot < 0 {
+		slot += 60
+	}
+	if c.ringSec[slot] != sec {
+		c.ringSec[slot] = sec
+		c.ringUdpSeen[slot] = 0
+		c.ringUdpDrop[slot] = 0
+	}
+	if udpUpPkts >= c.ringLastUdpSeen {
+		c.ringUdpSeen[slot] += udpUpPkts - c.ringLastUdpSeen
+	}
+	if droppedUp >= c.ringLastUdpDrop {
+		c.ringUdpDrop[slot] += droppedUp - c.ringLastUdpDrop
+	}
+	c.ringLastUdpSeen = udpUpPkts
+	c.ringLastUdpDrop = droppedUp
+
+	var seen30, drop30, seen60, drop60 uint64
+	for i := 0; i < 60; i++ {
+		age := sec - c.ringSec[i]
+		if c.ringSec[i] == 0 || age < 0 || age >= 60 {
+			continue
+		}
+		seen60 += c.ringUdpSeen[i]
+		drop60 += c.ringUdpDrop[i]
+		if age < 30 {
+			seen30 += c.ringUdpSeen[i]
+			drop30 += c.ringUdpDrop[i]
+		}
+	}
+	if seen30 >= 15 {
+		v := float64(drop30) * 100.0 / float64(seen30)
+		if v > 100.0 {
+			v = 100.0
+		}
+		c.rollingLoss30s = float64(int(v*10.0+0.5)) / 10.0
+	} else {
+		c.rollingLoss30s = 0.0
+	}
+	if seen60 >= 15 {
+		v := float64(drop60) * 100.0 / float64(seen60)
+		if v > 100.0 {
+			v = 100.0
+		}
+		c.rollingLoss60s = float64(int(v*10.0+0.5)) / 10.0
+	} else {
+		c.rollingLoss60s = 0.0
+	}
+
 	diagDt := now.Sub(c.lastDiagAt).Seconds()
 	if diagDt >= 0.45 {
 		dUdp := udpUpPkts - c.lastUdpUpPkts
@@ -1160,6 +1279,26 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		}
 		c.lastDiagAt = now
 	}
+
+	// Evaluate Auto-Guard Anti-Adapt Hysteresis (hands-free 0%-drop cooling before hitting the red wall!)
+	if cfg.Enabled && cfg.AutoGuardMaxLoss60s > 0 {
+		resumeCap := cfg.AutoGuardResumeLoss60s
+		if resumeCap <= 0 || resumeCap >= cfg.AutoGuardMaxLoss60s {
+			resumeCap = cfg.AutoGuardMaxLoss60s * 0.6
+		}
+		if !c.autoGuardHeatCool && seen60 >= 60 && c.rollingLoss60s >= cfg.AutoGuardMaxLoss60s {
+			c.autoGuardHeatCool = true
+		} else if c.autoGuardHeatCool && c.rollingLoss60s <= resumeCap {
+			c.autoGuardHeatCool = false
+		}
+		// Pause drops during lobby / respawn / idle (<25 pps) so rolling budget is never wasted out of combat.
+		idleCool := c.udpUpPps > 0 && c.udpUpPps < 25.0
+		c.autoGuardCooling.Store(c.autoGuardHeatCool || idleCool)
+	} else {
+		c.autoGuardHeatCool = false
+		c.autoGuardCooling.Store(false)
+	}
+
 	upKbps := c.upKbps
 	downKbps := c.downKbps
 	udpUpPps := c.udpUpPps
@@ -1172,21 +1311,25 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	topUdpPort := c.topUdpPort
 	topUdpPortPkts := c.topUdpPortPkts
 	topUdpServer := c.topUdpServer
+	rolling30 := c.rollingLoss30s
+	rolling60 := c.rollingLoss60s
+	cooling := c.autoGuardCooling.Load()
 	c.rateMu.Unlock()
 
 	return Stats{
 		Running:            running,
 		ImpairmentActive:   cfg.Enabled,
-		BlackoutActive:     cfg.Enabled && cfg.Blackout && pulseOn,
-		BufferStallActive:  cfg.Enabled && cfg.BufferStall && pulseOn,
-		PulsePhaseOn:       cfg.Enabled && pulseOn,
+		BlackoutActive:     cfg.Enabled && !cooling && cfg.Blackout && pulseOn,
+		BufferStallActive:  cfg.Enabled && !cooling && cfg.BufferStall && pulseOn,
+		PulsePhaseOn:       cfg.Enabled && !cooling && pulseOn,
+		AutoGuardCooling:   cfg.Enabled && cooling,
 		PresetId:           cfg.PresetId,
 		PresetName:         cfg.PresetName,
 		RemainingRecoverMs: remMs,
 		TotalRecoverMs:     totalMs,
 		PacketsUp:          c.Upload.packetsPassed.Load(),
 		PacketsDown:        c.Download.packetsPassed.Load(),
-		PacketsDroppedUp:   c.Upload.packetsDropped.Load(),
+		PacketsDroppedUp:   droppedUp,
 		PacketsDroppedDown: c.Download.packetsDropped.Load(),
 		BytesUp:            bytesUp,
 		BytesDown:          bytesDown,
@@ -1201,6 +1344,8 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		AvgTcpPacketBytes:  avgTcpBytes,
 		AddedDelayAvgMs:    delayAvgMs,
 		AddedDelayPeakMs:   delayPeakMs,
+		RollingLoss30s:     rolling30,
+		RollingLoss60s:     rolling60,
 		UdpSizeTiny:        c.Upload.udpSizeTiny.Load(),
 		UdpSizeSmall:       c.Upload.udpSizeSmall.Load(),
 		UdpSizeMed:         c.Upload.udpSizeMed.Load(),

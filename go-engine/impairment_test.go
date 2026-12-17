@@ -845,4 +845,76 @@ func TestDownUdpPpsAndLiveTopServerSwitch(t *testing.T) {
 	}
 }
 
+func TestClumpLockNeverShrinksBelow90Percent(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.mu.Lock()
+	defer ctrl.mu.Unlock()
+	for i := 0; i < 500; i++ {
+		d := ctrl.nextPulseOnDurLocked(75, 30)
+		if d < 68*time.Millisecond || d > 82*time.Millisecond {
+			t.Fatalf("expected locked ON clump in [68ms, 82ms], got %v", d)
+		}
+	}
+}
+
+func TestRollingLossAndAutoGuardHysteresis(t *testing.T) {
+	var emitted atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) { emitted.Add(1) },
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:                true,
+		Blackout:               true,
+		UdpOnly:                true,
+		Direction:              "upload",
+		AutoGuardMaxLoss60s:    24.0,
+		AutoGuardResumeLoss60s: 15.0,
+		PresetId:               "auto_guard",
+		PresetName:             "Auto-Guard 85ms",
+	})
+
+	pkt := makeFakeIPv4Packet(17, 50000, 10687, 48)
+	// Send 80 packets while blackout ON -> 100% loss, >= 60 seen -> Auto-Guard must trigger cooling!
+	for i := 0; i < 80; i++ {
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(pkt, cfg, pulse)
+	}
+	stCool := ctrl.SnapshotStats(true)
+	if stCool.RollingLoss30s < 90.0 || stCool.RollingLoss60s < 90.0 {
+		t.Fatalf("expected high rolling loss ~100%%, got 30s=%.1f%% 60s=%.1f%%", stCool.RollingLoss30s, stCool.RollingLoss60s)
+	}
+	if !stCool.AutoGuardCooling {
+		t.Fatalf("expected AutoGuardCooling=true once RollingLoss60s (%.1f%%) >= 24%%", stCool.RollingLoss60s)
+	}
+	if stCool.BlackoutActive {
+		t.Fatalf("expected BlackoutActive=false while Auto-Guard is cooling")
+	}
+
+	// While cooling, GetConfigAndPulse() must pass 100% of packets cleanly at +0ms!
+	beforeEmit := emitted.Load()
+	for i := 0; i < 500; i++ {
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(pkt, cfg, pulse)
+	}
+	if emitted.Load()-beforeEmit != 500 {
+		t.Fatalf("expected all 500 packets to pass cleanly during Auto-Guard cooling, passed=%d", emitted.Load()-beforeEmit)
+	}
+
+	// After 500 clean packets (80 dropped / 580 total = 13.8% <= 15%), Auto-Guard must resume!
+	stResume := ctrl.SnapshotStats(true)
+	if stResume.RollingLoss60s > 15.0 {
+		t.Fatalf("expected RollingLoss60s <= 15%%, got %.1f%%", stResume.RollingLoss60s)
+	}
+	if stResume.AutoGuardCooling {
+		t.Fatalf("expected AutoGuardCooling=false after cooling to %.1f%%", stResume.RollingLoss60s)
+	}
+}
+
+
 

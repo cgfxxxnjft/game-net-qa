@@ -203,7 +203,10 @@ data class ForensicEntry(
     val localPingMs: Int,
     val euPingMs: Int,
     val tempC: Double,
-    val serverEndpoint: String
+    val serverEndpoint: String,
+    val rollingLoss30s: Double = 0.0,
+    val rollingLoss60s: Double = 0.0,
+    val cooling: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("timeMs", timeMs)
@@ -219,6 +222,9 @@ data class ForensicEntry(
         put("euPingMs", euPingMs)
         put("tempC", tempC)
         put("serverEndpoint", serverEndpoint)
+        put("rollingLoss30s", rollingLoss30s)
+        put("rollingLoss60s", rollingLoss60s)
+        put("cooling", cooling)
     }
 
     companion object {
@@ -235,7 +241,10 @@ data class ForensicEntry(
             localPingMs = obj.optInt("localPingMs", -1),
             euPingMs = obj.optInt("euPingMs", -1),
             tempC = obj.optDouble("tempC", 0.0),
-            serverEndpoint = obj.optString("serverEndpoint", "")
+            serverEndpoint = obj.optString("serverEndpoint", ""),
+            rollingLoss30s = obj.optDouble("rollingLoss30s", 0.0),
+            rollingLoss60s = obj.optDouble("rollingLoss60s", 0.0),
+            cooling = obj.optBoolean("cooling", false)
         )
     }
 }
@@ -405,7 +414,10 @@ class QaSessionRecorder(
                             localPingMs = health.localPingMs,
                             euPingMs = health.euPingMs,
                             tempC = health.tempC,
-                            serverEndpoint = srv
+                            serverEndpoint = srv,
+                            rollingLoss30s = stats.rollingLoss30s,
+                            rollingLoss60s = stats.rollingLoss60s,
+                            cooling = stats.autoGuardCooling
                         )
                     )
                 }
@@ -445,7 +457,10 @@ class QaSessionRecorder(
                     localPingMs = health.localPingMs,
                     euPingMs = health.euPingMs,
                     tempC = health.tempC,
-                    serverEndpoint = srv
+                    serverEndpoint = srv,
+                    rollingLoss30s = stats.rollingLoss30s,
+                    rollingLoss60s = stats.rollingLoss60s,
+                    cooling = stats.autoGuardCooling
                 )
             )
             return forensics.toList()
@@ -508,8 +523,8 @@ class QaSessionRecorder(
 
     companion object {
         private const val MAX_TIMELINE_EVENTS = 40
-        private const val MAX_FORENSIC_ENTRIES = 60
-        private const val FORENSIC_SLICE_INTERVAL_MS = 30_000L
+        private const val MAX_FORENSIC_ENTRIES = 120
+        private const val FORENSIC_SLICE_INTERVAL_MS = 10_000L
 
         fun encodeRecords(list: List<PresetTelemetryRecord>): String {
             val arr = JSONArray()
@@ -624,17 +639,19 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 30-second slices + Marked Events (Worked / Melted 1ms)
+            // Forensic 10-second slices + Marked Events (Worked / Melted 1ms) + Rolling 30s/60s Loss %
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("--- Forensic 30s Log & Marked Events (ISP Ping / EU Ping / Temp / Server) ---")
-                forensics.takeLast(35).forEach { f ->
+                sb.appendLine("--- Forensic 10s Log & Marked Events (Rolling 30s/60s Loss / Ping / Temp / Server) ---")
+                forensics.takeLast(55).forEach { f ->
                     val clock = if (f.timeMs > 0L) clockFmt.format(Date(f.timeMs)) else "--:--:--"
                     val tag = when (f.kind) {
                         "WORKED" -> "[★ WORKED]"
                         "MELTED" -> "[✗ MELTED 1ms]"
-                        else -> "[30s]"
+                        else -> "[10s]"
                     }
+                    val coolTag = if (f.cooling) " [COOL]" else ""
+                    val rollPart = String.format(Locale.US, "L30 %.0f%%/L60 %.0f%%", f.rollingLoss30s, f.rollingLoss60s)
                     val pingPart = buildString {
                         if (f.localPingMs >= 0) append("ISP ${f.localPingMs}ms")
                         if (f.euPingMs >= 0) {
@@ -645,7 +662,7 @@ class QaSessionRecorder(
                     val tempPart = if (f.tempC > 0.0) String.format(Locale.US, "%.1fC", f.tempC) else "--C"
                     val srvPart = if (f.serverEndpoint.isNotBlank()) " | Srv ${f.serverEndpoint}" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName} | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
+                        "$clock $tag ${f.presetName}$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
                     )
                 }
             }

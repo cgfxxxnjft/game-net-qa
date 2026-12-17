@@ -442,6 +442,38 @@ fun DashboardTab(
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val heatColor = when {
+                                stats.rollingLoss60s >= 25.0 -> AccentRed
+                                stats.rollingLoss60s >= 15.0 -> AccentAmber
+                                else -> AccentGreen
+                            }
+                            val heatLabel = when {
+                                stats.rollingLoss60s >= 25.0 -> "RED (Rest)"
+                                stats.rollingLoss60s >= 15.0 -> "YELLOW"
+                                else -> "GREEN"
+                            }
+                            MetricTile(
+                                "Loss 30s",
+                                String.format(java.util.Locale.US, "%.0f%%", stats.rollingLoss30s),
+                                if (stats.rollingLoss30s >= 25.0) AccentRed else AccentBlue
+                            )
+                            MetricTile(
+                                "Loss 60s",
+                                String.format(java.util.Locale.US, "%.0f%%", stats.rollingLoss60s),
+                                heatColor
+                            )
+                            MetricTile("Heat Zone", heatLabel, heatColor)
+                            MetricTile(
+                                "Auto-Guard",
+                                if (stats.autoGuardCooling) "COOLING" else if (stats.impairmentActive) "ARMED" else "OFF",
+                                if (stats.autoGuardCooling) AccentBlue else TextMuted
+                            )
+                        }
                     }
                 }
             }
@@ -481,9 +513,9 @@ fun DashboardTab(
                     }
                     Text(
                         text = if (aiTokenConfigured) {
-                            "Auto-logs every 30s (ISP/EU ping, temp, game server IP:port). Tap ✓ Worked / ✗ Melted 1ms in the floating pill menu or below, then tap 'Send to AI'!"
+                            "Auto-logs every 10s (30s/60s rolling loss %, ISP/EU ping, temp, server). Tap ✓ Worked / ✗ Melted in the pill menu or below, then tap 'Send to AI'!"
                         } else {
-                            "Auto-records 30s forensic logs, X-Ray packet sizes, ports & every preset switch. Tap Setup Direct Send once to skip copying to your Chromebook!"
+                            "Auto-records 10s forensic logs, rolling loss %, X-Ray packet sizes & preset timeline. Tap Setup Direct Send once for 1-tap AI uploads!"
                         },
                         color = TextMuted,
                         fontSize = 12.sp
@@ -601,13 +633,13 @@ fun DashboardTab(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Auto-Send when match ends (Normal / Stop)",
+                                text = "Auto-Send after each match (Lobby / Stop)",
                                 color = TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (aiTokenConfigured) "Uploads automatically when you switch back to Normal or Stop." else "Set up 1-time GitHub token below to enable.",
+                                text = if (aiTokenConfigured) "Uploads automatically when you return to lobby (25s) or tap Stop — never spams during mid-match rests!" else "Set up 1-time GitHub token below to enable.",
                                 color = TextMuted,
                                 fontSize = 11.sp
                             )

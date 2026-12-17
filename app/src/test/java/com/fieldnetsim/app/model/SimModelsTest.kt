@@ -238,6 +238,9 @@ class SimModelsTest {
             udpUpPps = 60.0,
             downUdpPps = 48.0,
             addedDelayAvgMs = 0,
+            rollingLoss30s = 24.0,
+            rollingLoss60s = 19.0,
+            autoGuardCooling = false,
             udpSizeTiny = 550,
             udpSizeSmall = 150,
             udpSizeMed = 240,
@@ -247,25 +250,29 @@ class SimModelsTest {
         )
 
         recorder.onStatsSample(base, 1_000L, healthMatch1)
+        // Cross 10s mark -> automatic [10s] forensic slice generated
         recorder.onStatsSample(
             base.copy(packetsUp = 1000, packetsDown = 900, packetsDroppedUp = 310),
-            16_000L,
+            12_000L,
             healthMatch1
         )
-        // Cross 30s mark -> automatic [30s] forensic slice generated
         recorder.onStatsSample(
-            base.copy(packetsUp = 1900, packetsDown = 1700, packetsDroppedUp = 590),
-            32_000L,
+            base.copy(packetsUp = 1900, packetsDown = 1700, packetsDroppedUp = 590, autoGuardCooling = true),
+            24_000L,
             healthMatch1
         )
 
         val workedEntry = recorder.recordMarker("WORKED", base, healthMatch1, 35_000L).last()
         assertEquals("WORKED", workedEntry.kind)
         assertEquals("18.156.10.22:10494", workedEntry.serverEndpoint)
+        assertEquals(24.0, workedEntry.rollingLoss30s, 0.01)
+        assertEquals(19.0, workedEntry.rollingLoss60s, 0.01)
 
         val match2Stats = base.copy(
             downUdpPps = 34.0,
             downKbps = 36.0,
+            rollingLoss30s = 31.0,
+            rollingLoss60s = 28.0,
             topUdpPort = 10279,
             topUdpServer = "35.158.99.41:10279"
         )
@@ -274,7 +281,7 @@ class SimModelsTest {
         assertEquals(152, meltedEntry.euPingMs)
 
         val forensics = recorder.forensicSnapshot()
-        assertTrue(forensics.size >= 3)
+        assertTrue(forensics.size >= 4)
         assertTrue(forensics.any { it.kind == "SLICE" })
         assertTrue(forensics.any { it.kind == "WORKED" })
         assertTrue(forensics.any { it.kind == "MELTED" })
@@ -282,16 +289,19 @@ class SimModelsTest {
         val roundTripped = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
         assertEquals(forensics.size, roundTripped.size)
         assertEquals("35.158.99.41:10279", roundTripped.last().serverEndpoint)
+        assertEquals(28.0, roundTripped.last().rollingLoss60s, 0.01)
 
         val report = QaSessionRecorder.formatShareableReport(
             records = recorder.snapshot(),
-            packLabel = "Pack v8",
+            packLabel = "Pack v11",
             deviceLabel = "Samsung A15",
             timeline = recorder.timelineSnapshot(),
             forensics = roundTripped
         )
-        assertTrue(report.contains("Forensic 30s Log & Marked Events"))
-        assertTrue(report.contains("[30s]"))
+        assertTrue(report.contains("Forensic 10s Log & Marked Events"))
+        assertTrue(report.contains("[10s]"))
+        assertTrue(report.contains("[COOL]"))
+        assertTrue(report.contains("L30 24%/L60 19%"))
         assertTrue(report.contains("[★ WORKED]"))
         assertTrue(report.contains("[✗ MELTED 1ms]"))
         assertTrue(report.contains("ISP 28ms/EU 114ms"))

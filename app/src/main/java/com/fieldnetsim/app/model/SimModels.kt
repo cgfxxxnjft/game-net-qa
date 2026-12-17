@@ -62,6 +62,8 @@ data class ImpairmentConfig(
     val pulseOffMs: Long = 0L,
     val pulseJitterMs: Long = 0L,
     val layerPulseOnBase: Boolean = false,
+    val autoGuardMaxLoss60s: Double = 0.0,
+    val autoGuardResumeLoss60s: Double = 0.0,
     val asymmetricMode: Boolean = false,
     val downLatencyMs: Int = 0,
     val downJitterMs: Int = 0,
@@ -100,6 +102,8 @@ data class ImpairmentConfig(
         put("pulseOffMs", pulseOffMs)
         put("pulseJitterMs", pulseJitterMs)
         put("layerPulseOnBase", layerPulseOnBase)
+        put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
+        put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
         put("asymmetricMode", asymmetricMode)
         put("downLatencyMs", downLatencyMs)
         put("downJitterMs", downJitterMs)
@@ -123,6 +127,7 @@ data class ImpairmentConfig(
             " • Loop ${formatMs(pulseOnMs)}/${formatMs(pulseOffMs)}$randTag"
         } else ""
         val layerTag = if (layerPulseOnBase) " • Layered Gap" else ""
+        val guardTag = if (autoGuardMaxLoss60s > 0.0) " • Auto-Guard ${autoGuardMaxLoss60s.toInt()}%→${autoGuardResumeLoss60s.toInt()}%" else ""
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
 
         if (bufferStall) {
@@ -131,10 +136,10 @@ data class ImpairmentConfig(
                 flushReverse -> "Reverse Hold & Dump"
                 else -> "Hold & Dump"
             }
-            return "$mode ($dirTag • $scope)$loopTag$layerTag$timerTag"
+            return "$mode ($dirTag • $scope)$loopTag$layerTag$guardTag$timerTag"
         }
         if (blackout) {
-            return "Drop Stall ($dirTag • $scope)$loopTag$layerTag$timerTag"
+            return "Drop Stall ($dirTag • $scope)$loopTag$layerTag$guardTag$timerTag"
         }
 
         val parts = mutableListOf<String>()
@@ -214,6 +219,8 @@ data class ImpairmentConfig(
             pulseOffMs = obj.optLong("pulseOffMs", 0L),
             pulseJitterMs = obj.optLong("pulseJitterMs", 0L),
             layerPulseOnBase = obj.optBoolean("layerPulseOnBase", false),
+            autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
+            autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
             asymmetricMode = obj.optBoolean("asymmetricMode", false),
             downLatencyMs = obj.optInt("downLatencyMs", 0),
             downJitterMs = obj.optInt("downJitterMs", 0),
@@ -500,6 +507,7 @@ data class EngineStats(
     val blackoutActive: Boolean = false,
     val bufferStallActive: Boolean = false,
     val pulsePhaseOn: Boolean = false,
+    val autoGuardCooling: Boolean = false,
     val presetId: String = "normal",
     val presetName: String = "Normal",
     val remainingRecoverMs: Long = 0L,
@@ -521,6 +529,8 @@ data class EngineStats(
     val avgTcpPacketBytes: Int = 0,
     val addedDelayAvgMs: Int = 0,
     val addedDelayPeakMs: Int = 0,
+    val rollingLoss30s: Double = 0.0,
+    val rollingLoss60s: Double = 0.0,
     val udpSizeTiny: Long = 0L,
     val udpSizeSmall: Long = 0L,
     val udpSizeMed: Long = 0L,
@@ -540,6 +550,7 @@ data class EngineStats(
             blackoutActive = obj.optBoolean("blackoutActive", false),
             bufferStallActive = obj.optBoolean("bufferStallActive", false),
             pulsePhaseOn = obj.optBoolean("pulsePhaseOn", false),
+            autoGuardCooling = obj.optBoolean("autoGuardCooling", false),
             presetId = obj.optString("presetId", "normal"),
             presetName = obj.optString("presetName", "Normal"),
             remainingRecoverMs = obj.optLong("remainingRecoverMs", 0L),
@@ -561,6 +572,8 @@ data class EngineStats(
             avgTcpPacketBytes = obj.optInt("avgTcpPacketBytes", 0),
             addedDelayAvgMs = obj.optInt("addedDelayAvgMs", 0),
             addedDelayPeakMs = obj.optInt("addedDelayPeakMs", 0),
+            rollingLoss30s = obj.optDouble("rollingLoss30s", 0.0),
+            rollingLoss60s = obj.optDouble("rollingLoss60s", 0.0),
             udpSizeTiny = obj.optLong("udpSizeTiny", 0L),
             udpSizeSmall = obj.optLong("udpSizeSmall", 0L),
             udpSizeMed = obj.optLong("udpSizeMed", 0L),

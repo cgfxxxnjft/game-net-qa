@@ -268,6 +268,29 @@
   6. `#2` (`smooth_desync_light`) — **6TH:** `Layered Safe 65ms (<=130B, 0ms Ping)` (`65/185 ± 10ms` + `7%` `+0ms` floor, `>130B` protected, `~29%` total loss)
   7. `#1` (`safe_shield_70`) — **MILDEST:** `Safe Bullet Shield 70ms (<85B ONLY, 0ms)` (`70/160 ± 10ms` on `<85B` only, ALL `85B+` protected, `~20%` total loss — replaces `Clean Baseline` trap!)
 
+---
+
+## 8. Comment #11 Proof & `GameNet QA v1.3.2` + Pack v11 Launch (2026-12-17)
+
+* **Comment #11 Proof (2026-12-17 `00:11–00:29 EST`):**
+  * **Match 2 (`00:17:14–00:20:33`, `162.62.60.154:10296`) proved the ~60–90s Server Adaptation Wall 100%:** `#7 MAX Layered 80ms ★` worked cleanly at `00:17:30 [★ WORKED]` (`Drop 19.8/s`, `+0ms`, `EU 145ms`, `30.2°C`), then melted at `00:18:37` (83s nonstop) and `00:20:33 [✗ MELTED 1ms]` with **identical** `Drop 18.6–20.7/s`, clean `EU 141–150ms`, cool `29.7°C` — and quick `0s` OFF/ON taps did NOT reset it!
+  * **Match 3 (`00:23:17`) confirmed why `✓ Mark: Worked` was secretly downgrading presets:** tapping `✓ Worked` switched from `#7` down to Slot `#1` while the pill just flashed `DROP STALL`.
+* **Built & Published `GameNet QA v1.3.2` (`versionCode = 7`, arm64 signed SHA-256 `ef9c85241a08b1b5725bdf9937487861015e77afe6729a66b7a43c3f3a276122`, 22/22 Go tests + Android unit tests PASS):**
+  1. **Live Real 30s/60s Rolling-Loss Color Gauge on Floating Pill:** Real 60-slot 1s ring buffer in `go-engine/impairment.go` (counts BOTH active drops AND Normal rest!). Pill always shows real preset name + `60s: XX%`, glowing **GREEN (`<15%`) → YELLOW (`15–24%`) → RED (`25%+`)** — never hiding behind `DROP STALL`!
+  2. **Go Engine Clump-Lock (`nextPulseOnDurLocked`):** Locks ON drop clumps to within `±10%` (never shrinks below `90%` of target clump width!), while OFF gaps keep full jitter variety.
+  3. **All-in-One Auto-Guard (`autoGuardMaxLoss60s` / `autoGuardResumeLoss60s`):** Automatically pauses to `0%` clean rest when real 60s rolling loss reaches cap (or during lobby/respawn `<25 pps`) and resumes full power once cooled!
+  4. **Isolated `✓ Worked` / `✗ Melted` Fixed Top Bar:** Moved completely outside `ScrollView` + `scrollTo(0, 0)` on open so marking can NEVER trigger a preset switch again!
+  5. **10-Second Forensic Logs + Smart Lobby Match-End Auto-Send:** Logs every 10s with `L30%/L60%` and `[COOL]`; Auto-Send fires ONCE after returning to lobby (`<15 pps` for `25s` after `45s+` gameplay) or on Stop — NEVER spams during Tap-Toggle mid-match rests!
+* **Published Pack v11 (`releases/ai_profiles.json` — ALL `+0ms` ping, ranked STRONGEST → MILDEST):**
+  1. `#7` (`all_traffic_195`) — **STRONGEST MANUAL:** `MAX Locked 85ms ★ (ALL UDP, 0ms)` (`85/180 ± 15ms` locked ALL-UDP, use with Tap Toggle + Live Meter!)
+  2. `#6` (`strong_ooo_0loss`) — **2ND / ALL-IN-ONE HANDS-FREE:** `ALL-IN-ONE Auto-Guard 85ms ★ (ALL UDP)` (`85/180` locked ALL-UDP + Auto-Guard `24% → 15%`!)
+  3. `#5` (`jiggle_clump`) — **3RD:** `Zero-Clean Layered 80ms (<=130B, 0ms)` (`80/185` + `8%` `+0ms` floor, `>130B` protected)
+  4. `#4` (`fast_micro_hitch`) — **4TH / BENCHMARK:** `Locked Benchmark 75ms (ALL UDP, 0ms)` (Pack v8 `#7` with Go Clump-Lock)
+  5. `#3` (`smooth_desync_med`) — **5TH:** `Rapid 5x/sec 65ms (ALL UDP, 0ms)` (`65/135` ALL-UDP)
+  6. `#2` (`smooth_desync_light`) — **6TH:** `Auto-Guard Safe 75ms (<=130B, 0ms)` (`75/165` `>130B` protected + Auto-Guard `22% → 13%`)
+  7. `#1` (`safe_shield_90`) — **MILDEST:** `Bullet Shield 90ms (<85B ONLY, 0ms)` (`90/145` `<85B` only, ALL `85B+` gunfire/reloads untouched)
+
+
 
 
 

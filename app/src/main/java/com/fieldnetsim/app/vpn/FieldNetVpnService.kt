@@ -96,11 +96,7 @@ class FieldNetVpnService : VpnService() {
             onToggleArmed = { toggleArmedPreset() },
             onApplyConfig = { cfg -> applyConfig(cfg) },
             onRestoreNormal = {
-                val wasActive = SimStateBus.stats.value.impairmentActive
                 applyConfig(ImpairmentConfig.normal())
-                if (wasActive && prefs.isAutoSendOnMatchEnd() && prefs.getAiUploadToken().isNotBlank()) {
-                    sendSessionReportToAi(silentIfEmpty = true)
-                }
             },
             onOverlayPrefsChanged = { SimStateBus.bumpOverlayPrefsRevision() },
             onMarkEvent = { kind -> recordForensicMarker(kind) }
@@ -112,11 +108,7 @@ class FieldNetVpnService : VpnService() {
             ACTION_START -> startVpnEngine()
             ACTION_STOP -> stopVpnEngine()
             ACTION_RESTORE_NORMAL -> {
-                val wasActive = SimStateBus.stats.value.impairmentActive
                 applyConfig(ImpairmentConfig.normal())
-                if (wasActive && prefs.isAutoSendOnMatchEnd() && prefs.getAiUploadToken().isNotBlank()) {
-                    sendSessionReportToAi(silentIfEmpty = true)
-                }
             }
             ACTION_TOGGLE_ARMED -> toggleArmedPreset()
             ACTION_APPLY_CONFIG -> {
@@ -377,12 +369,40 @@ class FieldNetVpnService : VpnService() {
                     var line: String? = null
                     var lastNotifActive: Boolean? = null
                     var lastNotifBlackout: Boolean? = null
+                    var activeMatchAccumMs = 0L
+                    var lobbyIdleAccumMs = 0L
+                    var lastAutoSendAtMs = 0L
+                    var lastLoopMs = System.currentTimeMillis()
                     while (running.get() && reader.readLine().also { line = it } != null) {
                         val raw = line ?: continue
                         runCatching {
                             val stats = EngineStats.fromJson(JSONObject(raw))
                             SimStateBus.updateStats(stats)
                             val nowMs = System.currentTimeMillis()
+                            val stepMs = (nowMs - lastLoopMs).coerceIn(0L, 1500L)
+                            lastLoopMs = nowMs
+
+                            // Smart Match-End Auto-Send: fires ONCE after returning to lobby (Up < 15/s for 25s)
+                            // following real gameplay (Up >= 35/s for 45s+). Never spams on quick Tap-OFF rests!
+                            if (stats.udpUpPps >= 35.0) {
+                                activeMatchAccumMs += stepMs
+                                lobbyIdleAccumMs = 0L
+                            } else if (stats.udpUpPps < 15.0 && activeMatchAccumMs >= 45_000L) {
+                                lobbyIdleAccumMs += stepMs
+                                if (lobbyIdleAccumMs >= 25_000L &&
+                                    nowMs - lastAutoSendAtMs >= 120_000L &&
+                                    prefs.isAutoSendOnMatchEnd() &&
+                                    prefs.getAiUploadToken().isNotBlank()
+                                ) {
+                                    lastAutoSendAtMs = nowMs
+                                    activeMatchAccumMs = 0L
+                                    lobbyIdleAccumMs = 0L
+                                    sendSessionReportToAi(silentIfEmpty = true)
+                                }
+                            } else {
+                                lobbyIdleAccumMs = 0L
+                            }
+
                             val recs = sessionRecorder.onStatsSample(stats, nowMs, currentHealth)
                             val tl = sessionRecorder.timelineSnapshot()
                             val fl = sessionRecorder.forensicSnapshot()
@@ -483,9 +503,6 @@ class FieldNetVpnService : VpnService() {
         val current = SimStateBus.stats.value
         if (current.impairmentActive) {
             applyConfig(ImpairmentConfig.normal())
-            if (prefs.isAutoSendOnMatchEnd() && prefs.getAiUploadToken().isNotBlank()) {
-                sendSessionReportToAi(silentIfEmpty = true)
-            }
         } else {
             val armed = prefs.getActiveConfigForSelectedPreset()
             applyConfig(armed.copy(enabled = true))
