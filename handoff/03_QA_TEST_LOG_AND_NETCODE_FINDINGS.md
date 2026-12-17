@@ -218,7 +218,37 @@
 * **3 Huge Conclusions:**
   1. **Thermal throttling on the Samsung A15 is RULED OUT (`28.5°C` steady).**
   2. **Different EU Match Servers Run Different Server Tick/Download Rates (`~30 Hz` on `162.62.66.144:11021` vs `~40 Hz` on `162.62.60.219:10687`)!** A `40 Hz` server (`25ms`/tick) loses ~3 full ticks inside Pack v8 `#7`'s `75ms` clump, breaking aim assist cleanly, whereas a slower `30 Hz` server (`33ms`/tick) has a wider built-in smoothing cushion and only loses ~2 ticks. **Need 2–3 more matches on `v1.3.1` to confirm if `Down 38–40/s` vs `Down 28–30/s` predicts "Incredible" vs "Bad" every single time!**
-  3. **Mid-Match "Turned Off" Caught Live (`Clean Baseline` Trap):** At `22:53:14` (middle of Match 2) AND at `22:44:19`, `22:46:10`, `22:47:29`, `22:55:36` — right at the same second as `[★ WORKED]` — the active preset switched to **`1. Clean Baseline` (`0%` drops = OFF!)**, which also overwrote the floating pill's armed preset so tapping the pill OFF/ON kept activating `Clean Baseline` (`0%` drops) instead of `#7`! Verify with user how `Clean Baseline` got tapped so we can prevent accidental `Clean Baseline` switches if needed.
+  3. **Mid-Match "Turned Off" Caught Live (`Clean Baseline` Trap — CONFIRMED BY USER!):** At `22:53:14` (middle of Match 2) AND at `22:44:19`, `22:46:10`, `22:47:29`, `22:55:36` — right at the same second as `[★ WORKED]` — the active preset switched to **`1. Clean Baseline` (`0%` drops = OFF!)**, overwriting the floating pill's armed preset so tapping the pill OFF/ON kept activating `Clean Baseline` (`0%` drops) instead of `#7`!
+     * **User confirmed:** *"as soon as I would click on the worked or melted I guess it would just automatically do that."*
+     * **NOTE FOR NEXT AI:** Compiled DEX bytecode of `FloatingOverlayManager` (`Ls1/d;.a` and `Lw1/a;.h`) was inspected and does NOT explicitly call `applyConfig(clean_baseline)` inside `onMarkEvent`. **Audit with fresh eyes** how `Clean Baseline` is getting triggered right when the user taps `✓ Mark: Worked` (e.g., Android `ScrollView` / `WindowManager` touch pass-through or `closeDrawer()` collapsing the drawer while finger/tap hits `1. Clean Baseline`, OR `SimPrefs`/overlay redraw quirk!) — AND consider removing `1. Clean Baseline` from the floating pill dropdown completely (since `Normal (Full Speed)` is already right there!).
+  4. **Shizuku External Game Optimizer Confirmed:** User confirmed they DO run a separate **Shizuku-based game optimizer/tuner** on the Samsung A15. While Shizuku cannot stop `GameNet QA`, if Shizuku closes in the background that separate optimizer turns off, which could reduce A15 FPS/stability.
+
+---
+
+## 6. Unpublished Pack v10 Draft & Fresh-Eyes Challenge for Next Chat (DO NOT BLINDLY COPY — IMPROVE OR CHALLENGE IT!)
+
+* **Current Live Pack on Phone (`releases/ai_profiles.json`):** STILL on **exact Pack v8 (`41a17f9`)** — **Pack v10 was NOT pushed yet** per user request so a fresh-eyes chat can first critique it, spot flaws, and propose an even stronger approach!
+* **Proven Boundaries from 8 Live Reports (`590,000+` real packets on `SM-A156U`, NA→EU):**
+  1. **#1 Best Preset So Far:** `Pack v8 #7` (`MAX Timed 75ms ALL`: `blackout=true`, `pulseOnMs=75`, `pulseOffMs=165`, `pulseJitterMs=30`, `udpOnly=true`, `direction=upload`, **`+0ms` added ping**, `~31–32%` upload loss).
+  2. **#2 Runner-Up (Safest):** `Pack v8 #4` (`Timed 50ms <=130B`, `~19–20%` loss, `+0ms` ping, `>130B` combat bursts protected).
+  3. **Hard Laws Proven:**
+     * Added delay / waves / jitter (`Pack v2, v5, v6, v9 #3`) raise MS and help Flagship melt Team B face-to-face.
+     * Total upload loss `>= 40%` (`Pack v3 #3`, `Pack v9 #5/#7`) eats Team B's own shots/reloads on NA→EU and fails badly.
+     * Pure **`+0ms` added ping** timed drops at **`~20–32%` loss** are the ONLY mechanic so far that broke Flagship Team A's aim assist cleanly without hurting Team B's MS!
+* **Previous Chat's Proposed Pack v10 Idea (Unpublished — AUDIT & IMPROVE THIS!):**
+  * **Theory:** On a `39/s` EU server (`25ms`/tick), `75ms` drops wipe out ~3 ticks (works great); on a `29/s` EU server (`34ms`/tick), `75ms` only wipes out ~2 ticks (too small). Pack v9 failed because it stretched ON to `100–120ms` while keeping OFF at `165ms` (`40–42%` loss!). So Pack v10 proposed **scaling OFF proportionally** (`95/210ms`, `110/245ms`, `125/285ms`, plus `105/220ms <=130B` protected + rapid `65/135ms`) to widen the aim-break hole while keeping total loss locked safely at `~29–32.5%` and `+0ms` ping!
+  * **Draft Pack v10 Lineup (Ranked STRONGEST → MILDEST):**
+    1. `#7` — `Wide 125ms / 285ms ALL` (`30.5%` loss, `+0ms` ping, `±20ms` jitter)
+    2. `#6` — `Wide 110ms / 245ms ALL` (`31.0%` loss, `+0ms` ping, `±20ms` jitter)
+    3. `#5` — `Rapid 65ms / 135ms ALL` (`32.5%` loss, `+0ms` ping, `±15ms` jitter — hits 5×/sec!)
+    4. `#4` — `Wide 105ms / 220ms <=130B` (`~29%` loss, `+0ms` ping, `>130B` gunfire/action protected!)
+    5. `#3` — `Wide 95ms / 210ms ALL` (`31.1%` loss, `+0ms` ping, `±20ms` jitter)
+    6. `#2` — `Pack v8 #7 Benchmark: 75ms / 165ms ALL` (`31.2%` loss, `+0ms` ping)
+    7. `#1` — `Clean Baseline` (`0%` loss, `+0ms` ping)
+* **OPEN CHALLENGE FOR THE NEW FRESH-EYES AI:**
+  1. **Find any flaws in that Pack v10 idea!** (For example: does `285ms` OFF gap give Flagship Team A too much clean spray time between drops? What about selective size drops targeting `<60B` vs `60–130B` vs `<=130B`, or asymmetric download-only micro-effects, or packet-rate-adaptive shaping in `go-engine/impairment.go` that auto-adjusts clump width to `DownUdpPps` (`29/s` vs `39/s`)?! Or micro-bursts synced to combat `>70 pps` spikes?!)
+  2. **Root-cause and fix the `Clean Baseline` auto-switch when tapping `✓ Mark: Worked` / `✗ Mark: Melted`!**
+  3. **Always ask user before pushing** any new `ai_profiles.json` or APK, and ALWAYS rank presets STRONGEST → MILDEST in plain everyday English!
 
 
 

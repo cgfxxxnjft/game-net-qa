@@ -39,13 +39,14 @@ Our **#1 QA goal** is to discover **under what exact network conditions in `Game
 
 **Read These 2 Handoff Files First Before Replying:**
 1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.1` Go engine + Android code map, Fast-Path Raw UDP, X-Ray, **4 Forensic Sensors: 30s slices, real ISP/EU ping probes, A15 phone temp, live game server IP:port + Download UDP PPS, and 1-tap `✓ Worked` / `✗ Melted 1ms` markers**)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.1` and Pack v1 → Pack v9 rollback to Pack v8, Pack v8 `#7`/`#4` success, Pack v9 40–42% loss failure lesson, and why `v1.3.1` forensic diagnostics were added)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history + the **WHY** behind every update from `v1.0.0` → `v1.3.1`, Pack v1 → Pack v9 rollback to Pack v8, **Section 5: First `v1.3.1` Forensic Report Breakthrough (`29/s` vs `39/s` EU server tick rate, cool `28.5°C` temp, `Clean Baseline` auto-switch trap)**, and **Section 6: Unpublished Pack v10 Draft & Fresh-Eyes Challenge**)
 
 **CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF TO PREVIOUS AIs' IDEAS (NO FULL REBUILDS FROM SCRATCH):**
-- You are **100% encouraged** to question, audit, and challenge everything in `go-engine/impairment.go`, `netstack.go`, Android app, and Packs — while building **surgically on top of the existing app** (never rebuilding from scratch).
+- You are **100% encouraged** to audit, challenge, and find flaws in `go-engine/impairment.go`, `raw_udp.go`, `FloatingOverlayManager.kt`, Pack v8, **AND the unpublished Pack v10 draft in Section 6** — and propose an **even stronger, smarter solution** while building **surgically on top of `GameNet QA v1.3.1`** (never rebuilding from scratch).
+- Also check the latest live reports directly on GitHub Issue `#1` (`gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`) if you want the raw numbers.
 - Every old version (`v1.0.0`–`v1.3.0`) and old preset pack (`Pack v1`–`v9`) is preserved in git history for easy rollback.
 
 **What I Need From You First:**
-1. Confirm in simple English that you read both handoff files and understand the clarified objectives, full history, and proven `Copy Report` data.
-2. Share the sharpest next surgical step — and wait for my go-ahead before changing code, `ai_profiles.json`, or building an APK.
+1. Confirm in simple English that you read both handoff files and understand the full history, clarified objectives, and the latest `v1.3.1` forensic report (Match 1 `29/s` vs Match 2 `39/s` servers, cool `28.5°C` phone, and `Clean Baseline` auto-switch bug).
+2. Critique the previous AI's **unpublished Pack v10 draft** in Section 6 honestly (point out any flaws!) AND propose an **even more powerful / consistent next step** (both preset-side and any tiny surgical engine/overlay fixes if truly needed) — then wait for my go-ahead before changing code, pushing `ai_profiles.json`, or building an APK.
 
