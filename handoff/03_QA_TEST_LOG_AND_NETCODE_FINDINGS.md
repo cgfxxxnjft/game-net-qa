@@ -250,6 +250,25 @@
   2. **Root-cause and fix the `Clean Baseline` auto-switch when tapping `✓ Mark: Worked` / `✗ Mark: Melted`!**
   3. **Always ask user before pushing** any new `ai_profiles.json` or APK, and ALWAYS rank presets STRONGEST → MILDEST in plain everyday English!
 
+---
+
+## 7. Comment #9 Findings & Live Pack v10 Launch (`releases` `b72da0c` — 2026-12-17)
+
+* **Comment #9 Forensic Report (`23:22–23:49 EST`, `SM-A156U`, `v1.3.1`):**
+  * **Disproved "`29/s` = always bad":** On `162.62.69.38:11060` (`Down 28–31/s`, `Up 56–58/s`, cool `28.1°C`), `MAX Timed 75ms ALL` (`+0ms`) **STILL WORKED** (`23:42:15 [★ WORKED]`) — and `Down` swung `28–49/s` inside the same match (`162.62.69.171:11085`) based on nearby combat activity.
+  * **Confirmed `Custom Lab` (`+95ms` added delay) fails** (switched off after 2 min).
+  * **Confirmed real NA→EU ping spikes (`293–374ms`)** occur periodically outside the VPN (`135–152ms` baseline).
+  * **Found hidden Go engine inconsistency cause (`go-engine/impairment.go` lines 853–863):** `pulseJitterMs` (`±30ms` in Pack v8) applied equally to BOTH `pulseOnMs` AND `pulseOffMs`, causing Pack v8 `#7` (`75/165 ± 30ms`) to randomly shrink down to weak `45ms` drop / `195ms` clean gap half the time!
+* **Live Pack Now Published (`releases/ai_profiles.json` @ `b72da0c` — Pack v10, 100% `+0ms` added ping, Go-engine simulated & verified, ZERO `Clean Baseline` trap):**
+  1. `#7` (`all_traffic_195`) — **STRONGEST:** `Zero-Clean Layered 80ms ★ (<=130B, 0ms)` (`80/185 ± 10ms` + `8%` `+0ms` floor in clean gap, `>130B` protected, `~33%` total loss)
+  2. `#6` (`strong_ooo_0loss`) — **2ND STRONGEST:** `Locked Solid 85ms (<=130B, 0ms Ping)` (`85/185 ± 10ms`, `>130B` protected, `~29%` total loss)
+  3. `#5` (`jiggle_clump`) — **3RD STRONGEST:** `Rapid 5x/sec 65ms (<=130B, 0ms Ping)` (`65/135 ± 8ms`, max gap `143ms`, `>130B` protected, `~30%` total loss)
+  4. `#4` (`fast_micro_hitch`) — **4TH / BENCHMARK:** `Locked Benchmark 75ms (ALL UDP, 0ms)` (Pack v8 `#7` tightened to `±10ms`, `~31%` total loss)
+  5. `#3` (`smooth_desync_med`) — **5TH / BULLET SHIELD:** `Bullet Shield 90ms ★ (<85B ONLY, 0ms)` (`90/145 ± 10ms` on `<85B` movement only — ALL `85B+` gunfire/reloads 100% protected even DURING drops, `~25%` total loss)
+  6. `#2` (`smooth_desync_light`) — **6TH:** `Layered Safe 65ms (<=130B, 0ms Ping)` (`65/185 ± 10ms` + `7%` `+0ms` floor, `>130B` protected, `~29%` total loss)
+  7. `#1` (`safe_shield_70`) — **MILDEST:** `Safe Bullet Shield 70ms (<85B ONLY, 0ms)` (`70/160 ± 10ms` on `<85B` only, ALL `85B+` protected, `~20%` total loss — replaces `Clean Baseline` trap!)
+
+
 
 
 
