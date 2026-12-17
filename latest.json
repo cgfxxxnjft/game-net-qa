@@ -1,7 +1,7 @@
 {
-  "versionCode": 5,
-  "versionName": "1.3.0",
-  "changelog": "• NEW Fast-Path Raw UDP Relay (bypasses gVisor for IPv4 UDP) + tuned engine priority: kills the hidden +80 to +135ms Samsung A15 spike and lowers Normal baseline MS!\n• NEW Sawtooth Wave Pacing + Reverse-Order Flush + Smart Packet-Size Filter (0% loss): breaks 60Hz smooth tracking at much lower average MS\n• NEW 1-Tap Direct Send to AI right from the Notification Bar + optional Auto-Send on Match End (no more copying via Chromebook!)\n• NEW Traffic X-Ray (packet-size breakdown + Top UDP Port) + Chronological Preset Switch Timeline + fixed all 3 v1.2.1 telemetry bugs\n• NEW Pack v6 Low-MS 60Hz Aim-Assist Break Presets built-in\n• NOTE: First install from v1.2.1 requires a 1-time uninstall then install (new release signing key); future v1.3.x updates will be 1-tap again!",
+  "versionCode": 6,
+  "versionName": "1.3.1",
+  "changelog": "• 1-TAP UPDATE OVER v1.3.0 (ZERO UNINSTALL — keeps your Direct Send token & Pack v8!)\n• NEW 1-Tap Mid-Match Markers inside Floating Pill (▾ menu) & QA Report Card: '✓ Mark: Worked / Aim Broke' and '✗ Mark: Melted 1ms / Stopped'\n• NEW Auto 30-Second Forensic Log: records Upload/Download UDP rate, drops/sec, real direct ISP & EU ping (outside VPN), Samsung A15 phone temp (°C), and active game server IP:port!\n• NEW Live Traffic Monitor row showing Down UDP, ISP Ping, EU Ping, Phone Temp, and Active Game Server\n• Keeps your Pack v8 presets 100% intact so we can catch with hard facts why Match 1 works great and Match 2 turns inconsistent!",
   "arm64Url": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "armeabiUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "universalUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk"
