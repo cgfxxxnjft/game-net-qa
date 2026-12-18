@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-16 | Current App Version: **`GameNet QA v1.3.1` (`versionCode: 6`)**
+> Updated: 2026-12-17 | Current App Version: **`GameNet QA v1.3.2` (`versionCode: 7`)** | Live Pack: **Pack v12 (100% Continuous Anti-Adapt 0ms-Ping)**
 
 ---
 
@@ -19,46 +19,49 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`v1.3.1`, build 6 — 1-tap In-App Update over `v1.3.0`!):**
+* **Samsung A15 APK (`v1.3.2`, build 7):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (currently Pack v8 — cache-busted 1-second sync, zero APK rebuild needed!):**
+* **1-Tap Cloud AI Presets Pack (currently Pack v12 `f8b6997` — cache-busted 1-second sync, zero APK rebuild needed!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap `Send to AI` Telemetry Channel:**
-  `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — App posts full X-Ray + **30s Forensic Logs & `✓ Worked` / `✗ Melted 1ms` Markers** + Chronological Preset Switch Timeline straight as comments on Issue `#1` (using a 1-time Fine-Grained GitHub Token saved privately on the phone only, never in git/APK!). AI reads the latest report in 1 second via `gh api repos/cgfxxxnjft/game-net-qa/issues/1/comments`.
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel:**
+  `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — App posts full X-Ray + **10-Second Forensic Logs (with real `L30%/L60%` rolling upload loss, `[COOL]` tag, `Up/Down` pps, `Drop/s`, direct `1.1.1.1` ISP & `ec2.eu-central-1` EU ping, A15 temp `°C`, live game server `IP:port`) + `✓ Worked` / `✗ Melted 1ms` Markers** + Chronological Preset Switch Timeline straight as comments on Issue `#1` (using a private Fine-Grained GitHub Token saved ONLY on the phone, **NEVER** in git or APK!). Read latest reports in 1 second via `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`.
 
-### Important Signing & Shizuku Notes for New Chats
-* `v1.3.0` and `v1.3.1` are signed with the same persistent release keystore in this VM (`signing/gamenetqa-release.jks`, gitignored from the public repo for security; `SHA-256: 236cf6f9d5312fef1e784262b8c9c98a33723b2cedc1fc1076245ec5545a9fb7`). Updating `v1.3.0` → `v1.3.1` is **1-tap right inside the app with ZERO uninstall** (keeps saved token & settings!).
-* **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so` (Go binary). Shizuku stopping/closing has ZERO effect on `GameNet QA`.
-* **Updating presets (`ai_profiles.json`) from ANY new chat/VM:** Needs **ZERO APK rebuild** and works in **1 second** with 1 tap (`Control tab → Pull AI Profiles`) — every engine knob is ALREADY built into `v1.3.1`!
+### Important Signing, Token Security & Shizuku Notes for New Chats
+* **Release Keystore (`v1.3.2`):** Signed with `signing/gamenetqa-release.jks` (`SHA-256: ef9c85241a08b1b5725bdf9937487861015e77afe6729a66b7a43c3f3a276122`, gitignored from public repo). Note that a brand-new VM without that keystore requires a 1-time uninstall/reinstall when building a new APK — **so prefer `ai_profiles.json` cloud updates (1-second sync, ZERO uninstall!) unless a real Go/Android code upgrade is needed!**
+* **NEVER bake a GitHub PAT into git or APK** (`cgfxxxnjft/game-net-qa` is PUBLIC — GitHub immediately revokes exposed tokens!). The token stays privately inside `SimPrefs` on the user's phone.
+* **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so` (Go binary). User also runs a separate Shizuku optimizer on the A15; Shizuku closing cannot stop `GameNet QA`.
 
 ---
 
 ## 3. Complete Code Map (`cgfxxxnjft/game-net-qa`)
 
-### A. Go Packet-Shaping Engine (`go-engine/`) — Upgraded in `v1.3.1` (20/20 Go Unit Tests Passing)
+### A. Go Packet-Shaping Engine (`go-engine/`) — Upgraded in `v1.3.2` (22/22 Go Unit Tests Passing)
 Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnetengine.so`.
-* `go-engine/raw_udp.go` — **Fast-Path Raw IPv4 UDP NAT Relay:** Bypasses `gVisor`'s heavy userspace stack for standard non-fragmented IPv4 UDP gameplay traffic (`256KB` OS socket buffers, RFC-exact IPv4 & UDP checksums, automatic fallback to `gVisor` for TCP/IPv6/fragments). Eliminates the hidden `+80–135ms` Samsung A15 `gVisor`/CPU scheduling spike and lowers Normal-mode baseline ping!
-* `go-engine/impairment.go` — Core packet shaper, controller & real-time X-Ray / Forensic telemetry:
-  * **NEW in `v1.3.1` — `DownUdpPps` & Live-Window `TopUdpServer` (`ip:port`):** Tracks exact server→phone download UDP packet rate AND resets the active game server `ip:port` every 0.45s diag window so Match 1 vs Match 2 server/datacenter switches show up immediately!
-  * **Sawtooth / Triangle Wave Pacing (`wavePeriodMs`, `wavePeakMs`, `waveShape`)**, **Reverse-Order Flush (`flushReverse`)**, **Smart Packet-Size Filter (`minPacketBytes`, `maxPacketBytes`)**, **Timed Micro-Clump Blackout (`blackout`, `pulseOnMs/OffMs/JitterMs`)**, **Normal & Bimodal 2-Speed Shaper**, **Hard Delay Cap (`maxAddedDelayMs`)**, **Gilbert-Elliott burst loss**, **Bandwidth Cap**, `PreserveOrder`, `dupPercent`, `udpOnly` (skips DNS port 53), `asymmetricMode`, and **4-bucket UDP Packet-Size X-Ray (`<60B`, `60–84B`, `85–130B`, `>130B`)**.
-* `go-engine/netstack.go` — Routes IPv4 UDP through `RawUdpRelay` first, with `gVisor` fallback for TCP / IPv6 / ICMP.
-* `go-engine/main.go` — Unix control socket + 120ms live stats streamer + `debug.SetGCPercent(200)` & best-effort Linux `Setpriority(-5)`.
+* `go-engine/raw_udp.go` — **Fast-Path Raw IPv4 UDP NAT Relay:** Bypasses `gVisor` for standard non-fragmented IPv4 UDP gameplay traffic (`256KB` OS socket buffers, RFC-exact IPv4 & UDP checksums, fallback to `gVisor` for TCP/IPv6/fragments). Eliminates hidden `+80–135ms` Samsung A15 spikes (`Normal` = `+0ms`).
+* `go-engine/impairment.go` — Core packet shaper, controller & real-time telemetry:
+  * **NEW in `v1.3.2` — Real 30s/60s Rolling Upload Loss Ring Buffer (`RollingLoss30s`, `RollingLoss60s`):** 60-slot 1-second ring buffer tracking exact upload drops ÷ seen UDP across BOTH active presets and `Normal` rest (zero hot-path lock overhead).
+  * **NEW in `v1.3.2` — `nextPulseOnDurLocked` (`impairment.go:871` — IMPORTANT AUDIT NOTE!):** Caps ON pulse variation to `±10%` of `pulseOnMs` (`minFloor = baseMs - baseMs/10`) while OFF gap gets full `±pulseJitterMs`. **CAVEAT CAUGHT IN COMMENT #12:** This ALSO caps upward ON spikes to `+10%`, so to hit `90–110ms` punches you must set `pulseOnMs = 95–100` (not `75 ± 30`)! If building `v1.3.3` later, consider allowing **asymmetric ON jitter** (floor at `90%` of `pulseOnMs`, allow upward spikes to `+30%` for wild anti-adapt chaos!).
+  * **NEW in `v1.3.2` — `AutoGuardMaxLoss60s` / `AutoGuardResumeLoss60s`:** Automatic `0%`-drop cooling hysteresis + `<25 pps` idle pause. **PROVEN FLAW IN COMMENT #12:** Setting `24% → 15%` on a 60s window caused `30–35s` straight `0%`-drop shutoffs, leaving Team B naked for half the match! Disabled (`0.0`) on all Pack v12 presets.
+  * **Existing proven controls:** `blackout`, `pulseOnMs/OffMs/JitterMs`, `layerPulseOnBase`, `lossPercent`, `burstCorrelation` (Gilbert-Elliott 2-state Markov burst drops — ZERO timer!), `minPacketBytes` / `maxPacketBytes`, `udpOnly` (skips DNS port 53), `direction`, `asymmetricMode`, `bufferStall`, `stallKeepLatest`, `flushReverse`, `wavePeriodMs/PeakMs/Shape`, `bimodalJitter`, `maxAddedDelayMs`, `dupPercent`, `upBandwidthKbps/downBandwidthKbps`, **4-bucket UDP X-Ray**, and live-window `DownUdpPps` + `TopUdpServer`.
+* `go-engine/netstack.go` — Routes IPv4 UDP through `RawUdpRelay` first, `gVisor` fallback for TCP/IPv6/ICMP.
+* `go-engine/main.go` — Unix control socket + 120ms live stats streamer + `debug.SetGCPercent(200)` & `Setpriority(-5)`.
 * `go-engine/protect.go` — Android `VpnService.protect(fd)` and TUN `SCM_RIGHTS` handoff.
-* `go-engine/impairment_test.go` — **20 Go unit tests** (including `TestDownUdpPpsAndLiveTopServerSwitch`, all passing).
+* `go-engine/impairment_test.go` — **22 Go unit tests** (including `TestClumpLockNeverShrinksBelow90Percent` and `TestRollingLossAndAutoGuardHysteresis`, all passing).
 
-### B. Android App, Forensic Recorder, Direct Send-to-AI & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
+### B. Android App, 10s Forensic Recorder, Smart Auto-Send & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
 *(Internal Kotlin package remains `com.fieldnetsim.app`, while Android `applicationId` is `com.gamenetqa.app` so it runs cleanly side-by-side with `FieldNet Sim`.)*
-* `model/SimModels.kt` — `ImpairmentConfig`, `SimPreset`, `AiProfilePack`, `SimPresets`, `EngineStats` (now including `downUdpPps` and live `topUdpServer`!).
-* `model/QaSessionRecorder.kt` — **(Upgraded in `v1.3.1`)** Automatically records per-preset stats, Packet-Size X-Ray histogram, Chronological Preset Switch Timeline, **AND `ForensicEntry` 30-second automatic slices + instant 1-tap `WORKED` / `MELTED` event markers** (capturing Up/Down UDP pps, drops/sec, Down Kbps, `<60B%`, real direct `1.1.1.1` ISP ping, direct `ec2.eu-central-1` NA→EU ping, Samsung A15 battery/chassis temp `°C`, and active game server `IP:port`!).
-* `update/CloudReportUploader.kt` — 1-tap direct uploader posting formatted reports straight as comments on GitHub Issue `#1` of `cgfxxxnjft/game-net-qa` using a private on-device Fine-Grained Token.
-* `model/SimPrefs.kt` & `model/SimStateBus.kt` — Persist and broadcast `sessionRecords`, `sessionTimeline`, **`forensicLog`**, and **`deviceHealth` (`LiveDeviceHealth`)**.
-* `update/AppUpdater.kt` — Cache-busted fetcher for `releases/latest.json`, in-app APK downloader/installer, and 1-second `releases/ai_profiles.json` puller.
-* `vpn/FieldNetVpnService.kt` — Local `VpnService` (`GameNet QA`), launches `libnetengine.so`, runs a lightweight **12-second background diagnostic probe loop outside the VPN** (`1.1.1.1:443` ISP RTT, `ec2.eu-central-1.amazonaws.com:443` EU RTT, `BatteryManager.EXTRA_TEMPERATURE`), handles `ACTION_MARK_EVENT` (`WORKED` / `MELTED`), exposes 1-tap `Send to AI` in the Notification Bar, and supports optional Auto-Send on Match End.
-* `overlay/FloatingOverlayManager.kt` — High-speed floating overlay (QA Pill + QA Quick Dock), **upgraded in `v1.3.1` with 2 top 1-tap buttons inside the `▾` dropdown:** **`✓ Mark: Worked / Aim Broke`** and **`✗ Mark: Melted 1ms / Stopped`** (zero leaving the game!).
-* `ui/MainViewModel.kt` & `ui/DashboardTab.kt` — Live Traffic Monitor (now showing `Down UDP`, `ISP Ping`, `EU Ping`, `Phone Temp °C`, and `Active Game Server`), Auto-Recorded QA Report Card with **`✓ Mark Worked` / `✗ Mark Melted 1ms`** + **`Send to AI` / `Copy` / `Clear`**, 1-Tap `Pull AI Profiles`, and In-App Updater.
-* `app/src/test/.../SimModelsTest.kt` — Kotlin unit tests covering `v1.3.1` config round-trip, `downUdpPps`/`topUdpServer`, X-Ray, 30s forensic slices, `WORKED`/`MELTED` markers, and report formatting (all passing).
+* `model/SimModels.kt` — `ImpairmentConfig` (with `autoGuardMaxLoss60s/ResumeLoss60s`), `EngineStats` (with `rollingLoss30s`, `rollingLoss60s`, `autoGuardCooling`, `downUdpPps`, `topUdpServer`).
+* `model/QaSessionRecorder.kt` — **(Upgraded in `v1.3.2`)** Records per-preset stats, Packet-Size X-Ray, Preset Switch Timeline, **AND `10-second` Forensic Slices (`MAX_FORENSIC_ENTRIES = 120`, prints last `55`) + `WORKED`/`MELTED` markers** with `L30%/L60%`, `[COOL]`, `Up/Down pps`, `Drop/s`, `ISP/EU ping`, `temp °C`, and `server IP:port`.
+* `overlay/FloatingOverlayManager.kt` — **(Upgraded in `v1.3.2`)**:
+  * **Fixed `✓ Worked` / `✗ Melted 1ms` switch bug permanently:** Moved into a fixed non-scrolling top row (`markRow`) **outside** `ScrollView` + calls `scrollTo(0, 0)` on open!
+  * **Live 60s Rolling-Loss Color Gauge on the Pill:** Always displays the **real preset name** (never hidden behind `DROP STALL`!) + `60s: XX% • ON/OFF/COOLING`, glowing GREEN (`<15%`) / YELLOW (`15–24%`) / RED (`>=25%`).
+* `vpn/FieldNetVpnService.kt` — **(Upgraded in `v1.3.2`)**:
+  * **Smart Match-End Auto-Send (VERIFIED WORKING IN COMMENT #12!):** Removed mid-match Tap-OFF spam; automatically uploads report ONCE after `45s+` of real gameplay (`Up >= 35/s`) followed by `25s` in lobby (`Up < 15/s`, `120s` cooldown) OR on `Stop Engine`.
+  * Runs 12-second background probes outside VPN (`1.1.1.1:443` ISP RTT, `ec2.eu-central-1.amazonaws.com:443` EU RTT, battery temp `°C`).
+* `ui/MainViewModel.kt` & `ui/DashboardTab.kt` — Live Traffic Monitor (now showing `Loss 30s`, `Loss 60s`, `Heat Zone`, `Auto-Guard`, `Down UDP`, `ISP/EU Ping`, `Phone Temp`, `Active Game Server`), QA Report Card, `Pull AI Profiles`, and In-App Updater.
+* `app/src/test/.../SimModelsTest.kt` — Full Kotlin unit tests for `v1.3.2` (all passing).
 
 ---
 
@@ -76,9 +79,10 @@ cd ..
 bash verify_apk.sh
 ```
 
-### Quick Rules for All Future `ai_profiles.json` Updates
-1. Keep **Quick Dock IDs** intact (`smooth_desync_med` at slot #3, `fast_micro_hitch` at slot #4, `jiggle_clump` at slot #5) so Quick Dock maps cleanly.
-2. Always keep **Download 100% clean** (`direction = "upload"`) and `udpOnly = true` (report proved game is ~98% pure UDP at `58–59 Hz`, `38 Kbps` upload).
-3. Never stack steady `+120–200ms` upload delay or nonstop 55%+ holds (raises Team B's MS and helps Flagship melt Team B face-to-face!).
-4. Never use `stallKeepLatest = 1` on a fast loop (deletes ~35–40% of packets and causes reload loops on NA→EU!).
-
+### Permanent Rules for All Future `ai_profiles.json` Updates
+1. Keep **Quick Dock IDs** intact (`smooth_desync_med` at slot #3, `fast_micro_hitch` at slot #4, `jiggle_clump` at slot #5).
+2. Always keep **Download 100% clean** (`direction = "upload"`) and `udpOnly = true` (game is ~98% pure UDP at `58–63 Hz`).
+3. **ZERO added ping (`latencyMs = 0, jitterMs = 0, wavePeakMs = 0, bufferStall = false`)** — every delay/wave/jitter experiment raised MS and helped Flagship melt Team B!
+4. **Keep total upload loss strictly under `~36–37%`** (`40%+` in Pack v3/v9 eats Team B's own shots and causes reload loops on NA→EU).
+5. **NEVER use 30s `0%`-drop cooling pauses (`AutoGuard`) or `Clean Baseline` fake presets** — shutting drops OFF for 30s leaves Team B naked and gets them melted in 1ms!
+6. **ALWAYS rank presets clearly STRONGEST → MILDEST** in simple English whenever explaining or pushing a pack!
