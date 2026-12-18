@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "1.3.2",
-  "changelog": "• NEW Live 60s Rolling-Loss Color Gauge right on the floating pill (GREEN <15%, YELLOW 15-24%, RED 25%+) — real packet math, never hides your preset name behind DROP STALL!\n• NEW All-in-One Auto-Guard engine mode (hands-free auto-rest at 24% -> auto-resume at 15%, plus idle/respawn rest at +0ms ping!)\n• FIXED Go engine Clump-Lock: drop clumps NEVER shrink below 90% strength (stops Pack v8's 45ms weak rolls!)\n• FIXED Worked / Melted switch bug permanently (isolated fixed top bar outside ScrollView + scroll reset!)\n• UPGRADED 10-Second Forensic Logs + Smart Lobby Auto-Send (uploads automatically 25s after match ends, NEVER spams when you tap OFF to rest between fights!)",
+  "versionCode": 8,
+  "versionName": "1.3.3",
+  "changelog": "• 1-TAP IN-APP UPDATE OVER v1.3.2 (ZERO UNINSTALL — keeps your GitHub token & Auto-Send!)\n• NEW 4-Phase Continuous Anti-Adapt Morph Engine (#7 ALL-IN-ONE Morph Chaos): rotates every 12-18s across Wild Clump -> Micro-OOO -> Out-of-Order Ghost-Dup -> Micro-Reverse Snap at +5ms avg ping & ~27% avg loss with ZERO 30s cooling pauses!\n• FIXED v1.3.2 robotic clump-lock cap: ON clumps now use Asymmetric Wild-Top Jitter (floor 80% so zero weak 45ms duds, FULL upward wild punches to 105ms!)\n• UPGRADED Out-of-Order Ghost-Echo Duplication (18-36ms offset so clones land AFTER newer packets at +0ms original ping!)\n• CLEANED UP Floating Pill Colors: shows live Morph phase (M1-M4) & live +ms ping, and ONLY warns RED if loss crosses the real 36%+ cliff!",
   "arm64Url": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "armeabiUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "universalUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk"
