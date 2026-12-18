@@ -312,12 +312,21 @@
   5. **`#3` (`smooth_desync_med`) — 5TH (FAST SHORT GAP):** `Rapid Tight-Gap 75/145 (ALL UDP, 0ms)` — `68–82ms` clump / shorter `120–170ms` gap (`~34%` loss, `+0ms` ping, ALL UDP).
   6. **`#2` (`smooth_desync_light`) — 6TH (BENCHMARK):** `Pack v8 #7 Benchmark: 75/165 (ALL UDP)` — exact Pack v8 `#7` timing (`75/165 ± 30ms` ALL UDP, `~31%` loss, `+0ms` ping) for side-by-side testing.
   7. **`#1` (`organic_safe_26`) — MILDEST:** `Organic Chaos Safe 26% (<=130B, 0ms)` — lighter zero-timer burst drops (`26%` / `50%`, `>130B` protected, `+0ms` ping).
+* **Comment #13 Live Test of Pack v12 (`19:19–19:25 EST`, `162.62.65.247:10365`, `Down 31–35/s`, `28.5°C`):**
+  * **User Verdict: EVEN WORSE — ALL felt weak right from minute 1!**
+  * **Exact Forensic Proof from Comment #13:**
+    * `#7 MAX 100/185 ALL` ran at **`35–36%` upload loss** (`Drop 20.2–21.5/s`) — crossed into the bullet-eating/hurt-Team-B zone while also stretching the clean gap to `185ms`.
+    * `#6 Layered 90+6% ALL` hit **`37–39%` upload loss** (`Drop 22.5–25.8/s`) — right on Pack v9's `40%` failure cliff!
+    * `#4 Chaos 30% ALL` ran at **`28–34%` upload loss** — too many tiny 1-packet drops (`16ms`, invisible to aim assist) mixed with random shot-eating bursts.
+    * **CRITICAL `v1.3.2` ENGINE CAVEAT:** Because `v1.3.2` has `nextPulseOnDurLocked` (`impairment.go:871`), even `#2 (75/165 ± 30ms)` is capped to `68–82ms` instead of Pack v8's real `45–105ms` wild swing!
+    * **App-Selection Check:** Comment #13 (`19:15:29 Srv 142.251.151.155:443`) confirmed leaving target apps unselected still routed the game 100% through the VPN (plus background apps), so that was NOT why Pack v12 felt weak — selecting ONLY the game app is just cleaner.
 * **OPEN FRESH-EYES CHALLENGE FOR NEXT AI (DO NOT LIMIT YOURSELF!):**
-  1. **Check GitHub Issue `#1` for Comment #13+ (live Pack v12 test results!)** first!
-  2. **Audit `go-engine/impairment.go` for even stronger CONTINUOUS `+0ms`-ping anti-adaptation weapons** (if Pack v12 still fades after 60–90s OR still lets Flagship melt Team B in 1ms):
-     * **Asymmetric ON Jitter (`v1.3.3` idea):** Fix `nextPulseOnDurLocked` so ON clumps have a solid floor (`>= 70ms`) **AND** can spike upward wildly (`70–115ms` chaotic sequence — never a robotic metronome!).
-     * **Multi-Pattern / Regime Cycling (`v1.3.3` idea):** Instead of ever turning OFF (`0%` cooling), automatically **morph/rotate** between 3 totally different `+0ms`-ping continuous patterns every `15–25s` (e.g., `Organic Chaos 30%` → `Rapid 65/135` → `Heavy Punch 100/190`) so the game's adaptive smoother NEVER sees one steady signature long enough to adapt — while staying **100% continuous (`~30–34%` drops)** at **`+0ms` ping**!
-     * **Smart Combat-Aware Packet Selection / Micro-Burst Shaping:** Investigate whether `60–130B` selective bursts, out-of-order tiny micro-swaps (`5–15ms` ONLY — NOT `+80ms`!), or packet duplication (`dupPercent` — NEVER tested yet at `+0ms` ping!!) disrupts UE4/PUBG-style client interpolation & aim assist without adding MS!
+  1. **Check GitHub Issue `#1` for Comment #14+ (any new reports after Comment #13!)** first!
+  2. **STOP tweaking `30–39%` pure upload drops in tiny circles!** 13 live reports (`1,000,000+` packets) proved pure upload drops alone hit a hard ceiling (`<25%` too weak, `30–32%` Pack v8 `#7` strongest-ever yet inconsistent, `>=35–39%` hurts Team B!).
+  3. **Audit `go-engine/impairment.go` and test genuinely UNTOUCHED low-MS levers (ask user first!):**
+     * **Untouched Lever #1 — Micro Out-of-Order (`10–20ms` ONLY, `+5–8ms` avg ping — NOT `+80ms`!) + moderate `18–25%` drops** (`preserveOrder = false`).
+     * **Untouched Lever #2 — Packet Duplication (`dupPercent = 15–25%`, `+0ms` ping!)** combined with `20–28%` timed drops (NEVER tested once in Pack v1–v12!).
+     * **Untouched Lever #3 — Fix `nextPulseOnDurLocked` in `v1.3.3` (or roll back `nextPulseOnDurLocked` cap)** so ON clumps can swing upward wildly (`70–110ms`) AND test **Multi-Pattern Regime Cycling** (rotating continuously between distinct patterns every 15–20s with ZERO `0%` cooling!).
      * **Always separate proven facts from theories, rank presets STRONGEST → MILDEST in super simple English, and ask user before pushing!**
 
 
