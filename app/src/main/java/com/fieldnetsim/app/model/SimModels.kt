@@ -62,6 +62,7 @@ data class ImpairmentConfig(
     val pulseOffMs: Long = 0L,
     val pulseJitterMs: Long = 0L,
     val layerPulseOnBase: Boolean = false,
+    val morphMode: Boolean = false,
     val autoGuardMaxLoss60s: Double = 0.0,
     val autoGuardResumeLoss60s: Double = 0.0,
     val asymmetricMode: Boolean = false,
@@ -102,6 +103,7 @@ data class ImpairmentConfig(
         put("pulseOffMs", pulseOffMs)
         put("pulseJitterMs", pulseJitterMs)
         put("layerPulseOnBase", layerPulseOnBase)
+        put("morphMode", morphMode)
         put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
         put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
         put("asymmetricMode", asymmetricMode)
@@ -115,6 +117,7 @@ data class ImpairmentConfig(
 
     fun compactSummary(): String {
         if (!enabled) return "Normal full-speed connection"
+        if (morphMode) return "4-Phase Continuous Anti-Adapt Morph (Upload UDP • +0–10ms • Zero Cooling)"
         val scope = if (udpOnly) "Game UDP Only" else "All Traffic"
         val dirTag = when {
             asymmetricMode -> "Separate Up/Down"
@@ -219,6 +222,7 @@ data class ImpairmentConfig(
             pulseOffMs = obj.optLong("pulseOffMs", 0L),
             pulseJitterMs = obj.optLong("pulseJitterMs", 0L),
             layerPulseOnBase = obj.optBoolean("layerPulseOnBase", false),
+            morphMode = obj.optBoolean("morphMode", false),
             autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
             autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
             asymmetricMode = obj.optBoolean("asymmetricMode", false),
@@ -508,6 +512,7 @@ data class EngineStats(
     val bufferStallActive: Boolean = false,
     val pulsePhaseOn: Boolean = false,
     val autoGuardCooling: Boolean = false,
+    val morphPhase: Int = 0,
     val presetId: String = "normal",
     val presetName: String = "Normal",
     val remainingRecoverMs: Long = 0L,
@@ -551,6 +556,7 @@ data class EngineStats(
             bufferStallActive = obj.optBoolean("bufferStallActive", false),
             pulsePhaseOn = obj.optBoolean("pulsePhaseOn", false),
             autoGuardCooling = obj.optBoolean("autoGuardCooling", false),
+            morphPhase = obj.optInt("morphPhase", 0),
             presetId = obj.optString("presetId", "normal"),
             presetName = obj.optString("presetName", "Normal"),
             remainingRecoverMs = obj.optLong("remainingRecoverMs", 0L),

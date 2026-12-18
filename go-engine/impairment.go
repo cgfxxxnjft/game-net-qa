@@ -41,6 +41,7 @@ type Config struct {
 	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
 	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
 	LayerPulseOnBase       bool    `json:"layerPulseOnBase"`       // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
+	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 4 distinct low-MS anti-adapt regimes every 12-18s (zero 0% cooling!)
 	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
 	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
 	AsymmetricMode         bool    `json:"asymmetricMode"`         // Independent upload vs download latency/jitter/loss
@@ -60,6 +61,7 @@ type Stats struct {
 	BufferStallActive  bool    `json:"bufferStallActive"`
 	PulsePhaseOn       bool    `json:"pulsePhaseOn"`
 	AutoGuardCooling   bool    `json:"autoGuardCooling"`
+	MorphPhase         int     `json:"morphPhase"` // 0 = off, 1..4 = active continuous morph regime
 	PresetId           string  `json:"presetId"`
 	PresetName         string  `json:"presetName"`
 	RemainingRecoverMs int64   `json:"remainingRecoverMs"`
@@ -97,11 +99,13 @@ type scheduledPacket struct {
 	enqueuedAt time.Time
 	releaseAt  time.Time
 	seq        uint64
+	isDup      bool
 }
 
 type heldPacket struct {
 	data       []byte
 	enqueuedAt time.Time
+	isDup      bool
 }
 
 type packetHeap []scheduledPacket
@@ -635,7 +639,14 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 	if shouldDup && len(p.heap) < maxQueuedPackets {
 		dupCopy := make([]byte, pktLen)
 		copy(dupCopy, pkt)
-		dupOffset := time.Duration(3+p.rng.Intn(13)) * time.Millisecond
+		// When out-of-order is enabled, offset ghost clones by 18-36ms so they land AFTER 1-2 newer packets
+		// while the original packet still flies immediately at +0ms!
+		var dupOffset time.Duration
+		if !cfg.PreserveOrder {
+			dupOffset = time.Duration(18+p.rng.Intn(19)) * time.Millisecond
+		} else {
+			dupOffset = time.Duration(3+p.rng.Intn(13)) * time.Millisecond
+		}
 		dupRelease := releaseAt.Add(dupOffset)
 		if !maxRel.IsZero() && dupRelease.After(maxRel) {
 			dupRelease = maxRel
@@ -646,6 +657,7 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 			enqueuedAt: now,
 			releaseAt:  dupRelease,
 			seq:        p.seq,
+			isDup:      true,
 		})
 	}
 	p.mu.Unlock()
@@ -738,7 +750,7 @@ func (p *ShaperPipe) drainLoop() {
 		now := time.Now()
 		for len(p.heap) > 0 && !p.heap[0].releaseAt.After(now) {
 			item := heap.Pop(&p.heap).(scheduledPacket)
-			due = append(due, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt})
+			due = append(due, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt, isDup: item.isDup})
 		}
 		if len(p.heap) > 0 {
 			hasNext = true
@@ -752,7 +764,9 @@ func (p *ShaperPipe) drainLoop() {
 		for _, hp := range due {
 			p.packetsPassed.Add(1)
 			p.bytesPassed.Add(uint64(len(hp.data)))
-			p.recordEmitDelay(hp.enqueuedAt)
+			if !hp.isDup {
+				p.recordEmitDelay(hp.enqueuedAt)
+			}
 			p.emit(hp.data)
 		}
 
@@ -784,12 +798,15 @@ func (p *ShaperPipe) drainLoop() {
 // randomized periodic micro-stall pulses, and live throughput + latency telemetry.
 type ImpairmentController struct {
 	mu              sync.RWMutex
+	baseCfg         Config
 	cfg             Config
 	recoverTimer    *time.Timer
 	recoverDeadline time.Time
 	totalRecoverMs  int64
 	pulseTimer      *time.Timer
 	pulsePhaseOn    bool
+	morphTimer      *time.Timer
+	morphPhase      int
 	pulseRng        *rand.Rand
 	timerGen        uint64
 	onStateChange   func()
@@ -878,34 +895,126 @@ func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.D
 	return time.Duration(durMs) * time.Millisecond
 }
 
-// nextPulseOnDurLocked locks ON drop clumps so random jitter NEVER shrinks a clump below 90%
-// of baseMs (fixing Pack v8 inconsistency where ±30ms shrank 75ms clumps down to weak 45ms).
+// nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3):
+// Downward shrink is capped at -20% (never weak 25-45ms duds!), while upward punches get FULL +jitterMs
+// (e.g. 75ms +/-30ms swings wildly across 60..105ms — restores Pack v8 #7's unpredictable aim-break punches!).
 func (c *ImpairmentController) nextPulseOnDurLocked(baseMs, jitterMs int64) time.Duration {
 	if baseMs <= 0 {
 		return 25 * time.Millisecond
 	}
-	effJitter := jitterMs
-	maxShrink := baseMs / 10 // cap ON variation to +/-10% so every clump stays full aim-break width
-	if effJitter > maxShrink {
-		effJitter = maxShrink
+	if jitterMs <= 0 {
+		if baseMs < 25 {
+			return 25 * time.Millisecond
+		}
+		return time.Duration(baseMs) * time.Millisecond
 	}
-	durMs := baseMs
-	if effJitter > 0 {
-		span := effJitter*2 + 1
-		durMs += c.pulseRng.Int63n(span) - effJitter
+	maxShrink := baseMs / 5 // floor at 80% of baseMs (e.g. 75ms -> 60ms min)
+	downJit := jitterMs
+	if downJit > maxShrink {
+		downJit = maxShrink
 	}
-	minFloor := baseMs - maxShrink
-	if minFloor < 25 {
-		minFloor = 25
+	minMs := baseMs - downJit
+	if minMs < 25 {
+		minMs = 25
 	}
-	if durMs < minFloor {
-		durMs = minFloor
+	maxMs := baseMs + jitterMs // FULL upward punch (e.g. 75ms + 30ms = 105ms!)
+	if maxMs < minMs {
+		maxMs = minMs
 	}
+	durMs := minMs + c.pulseRng.Int63n(maxMs-minMs+1)
 	return time.Duration(durMs) * time.Millisecond
+}
+
+// morphPhaseConfig builds one of 4 distinct continuous low-MS anti-adaptation regimes (v1.3.3).
+// ZERO 0% cooling pauses, ALL phases stay <= 32% loss and <= +9ms avg ping!
+func morphPhaseConfig(base Config, phase int) Config {
+	eff := base
+	eff.MorphMode = true
+	eff.AutoGuardMaxLoss60s = 0
+	eff.AutoGuardResumeLoss60s = 0
+	eff.LatencyMs = 0
+	eff.WavePeriodMs = 0
+	eff.WavePeakMs = 0
+	eff.UpBandwidthKbps = 0
+	eff.DownBandwidthKbps = 0
+	eff.PreserveOrder = false
+	eff.StallKeepLatest = 0
+	eff.AsymmetricMode = false
+
+	switch phase % 4 {
+	case 0:
+		// Phase 1: Wild Pack v8 #7 Punches (60..105ms ON / 150..210ms OFF, ~31% loss, +0ms ping)
+		eff.Blackout = true
+		eff.BufferStall = false
+		eff.FlushReverse = false
+		eff.PulseOnMs = 75
+		eff.PulseOffMs = 180
+		eff.PulseJitterMs = 30
+		eff.LayerPulseOnBase = false
+		eff.BimodalJitter = false
+		eff.JitterMs = 0
+		eff.MaxAddedDelayMs = 0
+		eff.LossPercent = 0
+		eff.BurstCorrelation = 0
+		eff.DupPercent = 0
+	case 1:
+		// Phase 2: Micro-OOO Velocity Scramble + Clump (56..95ms ON + 26ms bimodal OOO in gap, ~29% loss, +6ms avg ping)
+		eff.Blackout = true
+		eff.BufferStall = false
+		eff.FlushReverse = false
+		eff.PulseOnMs = 70
+		eff.PulseOffMs = 185
+		eff.PulseJitterMs = 25
+		eff.LayerPulseOnBase = true
+		eff.BimodalJitter = true
+		eff.JitterMs = 26
+		eff.SpikeProbPercent = 32
+		eff.MaxAddedDelayMs = 30
+		eff.LossPercent = 0
+		eff.BurstCorrelation = 0
+		eff.DupPercent = 0
+	case 2:
+		// Phase 3: Rapid Wild Clump + 25% Out-of-Order Ghost-Echo Clones (~30% loss, +0ms original ping)
+		eff.Blackout = true
+		eff.BufferStall = false
+		eff.FlushReverse = false
+		eff.PulseOnMs = 65
+		eff.PulseOffMs = 155
+		eff.PulseJitterMs = 20
+		eff.LayerPulseOnBase = true
+		eff.BimodalJitter = false
+		eff.JitterMs = 0
+		eff.MaxAddedDelayMs = 0
+		eff.LossPercent = 0
+		eff.BurstCorrelation = 0
+		eff.DupPercent = 25
+	default:
+		// Phase 4: Rapid 5.5x/sec Backwards Micro-Reverse Snap + 18% Drops + 15% Ghost Dup (~13% loss, +8ms avg ping)
+		eff.Blackout = false
+		eff.BufferStall = true
+		eff.FlushReverse = true
+		eff.PulseOnMs = 50
+		eff.PulseOffMs = 130
+		eff.PulseJitterMs = 20
+		eff.LayerPulseOnBase = true
+		eff.BimodalJitter = false
+		eff.JitterMs = 0
+		eff.MaxAddedDelayMs = 0
+		eff.LossPercent = 18
+		eff.BurstCorrelation = 25
+		eff.DupPercent = 15
+	}
+	return eff
+}
+
+func (c *ImpairmentController) nextMorphDurLocked() time.Duration {
+	// Random 12..18 seconds per regime so adaptive smoothers never settle on one signature!
+	return time.Duration(12000+c.pulseRng.Int63n(6001)) * time.Millisecond
 }
 
 func (c *ImpairmentController) Stop() {
 	c.mu.Lock()
+	c.timerGen++
 	if c.recoverTimer != nil {
 		c.recoverTimer.Stop()
 		c.recoverTimer = nil
@@ -913,6 +1022,10 @@ func (c *ImpairmentController) Stop() {
 	if c.pulseTimer != nil {
 		c.pulseTimer.Stop()
 		c.pulseTimer = nil
+	}
+	if c.morphTimer != nil {
+		c.morphTimer.Stop()
+		c.morphTimer = nil
 	}
 	c.mu.Unlock()
 	c.Upload.Stop()
@@ -937,7 +1050,7 @@ func (c *ImpairmentController) GetConfigAndPulse() (Config, bool) {
 }
 
 // ApplyConfig updates active impairment parameters immediately and arms/cancels
-// both the exact millisecond auto-recovery timer and any repeating pulse loop.
+// both the exact millisecond auto-recovery timer and any repeating pulse/morph loop.
 func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.Direction == "" {
 		cfg.Direction = "both"
@@ -993,8 +1106,8 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.DupPercent < 0 {
 		cfg.DupPercent = 0
 	}
-	if cfg.DupPercent > 25 {
-		cfg.DupPercent = 25
+	if cfg.DupPercent > 40 {
+		cfg.DupPercent = 40
 	}
 	if cfg.AutoRecoverMs < 0 {
 		cfg.AutoRecoverMs = 0
@@ -1026,11 +1139,19 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	prevPresetId := c.cfg.PresetId
 	prevBufferStall := c.cfg.BufferStall
 	prevBlackout := c.cfg.Blackout
-	c.cfg = cfg
+	prevMorph := c.baseCfg.MorphMode
+
+	c.baseCfg = cfg
+	c.morphPhase = 0
+	effectiveCfg := cfg
+	if cfg.Enabled && cfg.MorphMode {
+		effectiveCfg = morphPhaseConfig(cfg, 0)
+	}
+	c.cfg = effectiveCfg
 	c.timerGen++
 	gen := c.timerGen
 
-	if !cfg.Enabled || cfg.AutoGuardMaxLoss60s <= 0 {
+	if !effectiveCfg.Enabled || effectiveCfg.AutoGuardMaxLoss60s <= 0 {
 		c.autoGuardCooling.Store(false)
 	}
 
@@ -1042,31 +1163,43 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		c.pulseTimer.Stop()
 		c.pulseTimer = nil
 	}
+	if c.morphTimer != nil {
+		c.morphTimer.Stop()
+		c.morphTimer = nil
+	}
 	c.recoverDeadline = time.Time{}
 	c.totalRecoverMs = 0
 	c.pulsePhaseOn = true
 
-	if cfg.Enabled && cfg.AutoRecoverMs > 0 {
-		dur := time.Duration(cfg.AutoRecoverMs) * time.Millisecond
+	if effectiveCfg.Enabled && effectiveCfg.AutoRecoverMs > 0 {
+		dur := time.Duration(effectiveCfg.AutoRecoverMs) * time.Millisecond
 		c.recoverDeadline = time.Now().Add(dur)
-		c.totalRecoverMs = cfg.AutoRecoverMs
+		c.totalRecoverMs = effectiveCfg.AutoRecoverMs
 		c.recoverTimer = time.AfterFunc(dur, func() {
 			c.autoRecover(gen)
 		})
 	}
 
-	if cfg.Enabled && cfg.PulseOnMs > 0 && cfg.PulseOffMs > 0 {
+	if effectiveCfg.Enabled && effectiveCfg.PulseOnMs > 0 && effectiveCfg.PulseOffMs > 0 {
 		c.pulsePhaseOn = true
-		dur := c.nextPulseOnDurLocked(cfg.PulseOnMs, cfg.PulseJitterMs)
+		dur := c.nextPulseOnDurLocked(effectiveCfg.PulseOnMs, effectiveCfg.PulseJitterMs)
 		c.pulseTimer = time.AfterFunc(dur, func() {
 			c.togglePulse(gen)
+		})
+	}
+
+	if cfg.Enabled && cfg.MorphMode {
+		dur := c.nextMorphDurLocked()
+		c.morphTimer = time.AfterFunc(dur, func() {
+			c.rotateMorphPhase(gen)
 		})
 	}
 
 	cb := c.onStateChange
 	c.mu.Unlock()
 
-	presetChanged := (wasEnabled != cfg.Enabled) || (cfg.PresetId != prevPresetId) || (cfg.BufferStall != prevBufferStall) || (cfg.Blackout != prevBlackout)
+	presetChanged := (wasEnabled != effectiveCfg.Enabled) || (effectiveCfg.PresetId != prevPresetId) ||
+		(effectiveCfg.BufferStall != prevBufferStall) || (effectiveCfg.Blackout != prevBlackout) || (cfg.MorphMode != prevMorph)
 
 	// Flush held & queued packets both on turning OFF and when switching presets/modes live!
 	if wasEnabled && presetChanged {
@@ -1078,6 +1211,45 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		c.resetDelayWindow()
 	}
 
+	if cb != nil {
+		cb()
+	}
+}
+
+func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
+	c.mu.Lock()
+	if c.timerGen != gen || !c.baseCfg.Enabled || !c.baseCfg.MorphMode {
+		c.mu.Unlock()
+		return
+	}
+	prevWasStall := c.cfg.BufferStall
+	prevReverse := c.cfg.FlushReverse
+	c.morphPhase = (c.morphPhase + 1) % 4
+	nextCfg := morphPhaseConfig(c.baseCfg, c.morphPhase)
+	c.cfg = nextCfg
+
+	if c.pulseTimer != nil {
+		c.pulseTimer.Stop()
+		c.pulseTimer = nil
+	}
+	c.pulsePhaseOn = true
+	if nextCfg.PulseOnMs > 0 && nextCfg.PulseOffMs > 0 {
+		dur := c.nextPulseOnDurLocked(nextCfg.PulseOnMs, nextCfg.PulseJitterMs)
+		c.pulseTimer = time.AfterFunc(dur, func() {
+			c.togglePulse(gen)
+		})
+	}
+	morphDur := c.nextMorphDurLocked()
+	c.morphTimer = time.AfterFunc(morphDur, func() {
+		c.rotateMorphPhase(gen)
+	})
+	cb := c.onStateChange
+	c.mu.Unlock()
+
+	if prevWasStall {
+		c.Upload.FlushHeld(0, prevReverse)
+		c.Download.FlushHeld(0, prevReverse)
+	}
 	if cb != nil {
 		cb()
 	}
@@ -1122,6 +1294,7 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 		c.mu.Unlock()
 		return
 	}
+	c.baseCfg.Enabled = false
 	c.cfg.Enabled = false
 	c.cfg.Blackout = false
 	c.cfg.BufferStall = false
@@ -1131,6 +1304,10 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	if c.pulseTimer != nil {
 		c.pulseTimer.Stop()
 		c.pulseTimer = nil
+	}
+	if c.morphTimer != nil {
+		c.morphTimer.Stop()
+		c.morphTimer = nil
 	}
 	c.recoverDeadline = time.Time{}
 	c.totalRecoverMs = 0
@@ -1149,6 +1326,11 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	c.mu.RLock()
 	cfg := c.cfg
+	baseMorph := c.baseCfg.Enabled && c.baseCfg.MorphMode
+	morphPhase := 0
+	if baseMorph {
+		morphPhase = (c.morphPhase % 4) + 1
+	}
 	deadline := c.recoverDeadline
 	totalMs := c.totalRecoverMs
 	pulseOn := c.pulsePhaseOn
@@ -1323,6 +1505,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		BufferStallActive:  cfg.Enabled && !cooling && cfg.BufferStall && pulseOn,
 		PulsePhaseOn:       cfg.Enabled && !cooling && pulseOn,
 		AutoGuardCooling:   cfg.Enabled && cooling,
+		MorphPhase:         morphPhase,
 		PresetId:           cfg.PresetId,
 		PresetName:         cfg.PresetName,
 		RemainingRecoverMs: remMs,

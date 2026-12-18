@@ -845,17 +845,113 @@ func TestDownUdpPpsAndLiveTopServerSwitch(t *testing.T) {
 	}
 }
 
-func TestClumpLockNeverShrinksBelow90Percent(t *testing.T) {
+func TestAsymmetricWildClumpNeverShrinksWeakAndPunchesUp(t *testing.T) {
 	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
 	defer ctrl.Stop()
 
 	ctrl.mu.Lock()
 	defer ctrl.mu.Unlock()
-	for i := 0; i < 500; i++ {
+	sawHighPunch := false
+	for i := 0; i < 600; i++ {
 		d := ctrl.nextPulseOnDurLocked(75, 30)
-		if d < 68*time.Millisecond || d > 82*time.Millisecond {
-			t.Fatalf("expected locked ON clump in [68ms, 82ms], got %v", d)
+		if d < 60*time.Millisecond || d > 105*time.Millisecond {
+			t.Fatalf("expected asymmetric wild ON clump in [60ms, 105ms], got %v", d)
 		}
+		if d >= 98*time.Millisecond {
+			sawHighPunch = true
+		}
+	}
+	if !sawHighPunch {
+		t.Fatalf("expected upward wild punches >= 98ms, never observed")
+	}
+}
+
+func TestMorphModeAllFourPhasesCleanRotation(t *testing.T) {
+	var emitted atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) { emitted.Add(1) },
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	base := Config{
+		Enabled:    true,
+		UdpOnly:    true,
+		Direction:  "upload",
+		MorphMode:  true,
+		PresetId:   "all_traffic_195",
+		PresetName: "Morph Chaos ★",
+	}
+	ctrl.ApplyConfig(base)
+
+	st0 := ctrl.SnapshotStats(true)
+	if st0.MorphPhase != 1 || st0.PresetName != "Morph Chaos ★" {
+		t.Fatalf("expected MorphPhase=1 and preserved PresetName, got phase=%d name=%q", st0.MorphPhase, st0.PresetName)
+	}
+
+	ctrl.mu.RLock()
+	gen := ctrl.timerGen
+	ctrl.mu.RUnlock()
+
+	// Rotate through phases 2, 3, 4, and wrap back to 1 (ensuring Phase 4 BufferStall flushes held packets cleanly!)
+	pkt := makeFakeIPv4Packet(17, 50000, 10687, 52)
+	for expectedPhase := 2; expectedPhase <= 4; expectedPhase++ {
+		ctrl.rotateMorphPhase(gen)
+		st := ctrl.SnapshotStats(true)
+		if st.MorphPhase != expectedPhase {
+			t.Fatalf("expected MorphPhase=%d, got %d", expectedPhase, st.MorphPhase)
+		}
+	}
+	// Phase 4 is BufferStall: feed 4 packets while pulse ON, then rotate back to Phase 1 -> must flush all 4!
+	beforeFlush := emitted.Load()
+	cfg4, pulse4 := ctrl.GetConfigAndPulse()
+	if !cfg4.BufferStall || !cfg4.FlushReverse || !pulse4 {
+		t.Fatalf("expected Phase 4 to be BufferStall+FlushReverse active, got %+v pulse=%v", cfg4, pulse4)
+	}
+	for i := 0; i < 4; i++ {
+		ctrl.Upload.Submit(pkt, cfg4, pulse4)
+	}
+	ctrl.rotateMorphPhase(gen)
+	if emitted.Load()-beforeFlush != 4 {
+		t.Fatalf("expected Phase 4->1 rotation to flush all 4 held packets, got %d", emitted.Load()-beforeFlush)
+	}
+	stWrap := ctrl.SnapshotStats(true)
+	if stWrap.MorphPhase != 1 {
+		t.Fatalf("expected wrap back to MorphPhase=1, got %d", stWrap.MorphPhase)
+	}
+}
+
+func TestGhostEchoDupZeroAddedPingStats(t *testing.T) {
+	var emitted atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) { emitted.Add(1) },
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:       true,
+		UdpOnly:       true,
+		Direction:     "upload",
+		PreserveOrder: false,
+		DupPercent:    40.0,
+		PresetId:      "dup_test",
+		PresetName:    "Ghost Dup Test",
+	})
+	pkt := makeFakeIPv4Packet(17, 50000, 10687, 52)
+	cfg, pulse := ctrl.GetConfigAndPulse()
+	for i := 0; i < 40; i++ {
+		ctrl.Upload.Submit(pkt, cfg, pulse)
+	}
+	time.Sleep(500 * time.Millisecond)
+	st := ctrl.SnapshotStats(true)
+	if emitted.Load() <= 40 {
+		t.Fatalf("expected ghost duplicates (>40 emitted for 40 sent), got %d", emitted.Load())
+	}
+	if st.AddedDelayAvgMs > 2 {
+		t.Fatalf("expected dup clones NOT to inflate real AddedDelayAvgMs, got +%dms", st.AddedDelayAvgMs)
 	}
 }
 

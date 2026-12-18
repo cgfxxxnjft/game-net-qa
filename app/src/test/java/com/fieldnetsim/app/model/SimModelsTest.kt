@@ -241,6 +241,7 @@ class SimModelsTest {
             rollingLoss30s = 24.0,
             rollingLoss60s = 19.0,
             autoGuardCooling = false,
+            morphPhase = 2,
             udpSizeTiny = 550,
             udpSizeSmall = 150,
             udpSizeMed = 240,
@@ -267,6 +268,7 @@ class SimModelsTest {
         assertEquals("18.156.10.22:10494", workedEntry.serverEndpoint)
         assertEquals(24.0, workedEntry.rollingLoss30s, 0.01)
         assertEquals(19.0, workedEntry.rollingLoss60s, 0.01)
+        assertEquals(2, workedEntry.morphPhase)
 
         val match2Stats = base.copy(
             downUdpPps = 34.0,
@@ -290,16 +292,18 @@ class SimModelsTest {
         assertEquals(forensics.size, roundTripped.size)
         assertEquals("35.158.99.41:10279", roundTripped.last().serverEndpoint)
         assertEquals(28.0, roundTripped.last().rollingLoss60s, 0.01)
+        assertEquals(2, roundTripped.last().morphPhase)
 
         val report = QaSessionRecorder.formatShareableReport(
             records = recorder.snapshot(),
-            packLabel = "Pack v11",
+            packLabel = "Pack v13",
             deviceLabel = "Samsung A15",
             timeline = recorder.timelineSnapshot(),
             forensics = roundTripped
         )
         assertTrue(report.contains("Forensic 10s Log & Marked Events"))
         assertTrue(report.contains("[10s]"))
+        assertTrue(report.contains("[M2]"))
         assertTrue(report.contains("[COOL]"))
         assertTrue(report.contains("L30 24%/L60 19%"))
         assertTrue(report.contains("[★ WORKED]"))

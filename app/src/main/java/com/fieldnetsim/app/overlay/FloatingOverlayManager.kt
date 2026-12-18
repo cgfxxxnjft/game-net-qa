@@ -822,62 +822,65 @@ class FloatingOverlayManager(
         val comboReady = comboOn && accReady
 
         val loss60Int = stats.rollingLoss60s.toInt().coerceIn(0, 100)
-        val heatColor = when {
-            stats.rollingLoss60s >= 25.0 -> 0xFFEF4444.toInt() // RED: Hot / Adapt Zone
-            stats.rollingLoss60s >= 15.0 -> 0xFFF59E0B.toInt() // YELLOW: Warming Up
-            else -> 0xFF22C55E.toInt()                         // GREEN: Fresh / Safe
+        val isDangerLoss = stats.rollingLoss60s >= 36.0
+        val morphTag = if (stats.morphPhase in 1..4) "M${stats.morphPhase} • " else ""
+        val activeColor = when {
+            stats.autoGuardCooling -> 0xFF38BDF8.toInt() // Cool blue only if Auto-Guard cooling
+            isDangerLoss -> 0xFFEF4444.toInt()          // RED ONLY if crossing 36%+ shot-eating cliff!
+            stats.morphPhase in 1..4 -> 0xFFA855F7.toInt() // Purple for live Continuous Morph!
+            else -> 0xFFF59E0B.toInt()                  // Clean Amber for normal continuous active
         }
-        val heatTextColor = when {
-            stats.rollingLoss60s >= 25.0 -> 0xFFFCA5A5.toInt()
-            stats.rollingLoss60s >= 15.0 -> 0xFFFDE68A.toInt()
-            else -> 0xFF86EFAC.toInt()
+        val activeTextColor = when {
+            stats.autoGuardCooling -> 0xFF7DD3FC.toInt()
+            isDangerLoss -> 0xFFFCA5A5.toInt()
+            stats.morphPhase in 1..4 -> 0xFFE9D5FF.toInt()
+            else -> 0xFFFDE68A.toInt()
         }
 
         val activeSubText = when {
-            holdMode && holdSessionActive -> "60s: ${loss60Int}% • RELEASE"
-            stats.autoGuardCooling -> "60s: ${loss60Int}% • COOLING"
+            holdMode && holdSessionActive -> "${morphTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
+            stats.autoGuardCooling -> "L60:${loss60Int}% • COOLING"
             stats.remainingRecoverMs > 0 -> {
                 val rem = if (stats.remainingRecoverMs < 1000L) "${stats.remainingRecoverMs}ms"
                 else String.format("%.1fs", stats.remainingRecoverMs / 1000.0)
-                "60s: ${loss60Int}% • $rem"
+                "${morphTag}L60:${loss60Int}% • $rem"
             }
-            stats.impairmentActive -> "60s: ${loss60Int}% • ON"
-            else -> "60s: ${loss60Int}% • OFF"
+            stats.impairmentActive -> "${morphTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
+            else -> "L60:${loss60Int}% • OFF"
         }
 
         if (currentStyle == OverlayStyle.FIELD_PILL) {
             if (stats.impairmentActive) {
                 val fill = when {
-                    stats.autoGuardCooling -> 0xF00B1D36.toInt() // Cool blue tint while Auto-Guard rests
-                    stats.rollingLoss60s >= 25.0 -> 0xF02B0B0E.toInt()
-                    stats.rollingLoss60s >= 15.0 -> 0xF0261A07.toInt()
-                    else -> 0xF00A2218.toInt()
+                    stats.autoGuardCooling -> 0xF00B1D36.toInt()
+                    isDangerLoss -> 0xF02B0B0E.toInt()
+                    stats.morphPhase in 1..4 -> 0xF01F1033.toInt()
+                    else -> 0xF0261A07.toInt()
                 }
-                val border = if (stats.autoGuardCooling) 0xFF38BDF8.toInt() else heatColor
-                pillDot?.background = circleBg(heatColor)
-                pillContainer?.background = roundedBg(fill, border, sdp(24), dp(2))
-                // NEVER hide the real preset name behind generic "DROP STALL"!
-                pillTitle?.text = stats.presetName.uppercase().take(15)
+                pillDot?.background = circleBg(activeColor)
+                pillContainer?.background = roundedBg(fill, activeColor, sdp(24), dp(2))
+                // Always display the real preset name cleanly!
+                pillTitle?.text = stats.presetName.uppercase().take(16)
                 pillSub?.text = activeSubText
-                pillSub?.setTextColor(if (stats.autoGuardCooling) 0xFF7DD3FC.toInt() else heatTextColor)
+                pillSub?.setTextColor(activeTextColor)
             } else {
-                pillDot?.background = circleBg(heatColor)
-                pillContainer?.background = roundedBg(0xEB0E1624.toInt(), heatColor, sdp(24), dp(2))
+                val normalBorder = if (isDangerLoss) 0xFFEF4444.toInt() else 0xFF22C55E.toInt()
+                pillDot?.background = circleBg(normalBorder)
+                pillContainer?.background = roundedBg(0xEB0E1624.toInt(), normalBorder, sdp(24), dp(2))
                 pillTitle?.text = when {
-                    comboReady -> "COMBO • 60s:${loss60Int}%"
-                    holdMode && locked -> "HOLD • 60s:${loss60Int}%"
-                    else -> "NORMAL • 60s:${loss60Int}%"
+                    comboReady -> "COMBO • L60:${loss60Int}%"
+                    holdMode && locked -> "HOLD • L60:${loss60Int}%"
+                    else -> "NORMAL • L60:${loss60Int}%"
                 }
                 val prefix = when {
                     holdMode && !locked -> "UNLOCKED • "
                     locked -> "🔒 "
                     else -> ""
                 }
-                pillSub?.text = "$prefix${armed.presetName.take(15)}"
+                pillSub?.text = "$prefix${armed.presetName.take(16)}"
                 pillSub?.setTextColor(
                     when {
-                        stats.rollingLoss60s >= 25.0 -> 0xFFFCA5A5.toInt()
-                        stats.rollingLoss60s >= 15.0 -> 0xFFFDE68A.toInt()
+                        isDangerLoss -> 0xFFFCA5A5.toInt()
                         comboReady -> 0xFFD8B4FE.toInt()
                         holdMode -> 0xFFFDE68A.toInt()
                         else -> 0xFF94A3B8.toInt()
@@ -892,12 +895,12 @@ class FloatingOverlayManager(
                     deckStatusText?.setTextColor(0xFF38BDF8.toInt())
                 }
                 stats.impairmentActive -> {
-                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • 60s:${loss60Int}%"
-                    deckStatusText?.setTextColor(heatColor)
+                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • ${morphTag}L60:${loss60Int}%"
+                    deckStatusText?.setTextColor(activeColor)
                 }
                 else -> {
-                    deckStatusText?.text = "● DOCK ($deckModeTag) • 60s:${loss60Int}%"
-                    deckStatusText?.setTextColor(heatColor)
+                    deckStatusText?.text = "● DOCK ($deckModeTag) • L60:${loss60Int}%"
+                    deckStatusText?.setTextColor(0xFF22C55E.toInt())
                 }
             }
 

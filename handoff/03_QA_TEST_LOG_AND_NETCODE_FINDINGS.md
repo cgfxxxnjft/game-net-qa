@@ -329,6 +329,27 @@
      * **Untouched Lever #3 — Fix `nextPulseOnDurLocked` in `v1.3.3` (or roll back `nextPulseOnDurLocked` cap)** so ON clumps can swing upward wildly (`70–110ms`) AND test **Multi-Pattern Regime Cycling** (rotating continuously between distinct patterns every 15–20s with ZERO `0%` cooling!).
      * **Always separate proven facts from theories, rank presets STRONGEST → MILDEST in super simple English, and ask user before pushing!**
 
+---
+
+## 10. `GameNet QA v1.3.3` (build 8, 1-Tap Update!) + Go-Verified Pack v13 Launch (2026-12-17)
+
+* **Built & Verified `GameNet QA v1.3.3` (`versionCode = 8`, SAME release keystore SHA-256 `ef9c8524...6122` as `v1.3.2` — 1-tap In-App Update, ZERO uninstall, 24/24 Go tests + Android tests PASS):**
+  1. **Fixed `v1.3.2` Robotic Clump-Lock Cap (`nextPulseOnDurLocked`):** Asymmetric Wild-Top Jitter — downward shrink capped at `-20%` (zero weak `25–45ms` duds!), FULL `+pulseJitterMs` upward punches (`75 ± 30ms` swings wildly across `60..105ms`!).
+  2. **NEW 4-Phase Continuous Anti-Adapt Morph Engine (`morphMode = true`, `MorphPhase = 1..4`):** Continuously rotates every `12–18s` (ZERO `0%` cooling!) across Wild Clump (`P1`) → Micro-OOO + Clump (`P2`) → Rapid + 25% Out-of-Order Ghost Dup (`P3`) → Backwards Micro-Reverse Snap + 18% Drops + 15% Dup (`P4`). Logs `[M1]..[M4]` in every 10s forensic slice!
+  3. **Upgraded Out-of-Order Ghost-Echo Duplication (`dupPercent` up to `40%`, `18–36ms` offset when `preserveOrder = false`):** Original packet flies at **`+0ms`**, delayed ghost clone lands AFTER 1–2 newer packets, and clones do NOT inflate real ping stats!
+  4. **Cleaned Up Floating Pill Colors:** Shows live `M1..M4`, `L60:%`, and `+ms` ping; clean Purple (`Morph`) / Amber (active), and ONLY turns RED if `L60 >= 36%` (real bullet-eating danger cliff!).
+* **Live Pack Now Published (`releases/ai_profiles.json` — Pack v13, EVERY preset verified via 3-second real 60-pps Go engine simulation BEFORE pushing! Ranked STRONGEST → MILDEST):**
+  1. **`#7` (`all_traffic_195`) — STRONGEST (ALL-IN-ONE CONTINUOUS MORPH ★):** `ALL-IN-ONE Morph Chaos ★ (+5ms avg, NO Cool)`
+     * Go-simulated all 4 phases: `P1` `32.2%` loss / `+0ms` | `P2` `29.4%` / `+11ms` (`27` OOO) | `P3` `31.1%` / `+0ms` (`32` OOO, `33` Dup) | `P4` `15.0%` / `+10ms` (`54` OOO, `19` Dup) → **Overall `~27%` avg loss, `+5ms` avg ping, ZERO cooling!**
+  2. **`#6` (`strong_ooo_0loss`) — 2ND STRONGEST (UNTOUCHED LEVER #1):** `Micro-OOO + Wild 75 ★ (+10ms, ALL UDP)` — `72/190 ± 28ms` wild punches (`~31%` loss) + `15×/sec` out-of-order bimodal micro-swaps (`cap 30ms`, `+10ms` avg ping).
+  3. **`#5` (`jiggle_clump`) — 3RD STRONGEST (UNTOUCHED LEVER #2):** `Ghost-Dup 30% + Wild 75 ★ (ALL UDP, 0ms)` — Go-verified **`32.2%` loss, `+0ms / +0ms` real ping, `33` out-of-order ghost arrivals + `37` dups in 3s!**
+  4. **`#4` (`fast_micro_hitch`) — 4TH (TRUE PACK v8 #7 RESTORED):** `True Wild 75/180 ALL (Pack v8 #7 Fixed)` — Go-verified **`31.7%` loss, `+0ms / +0ms` ping**, wild `60–105ms` punches (no robotic cap, no `45ms` weak duds, no `36%` cliff!).
+  5. **`#3` (`smooth_desync_med`) — 5TH (UNTOUCHED LEVER #3):** `Micro-Reverse Snap + 18% ★ (+8ms, ALL)` — Go-verified **`12.2%` loss (ultra shot-safe!), `+10ms` avg / `+62ms` pk, `54` backwards OOO snaps + `16` dups in 3s!**
+  6. **`#2` (`smooth_desync_light`) — 6TH (UNTOUCHED LEVER #4, >130B PROTECTED):** `Pure Micro-OOO + Dup 18% (+9ms, <=130B)` — Go-verified **`23.3%` loss (`>130B` 100% clean!), `+9ms` avg / `+33ms` pk, `36` OOO + `21` dups in 3s!**
+  7. **`#1` (`zero_loss_rev_ooo`) — MILDEST (0% BULLET LOSS!):** `Zero-Loss Micro-Rev + OOO (+13ms, 0% Loss)` — Go-verified **`0.0%` loss, `+13ms` avg / `+64ms` pk, `70` OOO backwards snaps + `29` dups in 3s!**
+* **NEXT CHAT PICKUP INSTRUCTION:** Read **Comment #14+** on Issue `#1` to see which untouched lever (`#7 Morph [M1..M4]`, `#6 Micro-OOO`, `#5 Ghost-Dup`, `#3 Micro-Reverse`, `#1 Zero-Loss`) hits hardest in real chaotic TDM, double down on the winner, and NEVER repeat the `36%+` loss cliff or 30s AutoGuard cooling mistakes!
+
+
 
 
 

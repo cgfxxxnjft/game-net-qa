@@ -206,7 +206,8 @@ data class ForensicEntry(
     val serverEndpoint: String,
     val rollingLoss30s: Double = 0.0,
     val rollingLoss60s: Double = 0.0,
-    val cooling: Boolean = false
+    val cooling: Boolean = false,
+    val morphPhase: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("timeMs", timeMs)
@@ -225,6 +226,7 @@ data class ForensicEntry(
         put("rollingLoss30s", rollingLoss30s)
         put("rollingLoss60s", rollingLoss60s)
         put("cooling", cooling)
+        put("morphPhase", morphPhase)
     }
 
     companion object {
@@ -244,7 +246,8 @@ data class ForensicEntry(
             serverEndpoint = obj.optString("serverEndpoint", ""),
             rollingLoss30s = obj.optDouble("rollingLoss30s", 0.0),
             rollingLoss60s = obj.optDouble("rollingLoss60s", 0.0),
-            cooling = obj.optBoolean("cooling", false)
+            cooling = obj.optBoolean("cooling", false),
+            morphPhase = obj.optInt("morphPhase", 0)
         )
     }
 }
@@ -417,7 +420,8 @@ class QaSessionRecorder(
                             serverEndpoint = srv,
                             rollingLoss30s = stats.rollingLoss30s,
                             rollingLoss60s = stats.rollingLoss60s,
-                            cooling = stats.autoGuardCooling
+                            cooling = stats.autoGuardCooling,
+                            morphPhase = stats.morphPhase
                         )
                     )
                 }
@@ -460,7 +464,8 @@ class QaSessionRecorder(
                     serverEndpoint = srv,
                     rollingLoss30s = stats.rollingLoss30s,
                     rollingLoss60s = stats.rollingLoss60s,
-                    cooling = stats.autoGuardCooling
+                    cooling = stats.autoGuardCooling,
+                    morphPhase = stats.morphPhase
                 )
             )
             return forensics.toList()
@@ -651,6 +656,7 @@ class QaSessionRecorder(
                         else -> "[10s]"
                     }
                     val coolTag = if (f.cooling) " [COOL]" else ""
+                    val morphTag = if (f.morphPhase in 1..4) " [M${f.morphPhase}]" else ""
                     val rollPart = String.format(Locale.US, "L30 %.0f%%/L60 %.0f%%", f.rollingLoss30s, f.rollingLoss60s)
                     val pingPart = buildString {
                         if (f.localPingMs >= 0) append("ISP ${f.localPingMs}ms")
@@ -662,7 +668,7 @@ class QaSessionRecorder(
                     val tempPart = if (f.tempC > 0.0) String.format(Locale.US, "%.1fC", f.tempC) else "--C"
                     val srvPart = if (f.serverEndpoint.isNotBlank()) " | Srv ${f.serverEndpoint}" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName}$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
+                        "$clock $tag ${f.presetName}$morphTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
                     )
                 }
             }
