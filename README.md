@@ -1,5 +1,7 @@
 # GameNet QA — On-Device Mobile Multiplayer Network QA Simulator
 
+For the Galaxy A15 cross-region TDM investigation, read the [lag shield handoff](handoff/04_NA_EU_TDM_LAG_SHIELD.md) first.
+
 Zero-root Android network-condition simulator (`com.gamenetqa.app`, `minSdk 26`, `targetSdk 34`, `compileSdk 35`) built specifically for **Adverse Network QA** on mobile multiplayer shooters.
 
 Installs **side-by-side** with `FieldNet Sim` without interfering with the construction field app or its updater.
