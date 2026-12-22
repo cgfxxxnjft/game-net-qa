@@ -1,7 +1,7 @@
 {
-  "versionCode": 8,
-  "versionName": "1.3.3",
-  "changelog": "• 1-TAP IN-APP UPDATE OVER v1.3.2 (ZERO UNINSTALL — keeps your GitHub token & Auto-Send!)\n• NEW 4-Phase Continuous Anti-Adapt Morph Engine (#7 ALL-IN-ONE Morph Chaos): rotates every 12-18s across Wild Clump -> Micro-OOO -> Out-of-Order Ghost-Dup -> Micro-Reverse Snap at +5ms avg ping & ~27% avg loss with ZERO 30s cooling pauses!\n• FIXED v1.3.2 robotic clump-lock cap: ON clumps now use Asymmetric Wild-Top Jitter (floor 80% so zero weak 45ms duds, FULL upward wild punches to 105ms!)\n• UPGRADED Out-of-Order Ghost-Echo Duplication (18-36ms offset so clones land AFTER newer packets at +0ms original ping!)\n• CLEANED UP Floating Pill Colors: shows live Morph phase (M1-M4) & live +ms ping, and ONLY warns RED if loss crosses the real 36%+ cliff!",
+  "versionCode": 9,
+  "versionName": "1.3.4",
+  "changelog": "\u2022 NOTE: Signed with new workspace release key \u2014 uninstall v1.3.3 once before installing v1.3.4 (then re-paste your GitHub token once; Pack v14 is already built in!).\n\u2022 NEW 2-Gear Combat-Surge Engine (#7 & #6): Stays stealthy ~16% while walking (never naked, keeps 60s server loss low so the game NEVER adapts!) -> INSTANTLY snaps into full Double-Tap Surge the split-second a gunfight starts (+0ms ping!).\n\u2022 NEW Double-Tap 1-2 Stutter (#7, #6, #5, #4, #1): Fires 75-92ms DROP -> 48ms glimpse -> instant 2nd DROP to break Flagship aim assist TWICE inside one spray at +0ms ping!\n\u2022 FIXED critical v1.3.3 Morph bug that silently doubled drops to 61% mid-match (added pulseGen guard + upgraded to 3-Phase Bug-Free Combat Morph!).\n\u2022 >130B Bullet Fast-Lane protects your heavy gunfire/reloads at +0ms / 0% drop, plus fixed EU ping DNS timer bug + live G1/G2 pill & [G1]/[G2] 10s logs!",
   "arm64Url": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "armeabiUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk",
   "universalUrl": "https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk"
