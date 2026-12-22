@@ -347,16 +347,32 @@
   5. **`#3` (`smooth_desync_med`) — 5TH (UNTOUCHED LEVER #3):** `Micro-Reverse Snap + 18% ★ (+8ms, ALL)` — Go-verified **`12.2%` loss (ultra shot-safe!), `+10ms` avg / `+62ms` pk, `54` backwards OOO snaps + `16` dups in 3s!**
   6. **`#2` (`smooth_desync_light`) — 6TH (UNTOUCHED LEVER #4, >130B PROTECTED):** `Pure Micro-OOO + Dup 18% (+9ms, <=130B)` — Go-verified **`23.3%` loss (`>130B` 100% clean!), `+9ms` avg / `+33ms` pk, `36` OOO + `21` dups in 3s!**
   7. **`#1` (`zero_loss_rev_ooo`) — MILDEST (0% BULLET LOSS!):** `Zero-Loss Micro-Rev + OOO (+13ms, 0% Loss)` — Go-verified **`0.0%` loss, `+13ms` avg / `+64ms` pk, `70` OOO backwards snaps + `29` dups in 3s!**
-* **NEXT CHAT PICKUP INSTRUCTION:** Read **Comment #14+** on Issue `#1` to see which untouched lever (`#7 Morph [M1..M4]`, `#6 Micro-OOO`, `#5 Ghost-Dup`, `#3 Micro-Reverse`, `#1 Zero-Loss`) hits hardest in real chaotic TDM, double down on the winner, and NEVER repeat the `36%+` loss cliff or 30s AutoGuard cooling mistakes!
+* **NEXT CHAT PICKUP INSTRUCTION (from v1.3.3):** Superseded by Section 11 below!
 
+---
 
+## 11. Comments `#21`–`#27` Audit (`v1.3.3` + Pack v13), Critical `61%` Morph Crash Catch, & `GameNet QA v1.3.4` + Pack v14 Launch (2026-12-21)
 
-
-
-
-
-
-
-
-
-
+* **Comments `#21`–`#27` Forensic Audit (`v1.3.3` + Pack v13, Dec 17–21, `SM-A156U`, 7 new reports, 0 manual markers):**
+  * **Usage Breakdown:** `#6 MicroOOO+Wild75★` (`1,795s` / 30 min, `+7–10ms`, `~29.6%` loss), `#7 ALL-IN-ONE Morph★` (`1,417s` / 24 min, `+3–6ms`, `~27%` normal — until crash!), `#5 GhostDup+Wild75★` (`951s` / 16 min, `+0ms` avg / `+13ms` pk, manually toggled ON/OFF 7× in Comment `#25`), `#4 True Wild 75 ALL` (`500s` / 8 min, `+0ms`), `#3 Micro-Rev` (`18s`), `#2/#1` (`0s`).
+  * **CRITICAL LIVE BUG CAUGHT IN `v1.3.3` (`Comment #26`, `16:37:08–16:37:58`):** `ALL-IN-ONE Morph★` suddenly doubled drops from `~18/s` (`30%`) to **`34.1–37.0/s` (`59.8%–61.7%` upload loss, `L30 61% / L60 49%`!)** across M1, M2, and M3 until turned OFF at `16:38:05`!
+    * **Exact Root Cause (`go-engine/impairment.go` `rotateMorphPhase`):** `rotateMorphPhase` called `c.pulseTimer.Stop()` and spawned a new `togglePulse(gen)` timer **without incrementing a separate `pulseGen`**. Whenever an in-flight `togglePulse(gen)` was waiting on `c.mu.Lock()`, it slipped past `c.timerGen != gen` and spawned a permanent 2nd concurrent drop timer (`60.7%` simulated vs `61.2%` live — exact match!).
+  * **3 Additional Root Causes of Weak / Inconsistent Pack v13 Feel Caught in Code Audit:**
+    1. **`GhostDup` (`#5`, `M3`) cloned already-delivered `+0ms` packets:** Modern UDP shooters discard late duplicate sequence numbers immediately, while queued clones forced real packets off the `+0ms` fast path (`+7–13ms` scheduling spikes).
+    2. **`Morph Phase 4` (`M4`)** slumped to `10–17%` drops + tiny `50ms` hold (`+70ms` peak lag) every minute.
+    3. **All Pack v13 top presets (`#4–#7`) set `maxPacketBytes = 0`**, deleting `31%` of Team B's own **`>130B` combat/gunfire bursts** (which jump from `4%` walking to `9–16%` in gunfights!).
+  * **Fake `300–390ms` EU Ping Probe Bug Caught (`FieldNetVpnService.kt:462`):** `measureTcpConnectMs("ec2.eu-central-1.amazonaws.com", 443)` started `System.nanoTime()` *before* DNS resolution — adding `+160–220ms` of fake DNS wait every ~30s when DNS TTL expired!
+* **Built & Verified `GameNet QA v1.3.4` (`versionCode = 9`, new release keystore SHA-256 `31209f47...78f733` — 1-time reinstall over `v1.3.3`, 27/27 Go `-race` tests + Kotlin tests + `verify_apk.sh` PASS):**
+  1. **NEW 2-Gear Self-Calibrating Combat-Surge Engine (`combatSurgeMode = true`, `CombatGear = 1..2`):** Adapts automatically to `28/s` AND `40/s` servers (`300ms` fast window + slow EMA baseline). Stays stealthy **`~15–17%`** in **Gear 1** while walking/spawning (NEVER `0%` naked, keeps 60s server loss low so the game NEVER adapts!), then **Instant-Snaps (`<100ms`)** into **Gear 2 (Full Double-Tap Surge)** on Upload rate burst, `>130B`/`>=85B` combat packet burst (verified binomial hysteresis), OR enemy-shoots-first Download burst! Soft `L60 >= 29%` guard + `8s` continuous cap prevent ever hitting the `35%+` bullet-eating cliff!
+  2. **NEW Asymmetric Double-Tap 1-2 Stutter (`doubleTapOn2Ms`, `doubleTapGapMs`):** Fires `ON #1 (75–80ms) -> tiny glimpse (48ms) -> ON #2 (85–92ms) -> gap` at **`+0ms` ping**, breaking Flagship aim assist TWICE inside one `~220ms` spray!
+  3. **FIXED `61%` Morph Zombie-Timer Bug (`pulseGen`) + Upgraded 3-Phase Bug-Free Combat Morph** (Double-Tap → Wild Punches → Tight Micro-OOO, `<=130B` bullet-safe, zero `M4` slump, zero `GhostDup`, verified across 40 rapid phase rotations!).
+  4. **FIXED `+0ms` Out-of-Order Fast-Emit** (eliminated `+7–13ms` heap wakeup lag) + **FIXED EU Ping DNS Timer** (caches resolved IP before `System.nanoTime()`!) + **Live `G1 / ⚡G2` Floating Pill, Dashboard Mode Tile, & `[G1]/[G2]` 10s Forensic Logs!**
+* **Live Pack Now Published (`releases/ai_profiles.json` & built into `v1.3.4` — Pack v14, EVERY preset Go-simulated at 60 pps with real Samsung A15 packet ratios BEFORE pushing! Ranked STRONGEST → MILDEST):**
+  1. **`#7` (`all_traffic_195`) — STRONGEST:** `Combat-Surge Double-Tap ★ (<=130B, 0ms)` — Go-verified: **Walk(G1) `16.7%` → Fight(G2) `31.7%` (overall `26.7%`), `+0ms / +0ms` ping, `>130B` bullets `15/15` (100% clean!), `Gear2 = true`!**
+  2. **`#6` (`strong_ooo_0loss`) — 2ND STRONGEST (ALL-UDP A/B TWIN):** `Combat-Surge Double-Tap ALL (0ms Ping)` — Go-verified: **Walk(G1) `18.9%` → Fight(G2) `38.3%` (overall `27.8%`), `+0ms / +0ms` ping, `Gear2 = true`!**
+  3. **`#5` (`jiggle_clump`) — 3RD STRONGEST (ALWAYS-ON 1-2 STUTTER):** `Always-On Double-Tap ★ (<=130B, 0ms)` — Go-verified: **`30.6%` loss, `+0ms / +0ms` ping, `>130B` bullets `12/12` (100% clean)!**
+  4. **`#4` (`fast_micro_hitch`) — 4TH (BUG-FREE 3-PHASE MORPH):** `Bug-Free 3-Phase Morph ★ (<=130B, +2ms)` — Go-verified across all 3 phases: **`32.2%` loss, `+2ms avg / +27ms pk`, `>130B` bullets `12/12` (100% clean), 40-rotation zombie test PASS!**
+  5. **`#3` (`smooth_desync_med`) — 5TH (REFINED PACK v13 #6):** `Refined Micro-OOO + Wild 75 (<=130B, +6ms)` — Go-verified: **`29.4%` loss, `+7ms avg / +26ms pk` (no `+78ms` spikes!), `>130B` bullets `12/12` (100% clean)!**
+  6. **`#2` (`smooth_desync_light`) — 6TH (CLASSIC BENCHMARK):** `True Wild 75/180 ALL (Pack v8 #7 Ref)` — Go-verified: **`34.4%` loss, `+0ms / +0ms` ping** — known proven reference for side-by-side testing.
+  7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `Bullet Shield Double-Tap (<85B ONLY, 0ms)` — Go-verified: **`23.9%` total loss, `+0ms / +0ms` ping, `>130B = 12/12` AND `85–130B = 46/46` (100% of combat packets clean)!**
+* **NEXT CHAT PICKUP INSTRUCTION:** Read **Comment `#28+`** on Issue `#1` to check live `[G1]/[G2]` switching frequency, real DNS-fixed EU ping, and `✓ Worked` / `✗ Melted` taps across `#7 Combat-Surge <=130B` vs `#6 Combat-Surge ALL` vs `#5 Always-On Double-Tap` vs `#4 3-Phase Morph`!

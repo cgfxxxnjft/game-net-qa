@@ -866,59 +866,218 @@ func TestAsymmetricWildClumpNeverShrinksWeakAndPunchesUp(t *testing.T) {
 	}
 }
 
-func TestMorphModeAllFourPhasesCleanRotation(t *testing.T) {
-	var emitted atomic.Int64
+func TestMorphModeThreePhasesAndNoZombieTimerBug(t *testing.T) {
 	ctrl := NewImpairmentController(
-		func(pkt []byte) { emitted.Add(1) },
+		func(pkt []byte) {},
 		func(pkt []byte) {},
 		nil,
 	)
 	defer ctrl.Stop()
 
 	base := Config{
-		Enabled:    true,
-		UdpOnly:    true,
-		Direction:  "upload",
-		MorphMode:  true,
-		PresetId:   "all_traffic_195",
-		PresetName: "Morph Chaos ★",
+		Enabled:        true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130,
+		Direction:      "upload",
+		MorphMode:      true,
+		PresetId:       "fast_micro_hitch",
+		PresetName:     "3-Phase Combat Morph",
 	}
 	ctrl.ApplyConfig(base)
 
 	st0 := ctrl.SnapshotStats(true)
-	if st0.MorphPhase != 1 || st0.PresetName != "Morph Chaos ★" {
+	if st0.MorphPhase != 1 || st0.PresetName != "3-Phase Combat Morph" {
 		t.Fatalf("expected MorphPhase=1 and preserved PresetName, got phase=%d name=%q", st0.MorphPhase, st0.PresetName)
 	}
 
 	ctrl.mu.RLock()
 	gen := ctrl.timerGen
+	cfg1 := ctrl.cfg
 	ctrl.mu.RUnlock()
+	if cfg1.DoubleTapOn2Ms <= 0 || cfg1.MaxPacketBytes != 130 {
+		t.Fatalf("expected Morph Phase 1 to be Double-Tap preserving MaxPacketBytes=130, got %+v", cfg1)
+	}
 
-	// Rotate through phases 2, 3, 4, and wrap back to 1 (ensuring Phase 4 BufferStall flushes held packets cleanly!)
-	pkt := makeFakeIPv4Packet(17, 50000, 10687, 52)
-	for expectedPhase := 2; expectedPhase <= 4; expectedPhase++ {
+	// Rotate through phases 2, 3, and wrap back to 1.
+	for _, expectedPhase := range []int{2, 3, 1} {
 		ctrl.rotateMorphPhase(gen)
 		st := ctrl.SnapshotStats(true)
 		if st.MorphPhase != expectedPhase {
 			t.Fatalf("expected MorphPhase=%d, got %d", expectedPhase, st.MorphPhase)
 		}
 	}
-	// Phase 4 is BufferStall: feed 4 packets while pulse ON, then rotate back to Phase 1 -> must flush all 4!
-	beforeFlush := emitted.Load()
-	cfg4, pulse4 := ctrl.GetConfigAndPulse()
-	if !cfg4.BufferStall || !cfg4.FlushReverse || !pulse4 {
-		t.Fatalf("expected Phase 4 to be BufferStall+FlushReverse active, got %+v pulse=%v", cfg4, pulse4)
+
+	// CRITICAL REGRESSION TEST FOR v1.3.3 61% LOSS CRASH:
+	// Simulate 40 rapid morph phase rotations while stale togglePulse(gen, oldPulseGen) callbacks race in!
+	// pulseGen MUST reject every stale callback so loss stays ~28-33% (NEVER doubling to 60%+!).
+	for i := 0; i < 40; i++ {
+		ctrl.mu.RLock()
+		stalePulseGen := ctrl.pulseGen
+		ctrl.mu.RUnlock()
+		ctrl.rotateMorphPhase(gen)
+		// Fire the stale callback right after rotateMorphPhase — must be ignored!
+		ctrl.togglePulse(gen, stalePulseGen)
 	}
-	for i := 0; i < 4; i++ {
-		ctrl.Upload.Submit(pkt, cfg4, pulse4)
+
+	// Now feed real 60-pps traffic for 1.5s and prove drop rate stays healthy (<42%, never 60% zombie explosion!).
+	pkt := makeFakeIPv4Packet(17, 50000, 10687, 48) // 76B
+	beforeDrop := ctrl.Upload.packetsDropped.Load()
+	totalSent := 90
+	for i := 0; i < totalSent; i++ {
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(pkt, cfg, pulse)
+		time.Sleep(16666 * time.Microsecond)
 	}
-	ctrl.rotateMorphPhase(gen)
-	if emitted.Load()-beforeFlush != 4 {
-		t.Fatalf("expected Phase 4->1 rotation to flush all 4 held packets, got %d", emitted.Load()-beforeFlush)
+	dropped := ctrl.Upload.packetsDropped.Load() - beforeDrop
+	lossPct := float64(dropped) * 100.0 / float64(totalSent)
+	if lossPct > 42.0 {
+		t.Fatalf("zombie timer regression! expected <=42%% loss after 40 rapid morph rotations, got %.1f%% (%d/%d)", lossPct, dropped, totalSent)
 	}
-	stWrap := ctrl.SnapshotStats(true)
-	if stWrap.MorphPhase != 1 {
-		t.Fatalf("expected wrap back to MorphPhase=1, got %d", stWrap.MorphPhase)
+}
+
+func TestDoubleTapAsymmetricOneTwoCadenceAndBulletFastLane(t *testing.T) {
+	var largePassed, smallPassed, largeSeen, smallSeen atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			if len(pkt) > 130 {
+				largePassed.Add(1)
+			} else {
+				smallPassed.Add(1)
+			}
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:        true,
+		Blackout:       true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130, // >130B bullets MUST pass 100% clean at +0ms!
+		Direction:      "upload",
+		PreserveOrder:  false,
+		PulseOnMs:      75,
+		DoubleTapGapMs: 48,
+		DoubleTapOn2Ms: 85,
+		PulseOffMs:     285,
+		PulseJitterMs:  20,
+		PresetId:       "jiggle_clump",
+		PresetName:     "Double-Tap <=130B",
+	})
+
+	smallPkt := makeFakeIPv4Packet(17, 50000, 10687, 48)  // 76B movement
+	largePkt := makeFakeIPv4Packet(17, 50000, 10687, 120) // 148B gunfire/reload (>130B!)
+
+	// Observe pulse state transitions over 2.4s to prove 4-step Double-Tap cycles (ON1->Glimpse->ON2->Gap) fire cleanly.
+	stepsSeen := make(map[int]bool)
+	for i := 0; i < 144; i++ { // 2.4s @ 60pps
+		ctrl.mu.RLock()
+		stepsSeen[ctrl.pulseStep] = true
+		ctrl.mu.RUnlock()
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		if i%10 == 0 {
+			largeSeen.Add(1)
+			ctrl.Upload.Submit(largePkt, cfg, pulse)
+		} else {
+			smallSeen.Add(1)
+			ctrl.Upload.Submit(smallPkt, cfg, pulse)
+		}
+		time.Sleep(16666 * time.Microsecond)
+	}
+
+	for s := 0; s < 4; s++ {
+		if !stepsSeen[s] {
+			t.Fatalf("expected Double-Tap to visit all 4 steps (0..3), missing step %d (seen=%v)", s, stepsSeen)
+		}
+	}
+	if largePassed.Load() != largeSeen.Load() {
+		t.Fatalf("expected 100%% of >130B gunfire packets to pass clean, got %d/%d", largePassed.Load(), largeSeen.Load())
+	}
+	st := ctrl.SnapshotStats(true)
+	if st.AddedDelayAvgMs > 1 {
+		t.Fatalf("expected +0ms added ping on Double-Tap, got +%dms", st.AddedDelayAvgMs)
+	}
+	smallLoss := float64(smallSeen.Load()-smallPassed.Load()) * 100.0 / float64(smallSeen.Load())
+	if smallLoss < 20.0 || smallLoss > 40.0 {
+		t.Fatalf("expected Double-Tap small-packet loss in [20%%, 40%%], got %.1f%%", smallLoss)
+	}
+}
+
+func TestCombatSurgeTwoGearWalkingVsGunfightAndInstantSnap(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:         true,
+		Blackout:        true,
+		UdpOnly:         true,
+		MaxPacketBytes:  130,
+		Direction:       "upload",
+		PreserveOrder:   false,
+		CombatSurgeMode: true,
+		CruiseOnMs:      72,
+		CruiseOffMs:     430,
+		SurgeHoldMs:     1200,
+		PulseOnMs:       80,
+		DoubleTapGapMs:  48,
+		DoubleTapOn2Ms:  90,
+		PulseOffMs:      200,
+		PulseJitterMs:   20,
+		PresetId:        "all_traffic_195",
+		PresetName:      "Combat-Surge Double-Tap",
+	})
+
+	// Phase A: Walking traffic (58 pps, mostly <60B, 0 >130B spikes) for 1.5s -> MUST stay in Gear 1 (Stealth ~15%)!
+	tinyPkt := makeFakeIPv4Packet(17, 50000, 10687, 24)  // 52B
+	downPkt := makeFakeIPv4Packet(17, 10687, 50000, 110) // 138B (~35pps -> ~39 Kbps)
+	for i := 0; i < 87; i++ {                            // 1.5s @ 58pps
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(tinyPkt, cfg, pulse)
+		if i%2 == 0 {
+			ctrl.Download.Submit(downPkt, cfg, pulse)
+		}
+		time.Sleep(17200 * time.Microsecond)
+	}
+	stWalk := ctrl.SnapshotStats(true)
+	if stWalk.CombatGear != 1 {
+		t.Fatalf("expected Gear 1 (Stealth Cruise) while walking, got CombatGear=%d", stWalk.CombatGear)
+	}
+
+	// Phase B: Gunfight starts! Upload bursts to 75 pps with >130B & 85-130B combat packets -> MUST snap into Gear 2!
+	medPkt := makeFakeIPv4Packet(17, 50000, 10687, 72)   // 100B
+	largePkt := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
+	enteredGear2 := false
+	for i := 0; i < 60; i++ { // 0.8s @ 75pps
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		if i%4 == 0 {
+			ctrl.Upload.Submit(largePkt, cfg, pulse)
+		} else if i%2 == 0 {
+			ctrl.Upload.Submit(medPkt, cfg, pulse)
+		} else {
+			ctrl.Upload.Submit(tinyPkt, cfg, pulse)
+		}
+		if ctrl.SnapshotStats(true).CombatGear == 2 {
+			enteredGear2 = true
+		}
+		time.Sleep(13300 * time.Microsecond)
+	}
+	if !enteredGear2 {
+		t.Fatalf("expected Combat-Surge to auto-shift into Gear 2 during gunfight burst!")
+	}
+
+	// Phase C: Back to walking for 1.6s (> SurgeHoldMs 1200ms) -> MUST smoothly return to Gear 1 (Stealth Cruise)!
+	for i := 0; i < 93; i++ {
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(tinyPkt, cfg, pulse)
+		if i%2 == 0 {
+			ctrl.Download.Submit(downPkt, cfg, pulse)
+		}
+		time.Sleep(17200 * time.Microsecond)
+	}
+	stReturn := ctrl.SnapshotStats(true)
+	if stReturn.CombatGear != 1 {
+		t.Fatalf("expected smooth return to Gear 1 after gunfight ends, got CombatGear=%d", stReturn.CombatGear)
 	}
 }
 
@@ -1011,6 +1170,217 @@ func TestRollingLossAndAutoGuardHysteresis(t *testing.T) {
 		t.Fatalf("expected AutoGuardCooling=false after cooling to %.1f%%", stResume.RollingLoss60s)
 	}
 }
+
+func TestSimulatePackV14AllSevenPresetsReal60Pps(t *testing.T) {
+	// Realistic Samsung A15 NA->EU packet mix from 27 live reports:
+	// 55% <60B (52B), 13% 60-84B (74B), 25% 85-130B (104B), 7% >130B (152B)
+	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)  // 52B
+	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46) // 74B
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)   // 104B
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
+	pktDownWalk := makeFakeIPv4Packet(17, 10687, 50000, 108) // 136B
+	// Interleave packets deterministically matching exact real Samsung A15 ratios (55% <60B, 13% 60-84B, 25% 85-130B, 7% >130B)
+	// using a coprime stride so sizes are mixed realistically every 100ms (never clustered into 1s mono-size blocks!).
+	pickMatchPkt := func(i int) []byte {
+		r := (i * 37) % 100
+		switch {
+		case r < 55:
+			return pktTiny
+		case r < 68:
+			return pktSmall
+		case r < 93:
+			return pktMed
+		default:
+			return pktLarge
+		}
+	}
+
+	type presetSim struct {
+		rank        string
+		cfg         Config
+		expectMaxL  float64
+		expectMinL  float64
+		expectMaxMs int
+		protect130  bool
+		protect85   bool
+	}
+
+	presets := []presetSim{
+		{
+			rank: "#7 STRONGEST: Combat-Surge Double-Tap ★ (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				CombatSurgeMode: true, CruiseOnMs: 72, CruiseOffMs: 430, SurgeHoldMs: 1400,
+				PulseOnMs: 80, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 215, PulseJitterMs: 22,
+				PresetId: "all_traffic_195", PresetName: "Combat-Surge ★",
+			},
+			expectMinL: 16.0, expectMaxL: 29.0, expectMaxMs: 2, protect130: true,
+		},
+		{
+			rank: "#6 2ND: Combat-Surge Double-Tap ALL (0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false,
+				CombatSurgeMode: true, CruiseOnMs: 72, CruiseOffMs: 430, SurgeHoldMs: 1400,
+				PulseOnMs: 80, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 230, PulseJitterMs: 22,
+				PresetId: "strong_ooo_0loss", PresetName: "Combat-Surge ALL",
+			},
+			expectMinL: 16.0, expectMaxL: 31.0, expectMaxMs: 2,
+		},
+		{
+			rank: "#5 3RD: Always-On Double-Tap ★ (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 85, PulseOffMs: 305, PulseJitterMs: 22,
+				PresetId: "jiggle_clump", PresetName: "Double-Tap <=130B",
+			},
+			expectMinL: 24.0, expectMaxL: 33.5, expectMaxMs: 2, protect130: true,
+		},
+		{
+			rank: "#4 4TH: Bug-Free 3-Phase Morph ★ (<=130B, +2ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, MorphMode: true,
+				PresetId: "fast_micro_hitch", PresetName: "3-Phase Morph ★",
+			},
+			expectMinL: 22.0, expectMaxL: 34.0, expectMaxMs: 10, protect130: true,
+		},
+		{
+			rank: "#3 5TH: Refined Micro-OOO + Wild 75 (<=130B, +6ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				PulseOnMs: 72, PulseOffMs: 185, PulseJitterMs: 26, LayerPulseOnBase: true,
+				BimodalJitter: true, JitterMs: 24, SpikeProbPercent: 28.0, MaxAddedDelayMs: 26,
+				PresetId: "smooth_desync_med", PresetName: "MicroOOO+W75 Safe",
+			},
+			expectMinL: 22.0, expectMaxL: 34.0, expectMaxMs: 12, protect130: true,
+		},
+		{
+			rank: "#2 6TH: True Wild 75/180 ALL (Pack v8 #7 Ref, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false,
+				PulseOnMs: 75, PulseOffMs: 180, PulseJitterMs: 30,
+				PresetId: "smooth_desync_light", PresetName: "True Wild 75 ALL",
+			},
+			expectMinL: 24.0, expectMaxL: 35.0, expectMaxMs: 2,
+		},
+		{
+			rank: "#1 MILDEST: Bullet Shield Double-Tap (<85B ONLY, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
+				Direction: "upload", PreserveOrder: false,
+				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 80, PulseOffMs: 270, PulseJitterMs: 20,
+				PresetId: "safe_shield_dtap", PresetName: "Shield <85B DT",
+			},
+			expectMinL: 16.0, expectMaxL: 28.0, expectMaxMs: 2, protect130: true, protect85: true,
+		},
+	}
+
+	for _, ps := range presets {
+		var largeSent, largePass, medSent, medPass atomic.Int64
+		ctrl := NewImpairmentController(
+			func(pkt []byte) {
+				if len(pkt) > 130 {
+					largePass.Add(1)
+				} else if len(pkt) >= 85 {
+					medPass.Add(1)
+				}
+			},
+			func(pkt []byte) {},
+			nil,
+		)
+		ctrl.ApplyConfig(ps.cfg)
+
+		const totalPkts = 180 // 3.0s @ 60pps (or walking + fight for Combat-Surge)
+		sawGear2 := false
+		var walkDropEnd, fightDropEnd uint64
+		for i := 0; i < totalPkts; i++ {
+			cfg, pulse := ctrl.GetConfigAndPulse()
+			var pkt []byte
+			if ps.cfg.CombatSurgeMode {
+				// Simulate realistic TDM: 1.5s walking (58pps) -> 1.0s gunfight (75pps + >130B burst) -> 0.5s walking
+				if i == 90 {
+					walkDropEnd = ctrl.Upload.packetsDropped.Load()
+				}
+				if i == 150 {
+					fightDropEnd = ctrl.Upload.packetsDropped.Load()
+				}
+				if i >= 90 && i < 150 {
+					if i%4 == 0 {
+						pkt = pktLarge
+					} else if i%2 == 0 {
+						pkt = pktMed
+					} else {
+						pkt = pktTiny
+					}
+					if ctrl.SnapshotStats(true).CombatGear == 2 {
+						sawGear2 = true
+					}
+				} else {
+					pkt = pktTiny
+					if i%2 == 0 {
+						ctrl.Download.Submit(pktDownWalk, cfg, pulse)
+					}
+				}
+			} else {
+				pkt = pickMatchPkt(i)
+				// For 3-Phase Morph, rotate through all 3 phases across the 3s run (1s per phase!)
+				if ps.cfg.MorphMode && (i == 60 || i == 120) {
+					ctrl.mu.RLock()
+					g := ctrl.timerGen
+					ctrl.mu.RUnlock()
+					ctrl.rotateMorphPhase(g)
+				}
+			}
+			if len(pkt) > 130 {
+				largeSent.Add(1)
+			} else if len(pkt) >= 85 {
+				medSent.Add(1)
+			}
+			ctrl.Upload.Submit(pkt, cfg, pulse)
+			if ps.cfg.CombatSurgeMode && i >= 90 && i < 150 {
+				time.Sleep(13300 * time.Microsecond) // 75 pps combat burst
+			} else {
+				time.Sleep(16666 * time.Microsecond) // 60 pps steady
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		st := ctrl.SnapshotStats(true)
+		ctrl.Stop()
+
+		lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+		extra := ""
+		if ps.cfg.CombatSurgeMode {
+			walkL := float64(walkDropEnd) * 100.0 / 90.0
+			fightL := float64(fightDropEnd-walkDropEnd) * 100.0 / 60.0
+			extra = fmt.Sprintf(" | Walk(G1)=%.1f%% Fight(G2)=%.1f%%", walkL, fightL)
+		}
+		t.Logf("[SIM PACK v14] %-56s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | >130B=%d/%d | 85-130B=%d/%d | Gear2=%v%s",
+			ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, st.AddedDelayAvgMs, st.AddedDelayPeakMs,
+			largePass.Load(), largeSent.Load(), medPass.Load(), medSent.Load(), sawGear2, extra)
+
+		if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+			t.Errorf("%s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+		}
+		if st.AddedDelayAvgMs > ps.expectMaxMs {
+			t.Errorf("%s: avg added ping +%dms exceeds max +%dms", ps.rank, st.AddedDelayAvgMs, ps.expectMaxMs)
+		}
+		if ps.protect130 && largePass.Load() != largeSent.Load() {
+			t.Errorf("%s: >130B bullet fast-lane leaked! passed %d/%d", ps.rank, largePass.Load(), largeSent.Load())
+		}
+		if ps.protect85 && medPass.Load() != medSent.Load() {
+			t.Errorf("%s: 85-130B shield leaked! passed %d/%d", ps.rank, medPass.Load(), medSent.Load())
+		}
+		if ps.cfg.CombatSurgeMode && !sawGear2 {
+			t.Errorf("%s: Combat-Surge never shifted into Gear 2 during gunfight burst!", ps.rank)
+		}
+	}
+}
+
 
 
 

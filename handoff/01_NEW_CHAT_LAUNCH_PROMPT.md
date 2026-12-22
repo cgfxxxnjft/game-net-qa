@@ -28,19 +28,19 @@ Multiple AIs build different parts of this game. **Your ONLY job in this chat is
 
 **Where All Code & Live Files Live (`cgfxxxnjft/game-net-qa`):**
 - `main` branch = Go packet engine (`go-engine/`) + Kotlin Android app (`app/`) + `handoff/` docs
-- `releases` branch = signed Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.3`, build 8 — 1-tap update over `v1.3.2`!**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v13: Untouched Levers + Continuous 4-Phase Morph**)
-- **Live Automated Telemetry Channel (10s Forensic Logs + Rolling `L30%/L60%` + Morph Phase `[M1]..[M4]` + Smart Match-End Auto-Send!):**
+- `releases` branch = signed Samsung A15 `GameNetQA-arm64.apk` (**currently `v1.3.4`, build 9**), `latest.json`, and 1-tap `ai_profiles.json` (**currently Pack v14: 2-Gear Combat-Surge + Double-Tap + Bullet Fast-Lane**)
+- **Live Automated Telemetry Channel (10s Forensic Logs + Rolling `L30%/L60%` + Gear `[G1]/[G2]` + Morph `[M1]..[M3]` + Fixed EU Ping + Smart Match-End Auto-Send!):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — read ALL latest reports via `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`!
 
 **READ THESE 2 FILES FIRST BEFORE REPLYING (+ CHECK LATEST COMMENTS ON ISSUE #1!):**
-1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.3` Go engine + Android code map: 4-Phase Continuous Morph engine, Asymmetric Wild-Top ON Jitter, Out-of-Order Ghost-Echo Duplication, honest pill colors, 10s logs with `[M1]..[M4]`, smart lobby Auto-Send)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history `v1.0.0` → `v1.3.3`, Pack v1 → **Pack v13**, Comment #8–#13 hard proofs, **EVERY mistake NOT to repeat**, and Section 10 verified Pack v13 results & fresh-eyes challenge!)
+1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.4` Go engine + Android code map: 2-Gear Self-Calibrating Combat-Surge, Double-Tap 1-2 Stutter, `>130B` Bullet Fast-Lane, fixed `61%` Morph zombie-timer bug, fixed EU ping DNS probe, live `G1/G2` pill & `[G1]/[G2]` 10s logs)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history `v1.0.0` → `v1.3.4`, Pack v1 → **Pack v14**, Comment `#8`–`#27` hard proofs, **EVERY mistake NOT to repeat**, and Section 11 Go-verified Pack v14 metrics!)
 
 **CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF (NO FULL REBUILDS FROM SCRATCH):**
-- Audit `go-engine/impairment.go`, `raw_udp.go`, **live Pack v13**, AND **any brand-new Issue #1 reports (Comment #14+)** with fresh eyes!
-- **Do NOT limit yourself** to previous AIs' ideas — come up with an **even MORE powerful, continuous, consistent low-MS way** to break Flagship aim assist & stop 1ms melts in chaotic TDM (building surgically on `v1.3.3`, never rebuilding from scratch).
-- All prior versions (`v1.0.0`–`v1.3.2`) and packs (`Pack v1`–`v12`) stay in git history for easy rollback.
+- Audit `go-engine/impairment.go`, `raw_udp.go`, **live Pack v14**, AND **any brand-new Issue #1 reports (Comment #28+)** with fresh eyes!
+- **Do NOT limit yourself** to previous AIs' ideas — come up with an **even MORE powerful, continuous, consistent low-MS way** to break Flagship aim assist & stop 1ms melts in chaotic TDM (building surgically on `v1.3.4`, never rebuilding from scratch).
+- All prior versions (`v1.0.0`–`v1.3.3`) and packs (`Pack v1`–`v13`) stay in git history for easy rollback.
 
 **FIRST REPLY:**
-1. Confirm in simple English you read both handoff files + checked the latest GitHub Issue #1 comments (including any new Pack v13 / `v1.3.3` reports!).
-2. Summarize the mistakes NOT to repeat, analyze the Pack v13 / `v1.3.3` live test reports honestly, and propose your **strongest next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST**!) — then wait for my go-ahead before changing code, `ai_profiles.json`, or APK.
+1. Confirm in simple English you read both handoff files + checked the latest GitHub Issue #1 comments (including any new Pack v14 / `v1.3.4` reports!).
+2. Summarize the mistakes NOT to repeat, analyze the Pack v14 / `v1.3.4` live test reports honestly, and propose your **strongest next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST**!) — then wait for my go-ahead before changing code, `ai_profiles.json`, or APK.

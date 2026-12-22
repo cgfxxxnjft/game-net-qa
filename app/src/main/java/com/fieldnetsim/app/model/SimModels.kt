@@ -62,6 +62,12 @@ data class ImpairmentConfig(
     val pulseOffMs: Long = 0L,
     val pulseJitterMs: Long = 0L,
     val layerPulseOnBase: Boolean = false,
+    val doubleTapOn2Ms: Long = 0L,
+    val doubleTapGapMs: Long = 0L,
+    val combatSurgeMode: Boolean = false,
+    val cruiseOnMs: Long = 0L,
+    val cruiseOffMs: Long = 0L,
+    val surgeHoldMs: Long = 0L,
     val morphMode: Boolean = false,
     val autoGuardMaxLoss60s: Double = 0.0,
     val autoGuardResumeLoss60s: Double = 0.0,
@@ -103,6 +109,12 @@ data class ImpairmentConfig(
         put("pulseOffMs", pulseOffMs)
         put("pulseJitterMs", pulseJitterMs)
         put("layerPulseOnBase", layerPulseOnBase)
+        put("doubleTapOn2Ms", doubleTapOn2Ms)
+        put("doubleTapGapMs", doubleTapGapMs)
+        put("combatSurgeMode", combatSurgeMode)
+        put("cruiseOnMs", cruiseOnMs)
+        put("cruiseOffMs", cruiseOffMs)
+        put("surgeHoldMs", surgeHoldMs)
         put("morphMode", morphMode)
         put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
         put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
@@ -117,7 +129,9 @@ data class ImpairmentConfig(
 
     fun compactSummary(): String {
         if (!enabled) return "Normal full-speed connection"
-        if (morphMode) return "4-Phase Continuous Anti-Adapt Morph (Upload UDP • +0–10ms • Zero Cooling)"
+        val sizeTag = if (maxPacketBytes > 0) " • <=${maxPacketBytes}B Bullet-Safe" else " • ALL UDP"
+        if (combatSurgeMode) return "2-Gear Combat-Surge Double-Tap (G1 ~15% Stealth -> G2 Gunfight Surge$sizeTag • +0ms Ping)"
+        if (morphMode) return "3-Phase Bug-Free Combat Morph (Double-Tap -> Wild -> Micro-OOO$sizeTag • +0–5ms)"
         val scope = if (udpOnly) "Game UDP Only" else "All Traffic"
         val dirTag = when {
             asymmetricMode -> "Separate Up/Down"
@@ -126,9 +140,13 @@ data class ImpairmentConfig(
             else -> "Up & Down"
         }
         val randTag = if (pulseJitterMs > 0) " ±${pulseJitterMs}ms" else ""
-        val loopTag = if (pulseOnMs > 0 && pulseOffMs > 0) {
-            " • Loop ${formatMs(pulseOnMs)}/${formatMs(pulseOffMs)}$randTag"
-        } else ""
+        val loopTag = when {
+            doubleTapOn2Ms > 0 && doubleTapGapMs > 0 && pulseOnMs > 0 && pulseOffMs > 0 ->
+                " • Double-Tap ${pulseOnMs}/${doubleTapGapMs}/${doubleTapOn2Ms}/${pulseOffMs}ms$randTag"
+            pulseOnMs > 0 && pulseOffMs > 0 ->
+                " • Loop ${formatMs(pulseOnMs)}/${formatMs(pulseOffMs)}$randTag"
+            else -> ""
+        }
         val layerTag = if (layerPulseOnBase) " • Layered Gap" else ""
         val guardTag = if (autoGuardMaxLoss60s > 0.0) " • Auto-Guard ${autoGuardMaxLoss60s.toInt()}%→${autoGuardResumeLoss60s.toInt()}%" else ""
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
@@ -142,7 +160,7 @@ data class ImpairmentConfig(
             return "$mode ($dirTag • $scope)$loopTag$layerTag$guardTag$timerTag"
         }
         if (blackout) {
-            return "Drop Stall ($dirTag • $scope)$loopTag$layerTag$guardTag$timerTag"
+            return "Drop Stall ($dirTag • $scope$sizeTag)$loopTag$layerTag$guardTag$timerTag"
         }
 
         val parts = mutableListOf<String>()
@@ -222,6 +240,12 @@ data class ImpairmentConfig(
             pulseOffMs = obj.optLong("pulseOffMs", 0L),
             pulseJitterMs = obj.optLong("pulseJitterMs", 0L),
             layerPulseOnBase = obj.optBoolean("layerPulseOnBase", false),
+            doubleTapOn2Ms = obj.optLong("doubleTapOn2Ms", 0L),
+            doubleTapGapMs = obj.optLong("doubleTapGapMs", 0L),
+            combatSurgeMode = obj.optBoolean("combatSurgeMode", false),
+            cruiseOnMs = obj.optLong("cruiseOnMs", 0L),
+            cruiseOffMs = obj.optLong("cruiseOffMs", 0L),
+            surgeHoldMs = obj.optLong("surgeHoldMs", 0L),
             morphMode = obj.optBoolean("morphMode", false),
             autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
             autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
@@ -319,175 +343,163 @@ data class AiProfilePack(
 }
 
 object SimPresets {
+    // Go-simulated & verified Pack v14 built directly into v1.3.4 (ranked #1 MILDEST -> #7 STRONGEST; Quick Dock IDs preserved!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
-            id = "clean_baseline",
-            name = "1. Clean Baseline (Fast UDP)",
-            shortTag = "BASE",
+            id = "safe_shield_dtap",
+            name = "1. Bullet Shield Double-Tap (<85B ONLY, 0ms)",
+            shortTag = "<85B DT",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "Pure Fast-Path Raw UDP baseline (+0ms, 0% loss). Tests the lower baseline MS without gVisor overhead and captures clean Packet-Size X-Ray.",
+            plainEnglishDesc = "MILDEST / ULTRA SHOT-SAFE (+0ms ping, ~24% total loss): Double-Tap 1-2 stutter on <85B movement ONLY — 100% of 85-130B & >130B gunfire/reloads pass clean at +0ms!",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 0,
-                lossPercent = 0.0,
+                maxPacketBytes = 84,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = true,
-                autoRecoverMs = 0L,
-                presetId = "clean_baseline",
-                presetName = "Clean Baseline"
+                preserveOrder = false,
+                pulseOnMs = 75L,
+                doubleTapGapMs = 48L,
+                doubleTapOn2Ms = 80L,
+                pulseOffMs = 270L,
+                pulseJitterMs = 20L,
+                presetId = "safe_shield_dtap",
+                presetName = "Shield <85B DT"
             )
         ),
         SimPreset(
             id = "smooth_desync_light",
-            name = "2. Sawtooth Wave 75ms (Ultra-Low MS)",
-            shortTag = "WAVE 75",
+            name = "2. True Wild 75/180 ALL (Pack v8 #7 Ref)",
+            shortTag = "WILD 75",
             badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "Only ~+35ms avg MS (0% loss)! Continuously bends 100% of 60Hz UDP packet timing (0→75ms→0ms wave) so aim assist loses smooth speed lock without freezing shots.",
+            plainEnglishDesc = "6TH / PROVEN BENCHMARK (+0ms ping, ~32% loss): Classic Pack v8 #7 restored with wild 60-105ms ALL-UDP punches for clean side-by-side comparison.",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 15,
-                wavePeriodMs = 260,
-                wavePeakMs = 75,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 95,
-                lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                autoRecoverMs = 0L,
+                pulseOnMs = 75L,
+                pulseOffMs = 180L,
+                pulseJitterMs = 30L,
                 presetId = "smooth_desync_light",
-                presetName = "Wave 75ms Low-MS"
+                presetName = "True Wild 75 ALL"
             )
         ),
         SimPreset(
             id = "smooth_desync_med",
-            name = "3. Sawtooth Wave 115ms ★ (Start Here)",
-            shortTag = "WAVE 115★",
-            badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "START HERE (~+50ms avg MS, 0% loss): Warps 100% of 60Hz UDP updates (no smooth fast lane!) to break Flagship aim-assist lock while keeping Team B shots responsive.",
+            name = "3. Refined Micro-OOO + Wild 75 (<=130B, +6ms)",
+            shortTag = "OOO 75",
+            badgeColorHex = 0xFF06B6D4,
+            plainEnglishDesc = "5TH / REFINED PACK v13 #6 (+6-7ms avg, cap 26ms, ~29% loss): Tighter 26ms OOO swaps (zero +78ms peaks!) + wild punches, with >130B bullets 100% protected!",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 22,
+                maxPacketBytes = 130,
+                jitterMs = 24,
                 bimodalJitter = true,
-                spikeProbPercent = 35.0,
-                wavePeriodMs = 310,
-                wavePeakMs = 115,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 140,
-                lossPercent = 0.0,
+                spikeProbPercent = 28.0,
+                maxAddedDelayMs = 26,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                autoRecoverMs = 0L,
+                pulseOnMs = 72L,
+                pulseOffMs = 185L,
+                pulseJitterMs = 26L,
+                layerPulseOnBase = true,
                 presetId = "smooth_desync_med",
-                presetName = "Wave 115ms ★"
+                presetName = "MicroOOO+W75 Safe"
             )
         ),
         SimPreset(
             id = "fast_micro_hitch",
-            name = "4. Ambush Reverse 145ms (Low Avg MS)",
-            shortTag = "AMB 145",
-            badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "Beats adaptive smoothers: stays clean +0ms for 650ms (low MS, fast shots), then fires a sharp 145ms newest-first Reverse Flush (0% loss, no reload loops).",
+            name = "4. Bug-Free 3-Phase Morph ★ (<=130B, +2ms)",
+            shortTag = "MORPH3★",
+            badgeColorHex = 0xFFA855F7,
+            plainEnglishDesc = "4TH / CONTINUOUS 3-PHASE MORPH (+2ms avg, ~30% loss, >130B bullets clean!): Rotates every 12-18s across Double-Tap -> Wild Punches -> Tight Micro-OOO (61% bug fixed forever!).",
             config = ImpairmentConfig(
                 enabled = true,
-                bufferStall = true,
-                stallKeepLatest = 0,
-                flushReverse = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 0,
-                lossPercent = 0.0,
+                maxPacketBytes = 130,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 145L,
-                pulseOffMs = 650L,
-                pulseJitterMs = 45L,
-                layerPulseOnBase = false,
-                autoRecoverMs = 0L,
+                morphMode = true,
                 presetId = "fast_micro_hitch",
-                presetName = "Ambush Rev 145ms"
+                presetName = "3-Phase Morph ★"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "5. Tight 30 Kbps Pacer (60Hz Stretch)",
-            shortTag = "30K PACE",
-            badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "Built from your 38 Kbps report: gently squeezes upload to 30 Kbps (110ms cap, 0% intentional loss) to organically stretch & clump 60Hz timing like weak cellular upload.",
+            name = "5. Always-On Double-Tap ★ (<=130B, 0ms)",
+            shortTag = "DTAP ★",
+            badgeColorHex = 0xFFF59E0B,
+            plainEnglishDesc = "3RD / ZERO-WAIT 1-2 STUTTER (+0ms ping, ~30% loss, >130B bullets clean!): Fires 75ms DROP -> 48ms glimpse -> 85ms DROP continuously to break aim assist TWICE per spray!",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 18,
-                maxAddedDelayMs = 115,
-                lossPercent = 0.0,
-                upBandwidthKbps = 30,
-                queueBacklogMs = 110,
+                maxPacketBytes = 130,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 420L,
-                pulseOffMs = 360L,
-                pulseJitterMs = 80L,
-                layerPulseOnBase = false,
-                autoRecoverMs = 0L,
+                pulseOnMs = 75L,
+                doubleTapGapMs = 48L,
+                doubleTapOn2Ms = 85L,
+                pulseOffMs = 305L,
+                pulseJitterMs = 22L,
                 presetId = "jiggle_clump",
-                presetName = "Tight 30K Pacer"
+                presetName = "Double-Tap <=130B"
             )
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "6. Heavy Sawtooth 155ms (0% Loss)",
-            shortTag = "WAVE 155",
-            badgeColorHex = 0xFF06B6D4,
-            plainEnglishDesc = "Stronger wave test (~+70ms avg MS, 0% loss): 0→155ms sawtooth + 35ms bimodal spikes across 100% of UDP packets (fixes Pack v5 #6's 58% smooth fast-lane flaw).",
+            name = "6. Combat-Surge Double-Tap ALL (0ms Ping)",
+            shortTag = "SURG ALL",
+            badgeColorHex = 0xFFF97316,
+            plainEnglishDesc = "2ND / 2-GEAR COMBAT-SURGE ALL UDP (+0ms ping, ~16% walking -> ~38% gunfight burst): Same anti-adapt 2-Gear brain as #7 on ALL UDP for clean A/B testing!",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 35,
-                bimodalJitter = true,
-                spikeProbPercent = 45.0,
-                wavePeriodMs = 380,
-                wavePeakMs = 155,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 180,
-                lossPercent = 0.0,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                autoRecoverMs = 0L,
+                combatSurgeMode = true,
+                cruiseOnMs = 72L,
+                cruiseOffMs = 430L,
+                surgeHoldMs = 3200L,
+                pulseOnMs = 80L,
+                doubleTapGapMs = 48L,
+                doubleTapOn2Ms = 92L,
+                pulseOffMs = 230L,
+                pulseJitterMs = 22L,
                 presetId = "strong_ooo_0loss",
-                presetName = "Heavy Wave 155ms"
+                presetName = "Combat-Surge ALL"
             )
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "7. Sharp Ambush Reverse 190ms (0% Loss)",
-            shortTag = "AMB 190",
+            name = "7. Combat-Surge Double-Tap ★ (<=130B, 0ms)",
+            shortTag = "SURGE ★",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "Clean +0ms for 520ms (keeps MS low) → sharp 190ms newest-first Reverse Flush (0% loss). Strongest single break without nonstop MS bloat.",
+            plainEnglishDesc = "STRONGEST / ANTI-ADAPT CONSISTENCY (+0ms ping, >130B bullets 100% clean!): Stealth ~16% cruise while walking (never naked, server stays tight!) -> INSTANT Double-Tap Surge in gunfights!",
             config = ImpairmentConfig(
                 enabled = true,
-                bufferStall = true,
-                stallKeepLatest = 0,
-                flushReverse = true,
+                blackout = true,
                 udpOnly = true,
-                latencyMs = 0,
-                jitterMs = 0,
-                lossPercent = 0.0,
+                maxPacketBytes = 130,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
-                pulseOnMs = 190L,
-                pulseOffMs = 520L,
-                pulseJitterMs = 55L,
-                layerPulseOnBase = false,
-                autoRecoverMs = 0L,
+                combatSurgeMode = true,
+                cruiseOnMs = 72L,
+                cruiseOffMs = 430L,
+                surgeHoldMs = 3200L,
+                pulseOnMs = 80L,
+                doubleTapGapMs = 48L,
+                doubleTapOn2Ms = 92L,
+                pulseOffMs = 215L,
+                pulseJitterMs = 22L,
                 presetId = "all_traffic_195",
-                presetName = "Ambush Rev 190ms"
+                presetName = "Combat-Surge ★"
             )
         )
     )
@@ -513,6 +525,7 @@ data class EngineStats(
     val pulsePhaseOn: Boolean = false,
     val autoGuardCooling: Boolean = false,
     val morphPhase: Int = 0,
+    val combatGear: Int = 0,
     val presetId: String = "normal",
     val presetName: String = "Normal",
     val remainingRecoverMs: Long = 0L,
@@ -557,6 +570,7 @@ data class EngineStats(
             pulsePhaseOn = obj.optBoolean("pulsePhaseOn", false),
             autoGuardCooling = obj.optBoolean("autoGuardCooling", false),
             morphPhase = obj.optInt("morphPhase", 0),
+            combatGear = obj.optInt("combatGear", 0),
             presetId = obj.optString("presetId", "normal"),
             presetName = obj.optString("presetName", "Normal"),
             remainingRecoverMs = obj.optLong("remainingRecoverMs", 0L),

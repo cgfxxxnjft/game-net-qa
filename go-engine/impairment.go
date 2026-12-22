@@ -41,7 +41,13 @@ type Config struct {
 	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
 	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
 	LayerPulseOnBase       bool    `json:"layerPulseOnBase"`       // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
-	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 4 distinct low-MS anti-adapt regimes every 12-18s (zero 0% cooling!)
+	DoubleTapOn2Ms         int64   `json:"doubleTapOn2Ms"`         // >0: fires a 2nd asymmetric drop clump right after DoubleTapGapMs (1-2 aim-assist break!)
+	DoubleTapGapMs         int64   `json:"doubleTapGapMs"`         // Tiny glimpse (e.g. 45-55ms) between 1st and 2nd drop clumps in Double-Tap mode
+	CombatSurgeMode        bool    `json:"combatSurgeMode"`        // 2-Gear Auto-Adaptive engine: stealth ~15% cruise walking -> instant full Double-Tap Surge in gunfights!
+	CruiseOnMs             int64   `json:"cruiseOnMs"`             // Gear 1 (walking) clump duration in ms (default 72ms)
+	CruiseOffMs            int64   `json:"cruiseOffMs"`            // Gear 1 (walking) spaced gap in ms (default 430ms -> ~15% stealth loss, never 0% naked!)
+	SurgeHoldMs            int64   `json:"surgeHoldMs"`            // Gear 2 hold duration after a combat trigger in ms (default 3200ms)
+	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes every 12-18s (zero 0% cooling!)
 	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
 	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
 	AsymmetricMode         bool    `json:"asymmetricMode"`         // Independent upload vs download latency/jitter/loss
@@ -61,7 +67,8 @@ type Stats struct {
 	BufferStallActive  bool    `json:"bufferStallActive"`
 	PulsePhaseOn       bool    `json:"pulsePhaseOn"`
 	AutoGuardCooling   bool    `json:"autoGuardCooling"`
-	MorphPhase         int     `json:"morphPhase"` // 0 = off, 1..4 = active continuous morph regime
+	MorphPhase         int     `json:"morphPhase"` // 0 = off, 1..3 = active continuous morph regime
+	CombatGear         int     `json:"combatGear"` // 0 = static preset, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE!)
 	PresetId           string  `json:"presetId"`
 	PresetName         string  `json:"presetName"`
 	RemainingRecoverMs int64   `json:"remainingRecoverMs"`
@@ -609,13 +616,44 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 	// Optional Packet Duplication (clones packet with a tiny 3-15ms offset).
 	shouldDup := cfg.DupPercent > 0 && p.rng.Float64() < (cfg.DupPercent/100.0)
 
-	// If effectively immediate and queue is empty and no dup, emit directly without heap overhead.
-	if !releaseAt.After(now) && len(p.heap) == 0 && !shouldDup {
+	// v1.3.4 Fast-Lane Fix: If the original packet has +0ms delay AND out-of-order is allowed (or heap is empty),
+	// emit the original packet immediately at true +0ms without waiting for drainLoop goroutine scheduling!
+	if !releaseAt.After(now) && (!cfg.PreserveOrder || len(p.heap) == 0) {
+		wakeDup := false
+		if shouldDup && len(p.heap) < maxQueuedPackets {
+			dupCopy := make([]byte, pktLen)
+			copy(dupCopy, pkt)
+			var dupOffset time.Duration
+			if !cfg.PreserveOrder {
+				dupOffset = time.Duration(18+p.rng.Intn(19)) * time.Millisecond
+			} else {
+				dupOffset = time.Duration(3+p.rng.Intn(13)) * time.Millisecond
+			}
+			dupRelease := now.Add(dupOffset)
+			if !maxRel.IsZero() && dupRelease.After(maxRel) {
+				dupRelease = maxRel
+			}
+			p.seq++
+			heap.Push(&p.heap, scheduledPacket{
+				data:       dupCopy,
+				enqueuedAt: now,
+				releaseAt:  dupRelease,
+				seq:        p.seq,
+				isDup:      true,
+			})
+			wakeDup = true
+		}
 		p.mu.Unlock()
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
 		p.emit(pkt)
+		if wakeDup {
+			select {
+			case p.wakeCh <- struct{}{}:
+			default:
+			}
+		}
 		return
 	}
 
@@ -795,21 +833,48 @@ func (p *ShaperPipe) drainLoop() {
 }
 
 // ImpairmentController coordinates upload/download shapers, exact millisecond auto-recovery,
-// randomized periodic micro-stall pulses, and live throughput + latency telemetry.
+// Double-Tap asymmetric stutter pulses, 2-Gear Combat-Surge adaptation, bug-free 3-Phase Morph,
+// and live throughput + latency telemetry.
 type ImpairmentController struct {
-	mu              sync.RWMutex
-	baseCfg         Config
-	cfg             Config
-	recoverTimer    *time.Timer
-	recoverDeadline time.Time
-	totalRecoverMs  int64
-	pulseTimer      *time.Timer
-	pulsePhaseOn    bool
-	morphTimer      *time.Timer
-	morphPhase      int
-	pulseRng        *rand.Rand
-	timerGen        uint64
-	onStateChange   func()
+	mu                 sync.RWMutex
+	baseCfg            Config
+	cfg                Config
+	recoverTimer       *time.Timer
+	recoverDeadline    time.Time
+	totalRecoverMs     int64
+	pulseTimer         *time.Timer
+	pulsePhaseOn       bool
+	pulseStep          int // 0..1 (standard) or 0..3 (Double-Tap: ON1 -> Glimpse -> ON2 -> Gap)
+	pulseGen           uint64
+	lastPulseOnEndedAt time.Time
+	morphTimer         *time.Timer
+	morphPhase         int
+	combatTimer        *time.Timer
+	combatGear         int // 0 = off, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE)
+	combatSurgeUntil   time.Time
+	combatSurgeStart   time.Time
+	combatRestUntil    time.Time
+	combatSoftCapCool  bool
+	pulseRng           *rand.Rand
+	timerGen           uint64
+	onStateChange      func()
+
+	// 100ms x 3 (300ms) self-calibrating combat traffic detector (protected by combatMu, NEVER nested with mu/rateMu)
+	combatMu       sync.Mutex
+	cWinIdx        int
+	cWinFilled     int
+	cSampleTicks   int
+	cWinUp         [3]uint64
+	cWinUpMed      [3]uint64
+	cWinUpLarge    [3]uint64
+	cWinDownBytes  [3]uint64
+	cLastUp        uint64
+	cLastUpMed     uint64
+	cLastUpLarge   uint64
+	cLastDownBytes uint64
+	cBaseUpPps     float64
+	cBaseDownBps   float64
+	cBaseSeeded    bool
 
 	Upload   *ShaperPipe
 	Download *ShaperPipe
@@ -883,6 +948,25 @@ func (c *ImpairmentController) resetDelayWindow() {
 	c.rateMu.Unlock()
 }
 
+func (c *ImpairmentController) resetCombatDetector() {
+	c.combatMu.Lock()
+	c.cWinIdx = 0
+	c.cWinFilled = 0
+	c.cSampleTicks = 0
+	c.cWinUp = [3]uint64{}
+	c.cWinUpMed = [3]uint64{}
+	c.cWinUpLarge = [3]uint64{}
+	c.cWinDownBytes = [3]uint64{}
+	c.cLastUp = c.Upload.udpSeenPkts.Load()
+	c.cLastUpMed = c.Upload.udpSizeMed.Load()
+	c.cLastUpLarge = c.Upload.udpSizeLarge.Load()
+	c.cLastDownBytes = c.Download.udpSeenBytes.Load()
+	c.cBaseUpPps = 0
+	c.cBaseDownBps = 0
+	c.cBaseSeeded = false
+	c.combatMu.Unlock()
+}
+
 func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.Duration {
 	durMs := baseMs
 	if jitterMs > 0 {
@@ -895,9 +979,9 @@ func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.D
 	return time.Duration(durMs) * time.Millisecond
 }
 
-// nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3):
+// nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3+):
 // Downward shrink is capped at -20% (never weak 25-45ms duds!), while upward punches get FULL +jitterMs
-// (e.g. 75ms +/-30ms swings wildly across 60..105ms — restores Pack v8 #7's unpredictable aim-break punches!).
+// (e.g. 75ms +/-30ms swings wildly across 60..105ms — restores unpredictable aim-break punches!).
 func (c *ImpairmentController) nextPulseOnDurLocked(baseMs, jitterMs int64) time.Duration {
 	if baseMs <= 0 {
 		return 25 * time.Millisecond
@@ -925,11 +1009,66 @@ func (c *ImpairmentController) nextPulseOnDurLocked(baseMs, jitterMs int64) time
 	return time.Duration(durMs) * time.Millisecond
 }
 
-// morphPhaseConfig builds one of 4 distinct continuous low-MS anti-adaptation regimes (v1.3.3).
-// ZERO 0% cooling pauses, ALL phases stay <= 32% loss and <= +9ms avg ping!
+// nextGlimpseDurLocked generates the short glimpse between Double-Tap ON #1 and ON #2 (+/-20%, min 25ms).
+func (c *ImpairmentController) nextGlimpseDurLocked(baseMs int64) time.Duration {
+	if baseMs <= 25 {
+		return 25 * time.Millisecond
+	}
+	jit := baseMs / 5
+	if jit < 4 {
+		jit = 4
+	}
+	return c.nextPulseDurLocked(baseMs, jit)
+}
+
+// combatGearConfig returns Gear 1 (Stealth ~15% Cruise, never 0% naked!) or Gear 2 (Full Double-Tap Surge!).
+func combatGearConfig(base Config, gear int) Config {
+	eff := base
+	eff.CombatSurgeMode = true
+	eff.MorphMode = false
+	eff.AutoGuardMaxLoss60s = 0
+	eff.AutoGuardResumeLoss60s = 0
+	if gear == 2 {
+		// Gear 2 (COMBAT SURGE): full preset Double-Tap / wild punches!
+		return eff
+	}
+	// Gear 1 (STEALTH CRUISE): light spaced punches (~14-16% loss, +0ms ping, keeps 60s server loss low!)
+	cruiseOn := base.CruiseOnMs
+	if cruiseOn <= 0 {
+		cruiseOn = 72
+	}
+	cruiseOff := base.CruiseOffMs
+	if cruiseOff <= 0 {
+		cruiseOff = 430
+	}
+	eff.Blackout = true
+	eff.BufferStall = false
+	eff.FlushReverse = false
+	eff.StallKeepLatest = 0
+	eff.PulseOnMs = cruiseOn
+	eff.PulseOffMs = cruiseOff
+	eff.PulseJitterMs = 22
+	eff.DoubleTapOn2Ms = 0
+	eff.DoubleTapGapMs = 0
+	eff.LayerPulseOnBase = false
+	eff.LatencyMs = 0
+	eff.JitterMs = 0
+	eff.BimodalJitter = false
+	eff.MaxAddedDelayMs = 0
+	eff.LossPercent = 0
+	eff.BurstCorrelation = 0
+	eff.DupPercent = 0
+	eff.WavePeriodMs = 0
+	eff.WavePeakMs = 0
+	return eff
+}
+
+// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.4).
+// Removes v1.3.3's weak Phase 4 (50ms slow hold) and useless GhostDup, keeping ALL 3 phases sharp (28-30% loss, +0..6ms ping)!
 func morphPhaseConfig(base Config, phase int) Config {
 	eff := base
 	eff.MorphMode = true
+	eff.CombatSurgeMode = false
 	eff.AutoGuardMaxLoss60s = 0
 	eff.AutoGuardResumeLoss60s = 0
 	eff.LatencyMs = 0
@@ -940,69 +1079,48 @@ func morphPhaseConfig(base Config, phase int) Config {
 	eff.PreserveOrder = false
 	eff.StallKeepLatest = 0
 	eff.AsymmetricMode = false
+	eff.BufferStall = false
+	eff.FlushReverse = false
+	eff.Blackout = true
+	eff.LossPercent = 0
+	eff.BurstCorrelation = 0
+	eff.DupPercent = 0
 
-	switch phase % 4 {
+	switch phase % 3 {
 	case 0:
-		// Phase 1: Wild Pack v8 #7 Punches (60..105ms ON / 150..210ms OFF, ~31% loss, +0ms ping)
-		eff.Blackout = true
-		eff.BufferStall = false
-		eff.FlushReverse = false
+		// Phase 1: Double-Tap Stutter (75ms DROP -> 48ms glimpse -> 85ms DROP -> 285ms gap, ~29% loss, +0ms ping!)
 		eff.PulseOnMs = 75
-		eff.PulseOffMs = 180
-		eff.PulseJitterMs = 30
+		eff.DoubleTapGapMs = 48
+		eff.DoubleTapOn2Ms = 85
+		eff.PulseOffMs = 285
+		eff.PulseJitterMs = 22
 		eff.LayerPulseOnBase = false
 		eff.BimodalJitter = false
 		eff.JitterMs = 0
 		eff.MaxAddedDelayMs = 0
-		eff.LossPercent = 0
-		eff.BurstCorrelation = 0
-		eff.DupPercent = 0
 	case 1:
-		// Phase 2: Micro-OOO Velocity Scramble + Clump (56..95ms ON + 26ms bimodal OOO in gap, ~29% loss, +6ms avg ping)
-		eff.Blackout = true
-		eff.BufferStall = false
-		eff.FlushReverse = false
-		eff.PulseOnMs = 70
+		// Phase 2: Wild Asymmetric Punches (62..106ms ON / 157..213ms OFF, ~30% loss, +0ms ping!)
+		eff.PulseOnMs = 78
+		eff.DoubleTapGapMs = 0
+		eff.DoubleTapOn2Ms = 0
 		eff.PulseOffMs = 185
-		eff.PulseJitterMs = 25
+		eff.PulseJitterMs = 28
+		eff.LayerPulseOnBase = false
+		eff.BimodalJitter = false
+		eff.JitterMs = 0
+		eff.MaxAddedDelayMs = 0
+	default:
+		// Phase 3: Rapid Tight-Gap + Light Micro-OOO (52..83ms ON / 147..183ms OFF + 24ms OOO, ~28% loss, +5ms avg ping!)
+		eff.PulseOnMs = 65
+		eff.DoubleTapGapMs = 0
+		eff.DoubleTapOn2Ms = 0
+		eff.PulseOffMs = 165
+		eff.PulseJitterMs = 18
 		eff.LayerPulseOnBase = true
 		eff.BimodalJitter = true
-		eff.JitterMs = 26
-		eff.SpikeProbPercent = 32
-		eff.MaxAddedDelayMs = 30
-		eff.LossPercent = 0
-		eff.BurstCorrelation = 0
-		eff.DupPercent = 0
-	case 2:
-		// Phase 3: Rapid Wild Clump + 25% Out-of-Order Ghost-Echo Clones (~30% loss, +0ms original ping)
-		eff.Blackout = true
-		eff.BufferStall = false
-		eff.FlushReverse = false
-		eff.PulseOnMs = 65
-		eff.PulseOffMs = 155
-		eff.PulseJitterMs = 20
-		eff.LayerPulseOnBase = true
-		eff.BimodalJitter = false
-		eff.JitterMs = 0
-		eff.MaxAddedDelayMs = 0
-		eff.LossPercent = 0
-		eff.BurstCorrelation = 0
-		eff.DupPercent = 25
-	default:
-		// Phase 4: Rapid 5.5x/sec Backwards Micro-Reverse Snap + 18% Drops + 15% Ghost Dup (~13% loss, +8ms avg ping)
-		eff.Blackout = false
-		eff.BufferStall = true
-		eff.FlushReverse = true
-		eff.PulseOnMs = 50
-		eff.PulseOffMs = 130
-		eff.PulseJitterMs = 20
-		eff.LayerPulseOnBase = true
-		eff.BimodalJitter = false
-		eff.JitterMs = 0
-		eff.MaxAddedDelayMs = 0
-		eff.LossPercent = 18
-		eff.BurstCorrelation = 25
-		eff.DupPercent = 15
+		eff.JitterMs = 24
+		eff.SpikeProbPercent = 28
+		eff.MaxAddedDelayMs = 26
 	}
 	return eff
 }
@@ -1012,9 +1130,68 @@ func (c *ImpairmentController) nextMorphDurLocked() time.Duration {
 	return time.Duration(12000+c.pulseRng.Int63n(6001)) * time.Millisecond
 }
 
+// startPulseLoopLocked cancels any prior pulse timer, increments pulseGen (preventing overlapping zombie timers!),
+// sets pulseStep / pulsePhaseOn cleanly, and arms the next togglePulse callback.
+func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
+	if c.pulseTimer != nil {
+		c.pulseTimer.Stop()
+		c.pulseTimer = nil
+	}
+	c.pulseGen++
+	pGen := c.pulseGen
+
+	if !c.cfg.Enabled || c.cfg.PulseOnMs <= 0 || c.cfg.PulseOffMs <= 0 {
+		c.pulseStep = 0
+		c.pulsePhaseOn = true
+		return
+	}
+
+	isDoubleTap := c.cfg.DoubleTapOn2Ms > 0 && c.cfg.DoubleTapGapMs > 0
+	numSteps := 2
+	if isDoubleTap {
+		numSteps = 4
+	}
+	step := startStep % numSteps
+	if step < 0 {
+		step = 0
+	}
+	c.pulseStep = step
+
+	var nextDur time.Duration
+	if !isDoubleTap {
+		if step == 0 {
+			c.pulsePhaseOn = true
+			nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
+		} else {
+			c.pulsePhaseOn = false
+			nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
+		}
+	} else {
+		switch step {
+		case 0:
+			c.pulsePhaseOn = true
+			nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
+		case 1:
+			c.pulsePhaseOn = false
+			nextDur = c.nextGlimpseDurLocked(c.cfg.DoubleTapGapMs)
+		case 2:
+			c.pulsePhaseOn = true
+			nextDur = c.nextPulseOnDurLocked(c.cfg.DoubleTapOn2Ms, c.cfg.PulseJitterMs)
+		default:
+			c.pulsePhaseOn = false
+			nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
+		}
+	}
+
+	c.pulseTimer = time.AfterFunc(nextDur, func() {
+		c.togglePulse(gen, pGen)
+	})
+}
+
 func (c *ImpairmentController) Stop() {
 	c.mu.Lock()
 	c.timerGen++
+	c.pulseGen++
 	if c.recoverTimer != nil {
 		c.recoverTimer.Stop()
 		c.recoverTimer = nil
@@ -1026,6 +1203,10 @@ func (c *ImpairmentController) Stop() {
 	if c.morphTimer != nil {
 		c.morphTimer.Stop()
 		c.morphTimer = nil
+	}
+	if c.combatTimer != nil {
+		c.combatTimer.Stop()
+		c.combatTimer = nil
 	}
 	c.mu.Unlock()
 	c.Upload.Stop()
@@ -1050,7 +1231,7 @@ func (c *ImpairmentController) GetConfigAndPulse() (Config, bool) {
 }
 
 // ApplyConfig updates active impairment parameters immediately and arms/cancels
-// both the exact millisecond auto-recovery timer and any repeating pulse/morph loop.
+// auto-recovery, Double-Tap pulse loops, 3-Phase Morph, and 2-Gear Combat-Surge monitoring.
 func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.Direction == "" {
 		cfg.Direction = "both"
@@ -1121,6 +1302,21 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.PulseJitterMs < 0 {
 		cfg.PulseJitterMs = 0
 	}
+	if cfg.DoubleTapOn2Ms < 0 {
+		cfg.DoubleTapOn2Ms = 0
+	}
+	if cfg.DoubleTapGapMs < 0 {
+		cfg.DoubleTapGapMs = 0
+	}
+	if cfg.CruiseOnMs < 0 {
+		cfg.CruiseOnMs = 0
+	}
+	if cfg.CruiseOffMs < 0 {
+		cfg.CruiseOffMs = 0
+	}
+	if cfg.SurgeHoldMs < 0 {
+		cfg.SurgeHoldMs = 0
+	}
 	if cfg.AutoGuardMaxLoss60s < 0 {
 		cfg.AutoGuardMaxLoss60s = 0
 	}
@@ -1134,17 +1330,33 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		cfg.AutoGuardResumeLoss60s = 90
 	}
 
+	// Reset combat traffic detector BEFORE acquiring c.mu (strict lock discipline).
+	if cfg.Enabled && cfg.CombatSurgeMode {
+		c.resetCombatDetector()
+	}
+
 	c.mu.Lock()
 	wasEnabled := c.cfg.Enabled
 	prevPresetId := c.cfg.PresetId
 	prevBufferStall := c.cfg.BufferStall
 	prevBlackout := c.cfg.Blackout
 	prevMorph := c.baseCfg.MorphMode
+	prevCombat := c.baseCfg.CombatSurgeMode
 
 	c.baseCfg = cfg
 	c.morphPhase = 0
+	c.combatGear = 0
+	c.combatSurgeUntil = time.Time{}
+	c.combatSurgeStart = time.Time{}
+	c.combatRestUntil = time.Time{}
+	c.combatSoftCapCool = false
+	c.lastPulseOnEndedAt = time.Time{}
+
 	effectiveCfg := cfg
-	if cfg.Enabled && cfg.MorphMode {
+	if cfg.Enabled && cfg.CombatSurgeMode {
+		c.combatGear = 1
+		effectiveCfg = combatGearConfig(cfg, 1)
+	} else if cfg.Enabled && cfg.MorphMode {
 		effectiveCfg = morphPhaseConfig(cfg, 0)
 	}
 	c.cfg = effectiveCfg
@@ -1159,17 +1371,16 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		c.recoverTimer.Stop()
 		c.recoverTimer = nil
 	}
-	if c.pulseTimer != nil {
-		c.pulseTimer.Stop()
-		c.pulseTimer = nil
-	}
 	if c.morphTimer != nil {
 		c.morphTimer.Stop()
 		c.morphTimer = nil
 	}
+	if c.combatTimer != nil {
+		c.combatTimer.Stop()
+		c.combatTimer = nil
+	}
 	c.recoverDeadline = time.Time{}
 	c.totalRecoverMs = 0
-	c.pulsePhaseOn = true
 
 	if effectiveCfg.Enabled && effectiveCfg.AutoRecoverMs > 0 {
 		dur := time.Duration(effectiveCfg.AutoRecoverMs) * time.Millisecond
@@ -1180,15 +1391,13 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		})
 	}
 
-	if effectiveCfg.Enabled && effectiveCfg.PulseOnMs > 0 && effectiveCfg.PulseOffMs > 0 {
-		c.pulsePhaseOn = true
-		dur := c.nextPulseOnDurLocked(effectiveCfg.PulseOnMs, effectiveCfg.PulseJitterMs)
-		c.pulseTimer = time.AfterFunc(dur, func() {
-			c.togglePulse(gen)
-		})
-	}
+	c.startPulseLoopLocked(gen, 0)
 
-	if cfg.Enabled && cfg.MorphMode {
+	if cfg.Enabled && cfg.CombatSurgeMode {
+		c.combatTimer = time.AfterFunc(100*time.Millisecond, func() {
+			c.evalCombatSurge(gen)
+		})
+	} else if cfg.Enabled && cfg.MorphMode {
 		dur := c.nextMorphDurLocked()
 		c.morphTimer = time.AfterFunc(dur, func() {
 			c.rotateMorphPhase(gen)
@@ -1199,7 +1408,8 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	c.mu.Unlock()
 
 	presetChanged := (wasEnabled != effectiveCfg.Enabled) || (effectiveCfg.PresetId != prevPresetId) ||
-		(effectiveCfg.BufferStall != prevBufferStall) || (effectiveCfg.Blackout != prevBlackout) || (cfg.MorphMode != prevMorph)
+		(effectiveCfg.BufferStall != prevBufferStall) || (effectiveCfg.Blackout != prevBlackout) ||
+		(cfg.MorphMode != prevMorph) || (cfg.CombatSurgeMode != prevCombat)
 
 	// Flush held & queued packets both on turning OFF and when switching presets/modes live!
 	if wasEnabled && presetChanged {
@@ -1216,6 +1426,195 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	}
 }
 
+// evalCombatSurge runs every 100ms in 2-Gear Combat-Surge Mode.
+// Self-calibrates to ANY server tick rate (28/s or 40/s), keeps 60s rolling loss low in Gear 1 (~15% stealth),
+// and snaps INSTANTLY (<100ms) into Gear 2 (Double-Tap Surge) when a gunfight starts!
+func (c *ImpairmentController) evalCombatSurge(gen uint64) {
+	now := time.Now()
+
+	// 1. Update rolling 60s loss first (rateMu only, never nested with mu).
+	c.rateMu.Lock()
+	_, seen60 := c.updateRollingLossLocked(now)
+	rolling60 := c.rollingLoss60s
+	c.rateMu.Unlock()
+
+	// 2. Sample 100ms deltas into 3-slot (300ms) sliding combat window (combatMu only).
+	curUp := c.Upload.udpSeenPkts.Load()
+	curUpMed := c.Upload.udpSizeMed.Load()
+	curUpLarge := c.Upload.udpSizeLarge.Load()
+	curDownBytes := c.Download.udpSeenBytes.Load()
+
+	c.combatMu.Lock()
+	var dUp, dMed, dLarge, dDownB uint64
+	if curUp >= c.cLastUp {
+		dUp = curUp - c.cLastUp
+	}
+	if curUpMed >= c.cLastUpMed {
+		dMed = curUpMed - c.cLastUpMed
+	}
+	if curUpLarge >= c.cLastUpLarge {
+		dLarge = curUpLarge - c.cLastUpLarge
+	}
+	if curDownBytes >= c.cLastDownBytes {
+		dDownB = curDownBytes - c.cLastDownBytes
+	}
+	c.cLastUp = curUp
+	c.cLastUpMed = curUpMed
+	c.cLastUpLarge = curUpLarge
+	c.cLastDownBytes = curDownBytes
+
+	idx := c.cWinIdx
+	c.cWinUp[idx] = dUp
+	c.cWinUpMed[idx] = dMed
+	c.cWinUpLarge[idx] = dLarge
+	c.cWinDownBytes[idx] = dDownB
+	c.cWinIdx = (idx + 1) % 3
+	if c.cWinFilled < 3 {
+		c.cWinFilled++
+	}
+	c.cSampleTicks++
+
+	var sumUp, sumMed, sumLarge, sumDownB uint64
+	for i := 0; i < c.cWinFilled; i++ {
+		sumUp += c.cWinUp[i]
+		sumMed += c.cWinUpMed[i]
+		sumLarge += c.cWinUpLarge[i]
+		sumDownB += c.cWinDownBytes[i]
+	}
+	winSec := float64(c.cWinFilled) * 0.10
+	instUpPps := float64(sumUp) / winSec
+	instDownBps := float64(sumDownB) / winSec
+	inMatch := instUpPps >= 28.0
+
+	// First evaluate triggers against current walking baseline!
+	upTrigger := false
+	downTrigger := false
+	sizeEnterTrigger := false
+	sizeHoldTrigger := false
+
+	if inMatch {
+		// Trigger B (size burst) with enter vs hold hysteresis (verified via binomial math on 922 real slices!):
+		// Walking >130B is ~4% (~0.7 pkts/300ms) and >=85B is ~27% (~4.9 pkts/300ms);
+		// Enter requires >=4 (>130B) or >=10 (>=85B) (<1% false rate walking), while Hold keeps Gear 2 locked during gunfights!
+		if sumLarge >= 4 || (sumMed+sumLarge) >= 10 {
+			sizeEnterTrigger = true
+		}
+		if sumLarge >= 3 || (sumMed+sumLarge) >= 9 {
+			sizeHoldTrigger = true
+		}
+		if c.cBaseSeeded {
+			// Trigger A (Upload rate burst): +16% or +8.5 pps above THIS server's normal walking Up rate!
+			upThresh := c.cBaseUpPps * 1.16
+			if alt := c.cBaseUpPps + 8.5; alt > upThresh {
+				upThresh = alt
+			}
+			if instUpPps >= upThresh {
+				upTrigger = true
+			}
+			// Trigger C (Enemy shoots first — Download burst): +45% above THIS server's normal Down Kbps & >=48 Kbps!
+			if instDownBps >= c.cBaseDownBps*1.45 && instDownBps >= 6000.0 {
+				downTrigger = true
+			}
+		}
+
+		// Update self-calibrating EMA baseline slowly so fights don't distort walking averages.
+		if !c.cBaseSeeded {
+			c.cBaseUpPps = instUpPps
+			if instDownBps > 3000.0 {
+				c.cBaseDownBps = instDownBps
+			} else {
+				c.cBaseDownBps = 4000.0
+			}
+			c.cBaseSeeded = true
+		} else {
+			alpha := 0.025
+			if upTrigger || sizeEnterTrigger || downTrigger {
+				alpha = 0.004
+			} else if c.cSampleTicks < 12 {
+				alpha = 0.25
+			}
+			c.cBaseUpPps = c.cBaseUpPps*(1.0-alpha) + instUpPps*alpha
+			if instDownBps > 1500.0 {
+				c.cBaseDownBps = c.cBaseDownBps*(1.0-alpha) + instDownBps*alpha
+			}
+		}
+	}
+	c.combatMu.Unlock()
+
+	combatEnter := inMatch && (upTrigger || sizeEnterTrigger || downTrigger)
+	combatHold := inMatch && (upTrigger || sizeHoldTrigger || downTrigger)
+
+	// 3. Apply Gear 1 <-> Gear 2 transition + Instant-Snap under c.mu.
+	c.mu.Lock()
+	if c.timerGen != gen || !c.baseCfg.Enabled || !c.baseCfg.CombatSurgeMode {
+		c.mu.Unlock()
+		return
+	}
+
+	// Re-arm next 100ms tick cleanly.
+	c.combatTimer = time.AfterFunc(100*time.Millisecond, func() {
+		c.evalCombatSurge(gen)
+	})
+
+	// Soft 60s rolling-loss ceiling: if sustained chaos ever pushes L60 >= 29%, gracefully hold Gear 1 (~15% stealth,
+	// NEVER 0% naked!) until L60 drops back <= 25% so server adaptation & 35%+ bullet cliff stay locked out!
+	if !c.combatSoftCapCool && seen60 >= 120 && rolling60 >= 29.0 {
+		c.combatSoftCapCool = true
+	} else if c.combatSoftCapCool && rolling60 <= 25.0 {
+		c.combatSoftCapCool = false
+	}
+
+	holdMs := c.baseCfg.SurgeHoldMs
+	if holdMs <= 0 {
+		holdMs = 3200
+	}
+	holdDur := time.Duration(holdMs) * time.Millisecond
+	const maxContinuousSurge = 8 * time.Second
+	const safetyBreath = 2500 * time.Millisecond
+
+	gearChanged := false
+	if c.combatGear == 1 {
+		canSurge := !c.combatSoftCapCool && (c.combatRestUntil.IsZero() || !now.Before(c.combatRestUntil))
+		if combatEnter && canSurge {
+			c.combatGear = 2
+			c.combatSurgeStart = now
+			c.combatSurgeUntil = now.Add(holdDur)
+			c.cfg = combatGearConfig(c.baseCfg, 2)
+			// INSTANT-SNAP ON COMBAT ENTRY: cancel Gear 1's long wait and fire ON #1 immediately (<1ms)
+			// unless a drop JUST ended <150ms ago (in which case start with the short glimpse -> ON #2 to avoid gluing a 180ms freeze!).
+			if !c.pulsePhaseOn && (c.lastPulseOnEndedAt.IsZero() || now.Sub(c.lastPulseOnEndedAt) >= 150*time.Millisecond) {
+				c.startPulseLoopLocked(gen, 0)
+			} else {
+				c.startPulseLoopLocked(gen, 1)
+			}
+			gearChanged = true
+		}
+	} else if c.combatGear == 2 {
+		if combatHold && !c.combatSoftCapCool && now.Sub(c.combatSurgeStart) < maxContinuousSurge {
+			c.combatSurgeUntil = now.Add(holdDur)
+		}
+		hitMaxDur := now.Sub(c.combatSurgeStart) >= maxContinuousSurge
+		expired := now.After(c.combatSurgeUntil)
+		if !inMatch || expired || hitMaxDur || c.combatSoftCapCool {
+			c.combatGear = 1
+			c.cfg = combatGearConfig(c.baseCfg, 1)
+			if hitMaxDur {
+				c.combatRestUntil = now.Add(safetyBreath)
+			}
+			// Return cleanly to Gear 1 starting with OFF gap so exiting Gear 2 doesn't glue another drop immediately.
+			c.startPulseLoopLocked(gen, 1)
+			gearChanged = true
+		}
+	}
+
+	cb := c.onStateChange
+	c.mu.Unlock()
+
+	if gearChanged && cb != nil {
+		cb()
+	}
+}
+
 func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	c.mu.Lock()
 	if c.timerGen != gen || !c.baseCfg.Enabled || !c.baseCfg.MorphMode {
@@ -1224,21 +1623,14 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	}
 	prevWasStall := c.cfg.BufferStall
 	prevReverse := c.cfg.FlushReverse
-	c.morphPhase = (c.morphPhase + 1) % 4
+	c.morphPhase = (c.morphPhase + 1) % 3
 	nextCfg := morphPhaseConfig(c.baseCfg, c.morphPhase)
 	c.cfg = nextCfg
 
-	if c.pulseTimer != nil {
-		c.pulseTimer.Stop()
-		c.pulseTimer = nil
-	}
-	c.pulsePhaseOn = true
-	if nextCfg.PulseOnMs > 0 && nextCfg.PulseOffMs > 0 {
-		dur := c.nextPulseOnDurLocked(nextCfg.PulseOnMs, nextCfg.PulseJitterMs)
-		c.pulseTimer = time.AfterFunc(dur, func() {
-			c.togglePulse(gen)
-		})
-	}
+	// v1.3.4 CRITICAL FIX: startPulseLoopLocked increments c.pulseGen++,
+	// making overlapping zombie togglePulse timers (which caused 61% drop explosions in v1.3.3) IMPOSSIBLE!
+	c.startPulseLoopLocked(gen, 0)
+
 	morphDur := c.nextMorphDurLocked()
 	c.morphTimer = time.AfterFunc(morphDur, func() {
 		c.rotateMorphPhase(gen)
@@ -1255,30 +1647,31 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	}
 }
 
-func (c *ImpairmentController) togglePulse(gen uint64) {
+func (c *ImpairmentController) togglePulse(gen, pGen uint64) {
 	c.mu.Lock()
-	if c.timerGen != gen || !c.cfg.Enabled || c.cfg.PulseOnMs <= 0 || c.cfg.PulseOffMs <= 0 {
+	if c.timerGen != gen || c.pulseGen != pGen || !c.cfg.Enabled || c.cfg.PulseOnMs <= 0 || c.cfg.PulseOffMs <= 0 {
 		c.mu.Unlock()
 		return
 	}
-	c.pulsePhaseOn = !c.pulsePhaseOn
-	nowOn := c.pulsePhaseOn
+	wasOn := c.pulsePhaseOn
 	keepLatest := c.cfg.StallKeepLatest
 	flushReverse := c.cfg.FlushReverse
-	var nextDur time.Duration
-	if nowOn {
-		nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
-	} else {
-		nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
+	isDoubleTap := c.cfg.DoubleTapOn2Ms > 0 && c.cfg.DoubleTapGapMs > 0
+	numSteps := 2
+	if isDoubleTap {
+		numSteps = 4
 	}
-	c.pulseTimer = time.AfterFunc(nextDur, func() {
-		c.togglePulse(gen)
-	})
+	nextStep := (c.pulseStep + 1) % numSteps
+	c.startPulseLoopLocked(gen, nextStep)
+	nowOn := c.pulsePhaseOn
+	if wasOn && !nowOn {
+		c.lastPulseOnEndedAt = time.Now()
+	}
 	cb := c.onStateChange
 	c.mu.Unlock()
 
 	// When exiting a Hold-and-Dump / Keep-Latest / Reverse-Flush stall pulse, release held packets!
-	if !nowOn {
+	if wasOn && !nowOn {
 		c.Upload.FlushHeld(keepLatest, flushReverse)
 		c.Download.FlushHeld(keepLatest, flushReverse)
 	}
@@ -1299,6 +1692,9 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	c.cfg.Blackout = false
 	c.cfg.BufferStall = false
 	c.pulsePhaseOn = true
+	c.pulseStep = 0
+	c.pulseGen++
+	c.combatGear = 0
 	c.autoGuardCooling.Store(false)
 	c.recoverTimer = nil
 	if c.pulseTimer != nil {
@@ -1308,6 +1704,10 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	if c.morphTimer != nil {
 		c.morphTimer.Stop()
 		c.morphTimer = nil
+	}
+	if c.combatTimer != nil {
+		c.combatTimer.Stop()
+		c.combatTimer = nil
 	}
 	c.recoverDeadline = time.Time{}
 	c.totalRecoverMs = 0
@@ -1323,48 +1723,12 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	}
 }
 
-func (c *ImpairmentController) SnapshotStats(running bool) Stats {
-	c.mu.RLock()
-	cfg := c.cfg
-	baseMorph := c.baseCfg.Enabled && c.baseCfg.MorphMode
-	morphPhase := 0
-	if baseMorph {
-		morphPhase = (c.morphPhase % 4) + 1
-	}
-	deadline := c.recoverDeadline
-	totalMs := c.totalRecoverMs
-	pulseOn := c.pulsePhaseOn
-	c.mu.RUnlock()
-
-	var remMs int64
-	if cfg.Enabled && !deadline.IsZero() {
-		rem := time.Until(deadline).Milliseconds()
-		if rem > 0 {
-			remMs = rem
-		}
-	}
-
-	bytesUp := c.Upload.bytesPassed.Load()
-	bytesDown := c.Download.bytesPassed.Load()
+// updateRollingLossLocked updates the 1-second 60-slot rolling upload loss ring buffer.
+// Caller MUST hold c.rateMu. Returns (seen30, seen60).
+func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, uint64) {
 	udpUpPkts := c.Upload.udpSeenPkts.Load()
-	udpDownPkts := c.Download.udpSeenPkts.Load()
-	udpUpBytes := c.Upload.udpSeenBytes.Load()
-	tcpUpPkts := c.Upload.tcpSeenPkts.Load()
-	tcpUpBytes := c.Upload.tcpSeenBytes.Load()
 	droppedUp := c.Upload.packetsDropped.Load()
 
-	c.rateMu.Lock()
-	now := time.Now()
-	dt := now.Sub(c.lastSampleAt).Seconds()
-	if dt >= 0.12 {
-		c.upKbps = float64(bytesUp-c.lastBytesUp) * 8.0 / 1000.0 / dt
-		c.downKbps = float64(bytesDown-c.lastBytesDown) * 8.0 / 1000.0 / dt
-		c.lastBytesUp = bytesUp
-		c.lastBytesDown = bytesDown
-		c.lastSampleAt = now
-	}
-
-	// Update real 1-second 60-slot rolling upload loss ring buffer (tracks BOTH active and Normal rest!)
 	sec := now.Unix()
 	slot := int(sec % 60)
 	if slot < 0 {
@@ -1415,6 +1779,55 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	} else {
 		c.rollingLoss60s = 0.0
 	}
+	return seen30, seen60
+}
+
+func (c *ImpairmentController) SnapshotStats(running bool) Stats {
+	c.mu.RLock()
+	cfg := c.cfg
+	baseMorph := c.baseCfg.Enabled && c.baseCfg.MorphMode && !c.baseCfg.CombatSurgeMode
+	morphPhase := 0
+	if baseMorph {
+		morphPhase = (c.morphPhase % 3) + 1
+	}
+	combatGear := 0
+	if c.baseCfg.Enabled && c.baseCfg.CombatSurgeMode {
+		combatGear = c.combatGear
+	}
+	deadline := c.recoverDeadline
+	totalMs := c.totalRecoverMs
+	pulseOn := c.pulsePhaseOn
+	c.mu.RUnlock()
+
+	var remMs int64
+	if cfg.Enabled && !deadline.IsZero() {
+		rem := time.Until(deadline).Milliseconds()
+		if rem > 0 {
+			remMs = rem
+		}
+	}
+
+	bytesUp := c.Upload.bytesPassed.Load()
+	bytesDown := c.Download.bytesPassed.Load()
+	udpUpPkts := c.Upload.udpSeenPkts.Load()
+	udpDownPkts := c.Download.udpSeenPkts.Load()
+	udpUpBytes := c.Upload.udpSeenBytes.Load()
+	tcpUpPkts := c.Upload.tcpSeenPkts.Load()
+	tcpUpBytes := c.Upload.tcpSeenBytes.Load()
+	droppedUp := c.Upload.packetsDropped.Load()
+
+	c.rateMu.Lock()
+	now := time.Now()
+	dt := now.Sub(c.lastSampleAt).Seconds()
+	if dt >= 0.12 {
+		c.upKbps = float64(bytesUp-c.lastBytesUp) * 8.0 / 1000.0 / dt
+		c.downKbps = float64(bytesDown-c.lastBytesDown) * 8.0 / 1000.0 / dt
+		c.lastBytesUp = bytesUp
+		c.lastBytesDown = bytesDown
+		c.lastSampleAt = now
+	}
+
+	_, seen60 := c.updateRollingLossLocked(now)
 
 	diagDt := now.Sub(c.lastDiagAt).Seconds()
 	if diagDt >= 0.45 {
@@ -1462,7 +1875,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.lastDiagAt = now
 	}
 
-	// Evaluate Auto-Guard Anti-Adapt Hysteresis (hands-free 0%-drop cooling before hitting the red wall!)
+	// Evaluate Auto-Guard Anti-Adapt Hysteresis (kept off on v1.3.4 continuous presets, supported for custom use).
 	if cfg.Enabled && cfg.AutoGuardMaxLoss60s > 0 {
 		resumeCap := cfg.AutoGuardResumeLoss60s
 		if resumeCap <= 0 || resumeCap >= cfg.AutoGuardMaxLoss60s {
@@ -1473,7 +1886,6 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		} else if c.autoGuardHeatCool && c.rollingLoss60s <= resumeCap {
 			c.autoGuardHeatCool = false
 		}
-		// Pause drops during lobby / respawn / idle (<25 pps) so rolling budget is never wasted out of combat.
 		idleCool := c.udpUpPps > 0 && c.udpUpPps < 25.0
 		c.autoGuardCooling.Store(c.autoGuardHeatCool || idleCool)
 	} else {
@@ -1506,6 +1918,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		PulsePhaseOn:       cfg.Enabled && !cooling && pulseOn,
 		AutoGuardCooling:   cfg.Enabled && cooling,
 		MorphPhase:         morphPhase,
+		CombatGear:         combatGear,
 		PresetId:           cfg.PresetId,
 		PresetName:         cfg.PresetName,
 		RemainingRecoverMs: remMs,

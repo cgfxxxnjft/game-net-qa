@@ -448,19 +448,34 @@ fun DashboardTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             val heatColor = when {
-                                stats.rollingLoss60s >= 25.0 -> AccentRed
-                                stats.rollingLoss60s >= 15.0 -> AccentAmber
+                                stats.rollingLoss60s >= 36.0 -> AccentRed
+                                stats.rollingLoss60s >= 25.0 -> AccentAmber
                                 else -> AccentGreen
                             }
                             val heatLabel = when {
-                                stats.rollingLoss60s >= 25.0 -> "RED (Rest)"
-                                stats.rollingLoss60s >= 15.0 -> "YELLOW"
-                                else -> "GREEN"
+                                stats.rollingLoss60s >= 36.0 -> "CLIFF!"
+                                stats.rollingLoss60s >= 25.0 -> "ACTIVE"
+                                else -> "SAFE"
+                            }
+                            val modeLabel = when {
+                                stats.combatGear == 2 -> "⚡ GEAR 2"
+                                stats.combatGear == 1 -> "G1 CRUISE"
+                                stats.morphPhase in 1..3 -> "MORPH M${stats.morphPhase}"
+                                stats.autoGuardCooling -> "COOLING"
+                                stats.impairmentActive -> "ARMED"
+                                else -> "OFF"
+                            }
+                            val modeColor = when {
+                                stats.combatGear == 2 -> AccentAmber
+                                stats.combatGear == 1 -> AccentBlue
+                                stats.morphPhase in 1..3 -> AccentPurple
+                                stats.autoGuardCooling -> AccentBlue
+                                else -> TextMuted
                             }
                             MetricTile(
                                 "Loss 30s",
                                 String.format(java.util.Locale.US, "%.0f%%", stats.rollingLoss30s),
-                                if (stats.rollingLoss30s >= 25.0) AccentRed else AccentBlue
+                                if (stats.rollingLoss30s >= 36.0) AccentRed else AccentBlue
                             )
                             MetricTile(
                                 "Loss 60s",
@@ -468,11 +483,7 @@ fun DashboardTab(
                                 heatColor
                             )
                             MetricTile("Heat Zone", heatLabel, heatColor)
-                            MetricTile(
-                                "Auto-Guard",
-                                if (stats.autoGuardCooling) "COOLING" else if (stats.impairmentActive) "ARMED" else "OFF",
-                                if (stats.autoGuardCooling) AccentBlue else TextMuted
-                            )
+                            MetricTile("Engine Mode", modeLabel, modeColor)
                         }
                     }
                 }

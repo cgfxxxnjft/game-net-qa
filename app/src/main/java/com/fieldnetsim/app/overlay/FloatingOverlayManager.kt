@@ -823,29 +823,38 @@ class FloatingOverlayManager(
 
         val loss60Int = stats.rollingLoss60s.toInt().coerceIn(0, 100)
         val isDangerLoss = stats.rollingLoss60s >= 36.0
-        val morphTag = if (stats.morphPhase in 1..4) "M${stats.morphPhase} • " else ""
+        val modeTag = when {
+            stats.combatGear == 2 -> "⚡G2 • "
+            stats.combatGear == 1 -> "G1 • "
+            stats.morphPhase in 1..3 -> "M${stats.morphPhase} • "
+            else -> ""
+        }
         val activeColor = when {
-            stats.autoGuardCooling -> 0xFF38BDF8.toInt() // Cool blue only if Auto-Guard cooling
-            isDangerLoss -> 0xFFEF4444.toInt()          // RED ONLY if crossing 36%+ shot-eating cliff!
-            stats.morphPhase in 1..4 -> 0xFFA855F7.toInt() // Purple for live Continuous Morph!
-            else -> 0xFFF59E0B.toInt()                  // Clean Amber for normal continuous active
+            stats.autoGuardCooling -> 0xFF38BDF8.toInt()     // Cool blue only if Auto-Guard cooling
+            isDangerLoss -> 0xFFEF4444.toInt()              // RED ONLY if crossing 36%+ shot-eating cliff!
+            stats.combatGear == 2 -> 0xFFF97316.toInt()     // Bright Orange for live Combat-Surge Gear 2!
+            stats.combatGear == 1 -> 0xFF06B6D4.toInt()     // Stealth Cyan for Combat-Surge Gear 1 Cruise!
+            stats.morphPhase in 1..3 -> 0xFFA855F7.toInt()  // Purple for live 3-Phase Continuous Morph!
+            else -> 0xFFF59E0B.toInt()                      // Clean Amber for normal continuous active
         }
         val activeTextColor = when {
             stats.autoGuardCooling -> 0xFF7DD3FC.toInt()
             isDangerLoss -> 0xFFFCA5A5.toInt()
-            stats.morphPhase in 1..4 -> 0xFFE9D5FF.toInt()
+            stats.combatGear == 2 -> 0xFFFED7AA.toInt()
+            stats.combatGear == 1 -> 0xFFA5F3FC.toInt()
+            stats.morphPhase in 1..3 -> 0xFFE9D5FF.toInt()
             else -> 0xFFFDE68A.toInt()
         }
 
         val activeSubText = when {
-            holdMode && holdSessionActive -> "${morphTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
+            holdMode && holdSessionActive -> "${modeTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
             stats.autoGuardCooling -> "L60:${loss60Int}% • COOLING"
             stats.remainingRecoverMs > 0 -> {
                 val rem = if (stats.remainingRecoverMs < 1000L) "${stats.remainingRecoverMs}ms"
                 else String.format("%.1fs", stats.remainingRecoverMs / 1000.0)
-                "${morphTag}L60:${loss60Int}% • $rem"
+                "${modeTag}L60:${loss60Int}% • $rem"
             }
-            stats.impairmentActive -> "${morphTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
+            stats.impairmentActive -> "${modeTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
             else -> "L60:${loss60Int}% • OFF"
         }
 
@@ -854,7 +863,9 @@ class FloatingOverlayManager(
                 val fill = when {
                     stats.autoGuardCooling -> 0xF00B1D36.toInt()
                     isDangerLoss -> 0xF02B0B0E.toInt()
-                    stats.morphPhase in 1..4 -> 0xF01F1033.toInt()
+                    stats.combatGear == 2 -> 0xF02E1405.toInt()
+                    stats.combatGear == 1 -> 0xF006222B.toInt()
+                    stats.morphPhase in 1..3 -> 0xF01F1033.toInt()
                     else -> 0xF0261A07.toInt()
                 }
                 pillDot?.background = circleBg(activeColor)
@@ -895,7 +906,7 @@ class FloatingOverlayManager(
                     deckStatusText?.setTextColor(0xFF38BDF8.toInt())
                 }
                 stats.impairmentActive -> {
-                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • ${morphTag}L60:${loss60Int}%"
+                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • ${modeTag}L60:${loss60Int}%"
                     deckStatusText?.setTextColor(activeColor)
                 }
                 else -> {

@@ -7,7 +7,7 @@ class SimPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("gamenetqa_prefs", Context.MODE_PRIVATE)
 
     fun getSelectedPresetId(): String =
-        prefs.getString(KEY_PRESET_ID, "smooth_desync_med") ?: "smooth_desync_med"
+        prefs.getString(KEY_PRESET_ID, "all_traffic_195") ?: "all_traffic_195"
 
     fun setSelectedPresetId(id: String) {
         prefs.edit().putString(KEY_PRESET_ID, id).apply()

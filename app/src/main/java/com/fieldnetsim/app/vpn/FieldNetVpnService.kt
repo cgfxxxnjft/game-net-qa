@@ -455,11 +455,24 @@ class FieldNetVpnService : VpnService() {
         }.getOrDefault(0.0)
     }
 
+    @Volatile
+    private var cachedProbeHosts = mutableMapOf<String, Pair<java.net.InetAddress, Long>>()
+
     private fun measureTcpConnectMs(host: String, port: Int): Int {
         return runCatching {
+            val nowMs = System.currentTimeMillis()
+            val cached = synchronized(cachedProbeHosts) { cachedProbeHosts[host] }
+            val addr = if (cached != null && nowMs - cached.second < 300_000L) {
+                cached.first
+            } else {
+                val resolved = java.net.InetAddress.getByName(host)
+                synchronized(cachedProbeHosts) { cachedProbeHosts[host] = resolved to nowMs }
+                resolved
+            }
+            // Start timer AFTER DNS resolution so EU ping shows true transatlantic RTT (zero fake DNS TTL spikes!)
             val startNs = System.nanoTime()
             Socket().use { sock ->
-                sock.connect(InetSocketAddress(host, port), 2500)
+                sock.connect(InetSocketAddress(addr, port), 2500)
             }
             ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceIn(1, 5000)
         }.getOrDefault(-1)
