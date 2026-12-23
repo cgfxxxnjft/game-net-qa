@@ -1739,6 +1739,133 @@ func TestSimulatePackV17AllSevenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSimulateRestoredClassicSlots8And9Real60Pps(t *testing.T) {
+	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)   // 52B
+	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46)  // 74B
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)    // 104B
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108)  // 136B
+	pickMatchPkt := func(i int) []byte {
+		r := (i * 37) % 100
+		switch {
+		case r < 55:
+			return pktTiny
+		case r < 68:
+			return pktSmall
+		case r < 93:
+			return pktMed
+		default:
+			return pktLarge
+		}
+	}
+
+	presets := []struct {
+		label       string
+		cfg         Config
+		expectMaxMs int
+	}{
+		{
+			label: "#8 EXACT Pack v15 #6 Pure-0ms ★ (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				MorphMode: true, MorphStyle: "pure0ms", ServerAdaptive: true,
+				PresetId: "classic_v15_6_pure0ms", PresetName: "Exact v15 #6 Pure0",
+			},
+			expectMaxMs: 1,
+		},
+		{
+			label: "#9 EXACT Pack v14 #4 Morph ★ (<=130B, +2ms, Fixed 12-18s)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				MorphMode: true, MorphStyle: "classic", ServerAdaptive: false,
+				PresetId: "classic_v14_4_morph", PresetName: "Exact v14 #4 Morph",
+			},
+			expectMaxMs: 4,
+		},
+	}
+
+	for _, srv := range []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{label: "Fast42/s", downMod: 10, downLimit: 7},
+		{label: "Slow28/s", downMod: 15, downLimit: 7},
+	} {
+		for _, ps := range presets {
+			var largeSent, largePass atomic.Int64
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					}
+				},
+				func(pkt []byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
+
+			const totalPkts = 240 // 4.0s @ 60pps
+			var avgDelaySum, avgDelaySamples, peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
+				if i == 80 || i == 160 {
+					ctrl.mu.Lock()
+					nextP := (ctrl.morphPhase + 1) % 3
+					ctrl.morphPhase = nextP
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, nextP)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 1)
+					ctrl.mu.Unlock()
+				}
+				cfg, pulse := ctrl.GetConfigAndPulse()
+				pkt := pickMatchPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				}
+				ctrl.Upload.Submit(pkt, cfg, pulse)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.Submit(pktDown, cfg, pulse)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
+			}
+			time.Sleep(60 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM RESTORED %s] %-58s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | Scale=%d%% | >130B=%d/%d",
+				srv.label, ps.label, lossPct, st.PacketsDroppedUp, totalPkts, avgDelay, peakDelayMax, st.ServerScalePct,
+				largePass.Load(), largeSent.Load())
+
+			if lossPct < 22.0 || lossPct > 35.0 {
+				t.Errorf("[%s] %s: loss %.1f%% outside [22%%, 35%%]", srv.label, ps.label, lossPct)
+			}
+			if avgDelay > ps.expectMaxMs {
+				t.Errorf("[%s] %s: avg delay +%dms exceeds +%dms", srv.label, ps.label, avgDelay, ps.expectMaxMs)
+			}
+			if largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B bullet fast-lane leaked! passed %d/%d", srv.label, ps.label, largePass.Load(), largeSent.Load())
+			}
+		}
+	}
+}
+
 
 
 
