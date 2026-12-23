@@ -498,7 +498,45 @@
      * Go-verified: **Fast `42/s`: `33.3%` loss (`80/240`) | Slow `28/s`: `32.1%` loss (`77/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED!**
   7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `1. Safe Rapid <85B (65/115ms, 0ms, Fixed)` — Lighter `<85B` movement-only stutter (`100%` of `85B+` gunfire clean, short `115ms` gap, Auto-Boost OFF)!
      * Go-verified: **Fast `42/s`: `24.6%` loss (`59/240`) | Slow `28/s`: `26.7%` loss (`64/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`, `85-130B=60/60`!**
-* **NEXT CHAT PICKUP INSTRUCTION (CHALLENGE PACK v17 FREELY — ZERO HANDCUFFS!):** Read **Comment `#53+`** on Issue `#1`!
-  1. Compare **`#7` (`High-Duty <85B 80/95ms`)** vs **`#6` (`Short-Gap Layered <=130B`)** vs **`#5` (`Fixed Short Morph <=130B`)** vs **`#3` (`0%-Loss Micro Reverse-Flush <85B`)**!
-  2. Verify ZERO `[S1.xx]` Auto-Boost bouncing appears anywhere in logs (`Scale=100%` locked!).
-  3. Keep the 3 permanent laws above intact (`serverAdaptive=false`, no `33–35%+` ALL-UDP bullet eating, no `250–354ms` clean gaps), while staying 100% free to invent bolder low-MS ideas!
+* **NEXT CHAT PICKUP INSTRUCTION (from Pack v17):** Superseded by Section 15 below!
+
+---
+
+## 15. Last Night's Pack v17 Live Reports (`Comments #53`–`#59`), Why Pure Upload Drops Hit a Wall, User Frustrations, & Outside-the-Box Handoff (2026-12-23)
+
+* **7 Brand-New Live Reports Audited (`Comments #53`–`#59`, `23:44–00:12`, `v1.3.6`, Total `350,921` `<60B` / `71,132` `60–84B` / `169,497` `85–130B` / `41,393` `>130B` real packets on `SM-A156U`!):**
+  * **Final Pack v16 tests (`Comments #53`–`#56`, `23:44–23:53`):** `Heavy Wild 90 ALL` (`204s` across slow `31/s` & fast `39/s` servers) + `MAX Pure0ms Safe ★` (`187s` on fast `40/s` server `162.62.65.229:10778`).
+  * **Live Pack v17 tests (`Comments #57`–`#59`, `23:57–00:11`, Auto-Boost 100% GONE — `Scale = 1.00x` on EVERY single slice!):**
+    1. **Match 1 (`23:57:13–00:02:58`, server `162.62.69.139:10137`, `Down 29–41/s`):**
+       * **`#7 HiDuty <85B 80/95` (`102s`, `23:57:13–23:58:55`):** Steady `+0ms`, `L30/L60 = 27–30%`, **BUT RIGHT INSIDE GUNFIGHTS (`<60B` dropping to `47–50%`), actual drops plunged down to `14.0–15.5/s` (`24–27%`)!** Why? Because `85–130B` combat packets jumped up to ~35–40% during shooting and bypassed `<85B` completely — carrying Team B's live strafe/position straight through the `80ms` drop clumps!
+       * **`#6 Layered <=130B ★` (`220s`, `23:58:56–00:02:36`):** Steady `30–33%`, `+0ms`, `Drop 16.5–19.7/s` — **BUT `68ms` drop clumps only erased ~2 ticks on a `30–33/s` server (too short to strongly break Flagship aim assist!).**
+       * **`#5 Fixed ShortMorph` (`22s`, `00:02:36–00:02:58`):** `32–33%`, `+0ms` (only 22s tested, `64–75ms` clumps were also too short!).
+    2. **Match 2 (`00:04:19–00:11:03`, server `162.62.66.109:10348`, `Down 27–65/s`):**
+       * **`#4 Fixed ShortDTap` (`404s` = 6m 44s nonstop!):** Steady `31–33%`, `+0ms`, `Drop 15.8–19.4/s` — again `66/72ms` clumps lacked raw knockout punch!
+    3. **Presets NOT tested yet in Pack v17:** **`#3 Micro Reverse-Flush <85B (0% Loss!)`**, **`#2 Classic Pack v8 #7 Fixed`**, and **`#1 Safe Rapid <85B`**.
+    4. **FIRST-EVER Thermal `Th1` Reading in 59 Reports (`00:01:17–00:11:13`):** After 4+ hours of nonstop testing, A15 temp climbed from `34.6°C/Th0` to **`35.0–35.5°C / Th1` (`THERMAL_STATUS_LIGHT`)** on EVERY slice from `00:01` to `00:11`. Go CPU `Lag` stayed `0–3ms` (so `GameNet QA` did NOT stall), though Android `Th1` may start lightly throttling game GPU/FPS after multi-hour marathons. (Flag as factual data, NOT an excuse!)
+  * **User Gameplay Verdict on Pack v17:** **"Not impressive at all."**
+
+* **Brutal, Honest Diagnosis of Why Packs v7 → v17 Got Stuck (Full Context for Next Chat!):**
+  Across **59 live reports and 17 packs**, we have now mathematically and empirically proven the **4 walls of pure `+0ms` Upload ON/OFF Blackout Drops**:
+  1. **Too short (`64–72ms` clumps, Pack v17 `#6/#5/#4`):** Too gentle — Flagship `120 FPS` aim assist stays locked on!
+  2. **Too wide clean gaps (`250–354ms` OFF, Pack v16 `#7/#6/#4`):** Flagship `120 FPS` gets 18–21 smooth packets in a row and insta-melts Team B in 1ms whenever a fight starts during the gap!
+  3. **Too much ALL-UDP loss (`33–42%`, Pack v3/v9/v12/v16 `#7/#5`):** Eats 1 in 3 of Team B's own gunfire/hit-reg packets (`>130B` & `85–130B`)!
+  4. **`<85B`-only drops (`Pack v17 #7`):** Leaks live position updates through `85–130B` packets right when Team B starts shooting!
+  * **CORE CONCLUSION:** Sliding back and forth along `ON / (ON + OFF) = 0.30` with pure upload blackout drops CANNOT simultaneously give big `95–120ms` aim-breaking holes AND tiny `<120ms` clean gaps AND `<31%` bullet-safe loss!
+
+* **Complete List of User Frustrations From Earlier Chats (NEVER Repeat These!):**
+  1. Over-promising / calling untested packs "the strongest ever" and wasting user's time & usage.
+  2. Turning `serverAdaptive` ("Auto-Boost") ON so power secretly bounced `1.25× ↔ 1.02×` mid-match and shut OFF on `40/s` servers.
+  3. Regressing backwards (Pack v16 stripping bullet protection and stretching clean gaps to `330ms` right after Pack v15 `#6` had improved consistency).
+  4. Repeating tiny tweaks of pure upload blackout drops for 10 packs instead of thinking genuinely outside the box.
+  5. Past uninstalls forcing token re-entry (FIXED permanently: keep signing with `signing/gamenetqa-release.jks` SHA-256 `31209f47...78f733` for 1-tap In-App Auto-Update + use 1-second `releases/ai_profiles.json` cloud packs whenever possible; user's token is ALREADY saved and working on phone!).
+
+* **OUTSIDE-THE-BOX CHALLENGE FOR THE NEXT CHAT (ZERO HANDCUFFS — AUDIT EVERYTHING & THINK BIG!):**
+  * **DO NOT feel locked to `+0ms` upload blackout drops, `Pure-0ms`, or any previous AI's design!**
+  * Audit `go-engine/impairment.go` and `go-engine/raw_udp.go` with fresh eyes! Ideas worth exploring (or completely beating with your own better ideas!):
+    1. **Hybrid "Zero-Smooth-Gap" Engine Mechanic (NOT pure blackout!):** What if the **`95–110ms` ON drop** breaks aim assist hard, AND during the **`190–220ms` OFF gap** we do **NOT** leave it silky-smooth — instead of dropping more packets (which crosses the `33%` bullet-eating cliff!), we apply **`0%`-loss micro-warping / reverse-flush / short `20–35ms` micro-hold-dump or out-of-order sequence-scrambling** ONLY to `<85B` movement inside the OFF gap?! That breaks the `OFF = 2.3× ON` math wall (**big `100ms` hole + ZERO smooth spray gap + `<=29%` bullet-safe loss + `< +8–12ms` avg ping!**).
+    2. **Test `0%`-Loss Micro Reverse-Flush / Keep-Latest / Sequence-Swap on `<=130B` (or `<85B`):** Remember Pack v17 `#3` (`0%` loss Reverse-Flush) was NEVER even tested yet! What happens if you scramble packet arrival order (`seq` inversion / micro-batching `35–60ms` newest-first) at `0%`–`15%` loss so ZERO bullets are eaten and avg ping stays `<= +15ms`?
+    3. **Packet-Level / Inter-Packet Pacing Innovations in `go-engine`:** True **velocity-spoofing / accordion jitter** (e.g., send 3 packets back-to-back then pause `55ms`, repeat at `0%` loss — avg added delay only `+15ms`, ZERO bullets lost, destroys constant-velocity aim-assist predictors!), OR **burst-coupled combat detection** that switches to `0%`-loss reverse-flush the instant `>130B` gunfire starts so Team B's shots ALWAYS hit `100%` while movement STILL stutters!
+    4. **Or challenge EVERY assumption above** and propose something even stronger — just **simulate in Go at 60 pps first**, explain honestly in **simple everyday English**, rank **STRONGEST → MILDEST**, and wait for user approval before pushing!
+  * **CONTINUOUS HANDOFF LOOP:** Whenever the user later says they want to start a newer chat, update `handoff/01`, `02`, and `03` with all new reports, fixes, frustrations, and carry this exact open-minded loop forward!
