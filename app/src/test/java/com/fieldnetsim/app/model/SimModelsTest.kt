@@ -46,6 +46,9 @@ class SimModelsTest {
             cruiseOnMs = 72L,
             cruiseOffMs = 430L,
             surgeHoldMs = 3200L,
+            morphMode = true,
+            morphStyle = "pure0ms",
+            serverAdaptive = true,
             asymmetricMode = false,
             downLatencyMs = 0,
             downJitterMs = 0,
@@ -70,6 +73,9 @@ class SimModelsTest {
         assertEquals(72L, json.getLong("cruiseOnMs"))
         assertEquals(430L, json.getLong("cruiseOffMs"))
         assertEquals(3200L, json.getLong("surgeHoldMs"))
+        assertTrue(json.getBoolean("morphMode"))
+        assertEquals("pure0ms", json.getString("morphStyle"))
+        assertTrue(json.getBoolean("serverAdaptive"))
 
         val parsed = ImpairmentConfig.fromJson(JSONObject(json.toString()))
         assertEquals(original, parsed)
@@ -84,10 +90,12 @@ class SimModelsTest {
               "blackoutActive": false,
               "bufferStallActive": false,
               "pulsePhaseOn": true,
-              "morphPhase": 0,
-              "combatGear": 2,
+              "morphPhase": 2,
+              "combatGear": 0,
+              "serverScalePct": 125,
+              "schedLagPeakMs": 14,
               "presetId": "all_traffic_195",
-              "presetName": "Combat-Surge ★",
+              "presetName": "Adapt Hybrid ★",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -112,17 +120,19 @@ class SimModelsTest {
               "udpSizeLarge": 3,
               "topUdpPort": 10012,
               "topUdpPortPkts": 215,
-              "downUdpPps": 44.2,
+              "downUdpPps": 28.4,
               "topUdpServer": "18.156.10.22:10494"
             }
         """.trimIndent()
         val stats = EngineStats.fromJson(JSONObject(raw))
         assertTrue(stats.vpnRunning)
-        assertEquals(2, stats.combatGear)
+        assertEquals(2, stats.morphPhase)
+        assertEquals(125, stats.serverScalePct)
+        assertEquals(14, stats.schedLagPeakMs)
         assertEquals(0L, stats.totalDropped)
         assertEquals(270L, stats.totalPackets)
         assertEquals(58.5, stats.udpUpPps, 0.01)
-        assertEquals(44.2, stats.downUdpPps, 0.01)
+        assertEquals(28.4, stats.downUdpPps, 0.01)
         assertEquals("18.156.10.22:10494", stats.topUdpServer)
         assertEquals(76, stats.avgUpPacketBytes)
         assertEquals(64, stats.avgTcpPacketBytes)
@@ -133,32 +143,40 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInPackV14PresetsAreValidAndPreserveQuickDockIds() {
+    fun builtInPackV15PresetsAreValidAndPreserveQuickDockIds() {
         SimPresets.setCloudPresets(null)
         assertEquals(7, SimPresets.ALL.size)
 
-        val surge = SimPresets.byId("all_traffic_195")!!
-        assertEquals(TrafficDirection.UPLOAD, surge.config.direction)
-        assertTrue(surge.config.udpOnly)
-        assertTrue(surge.config.combatSurgeMode)
-        assertEquals(130, surge.config.maxPacketBytes)
-        assertEquals(80L, surge.config.pulseOnMs)
-        assertEquals(48L, surge.config.doubleTapGapMs)
-        assertEquals(92L, surge.config.doubleTapOn2Ms)
+        val hybrid = SimPresets.byId("all_traffic_195")!!
+        assertEquals(TrafficDirection.UPLOAD, hybrid.config.direction)
+        assertTrue(hybrid.config.udpOnly)
+        assertTrue(hybrid.config.morphMode)
+        assertEquals("hybrid", hybrid.config.morphStyle)
+        assertTrue(hybrid.config.serverAdaptive)
+        assertEquals(130, hybrid.config.maxPacketBytes)
 
-        val dtap = SimPresets.byId("jiggle_clump")!!
+        val pure0 = SimPresets.byId("strong_ooo_0loss")!!
+        assertTrue(pure0.config.morphMode)
+        assertEquals("pure0ms", pure0.config.morphStyle)
+        assertTrue(pure0.config.serverAdaptive)
+        assertEquals(130, pure0.config.maxPacketBytes)
+
+        val hybridAll = SimPresets.byId("jiggle_clump")!!
+        assertTrue(hybridAll.config.morphMode)
+        assertEquals(0, hybridAll.config.maxPacketBytes)
+        assertTrue(hybridAll.config.serverAdaptive)
+
+        val dtap = SimPresets.byId("fast_micro_hitch")!!
         assertTrue(dtap.config.blackout)
+        assertTrue(dtap.config.serverAdaptive)
         assertEquals(130, dtap.config.maxPacketBytes)
         assertEquals(85L, dtap.config.doubleTapOn2Ms)
 
-        val morph = SimPresets.byId("fast_micro_hitch")!!
-        assertTrue(morph.config.morphMode)
-        assertEquals(130, morph.config.maxPacketBytes)
-
-        val ooo = SimPresets.byId("smooth_desync_med")!!
-        assertTrue(ooo.config.bimodalJitter)
-        assertEquals(26, ooo.config.maxAddedDelayMs)
-        assertEquals(130, ooo.config.maxPacketBytes)
+        val classic = SimPresets.byId("smooth_desync_med")!!
+        assertTrue(classic.config.morphMode)
+        assertEquals("classic", classic.config.morphStyle)
+        assertFalse(classic.config.serverAdaptive)
+        assertEquals(130, classic.config.maxPacketBytes)
     }
 
     @Test
@@ -188,7 +206,7 @@ class SimModelsTest {
         val s3 = s2.copy(
             impairmentActive = true,
             presetId = "smooth_desync_med",
-            presetName = "MicroOOO+W75 Safe",
+            presetName = "Classic v14 #4",
             packetsUp = 220,
             packetsDown = 210,
             packetsDroppedUp = 0,
@@ -196,8 +214,8 @@ class SimModelsTest {
             downUdpPps = 46.0,
             tcpUpPps = 1.0,
             avgUpPacketBytes = 76,
-            addedDelayAvgMs = 7,
-            addedDelayPeakMs = 26,
+            addedDelayAvgMs = 2,
+            addedDelayPeakMs = 24,
             udpSizeTiny = 8,
             udpSizeSmall = 190,
             udpSizeMed = 22,
@@ -217,18 +235,18 @@ class SimModelsTest {
         assertEquals("normal", tl[0].presetId)
         assertEquals("smooth_desync_med", tl[1].presetId)
 
-        val ooo = recs.first { it.presetId == "smooth_desync_med" }
-        assertEquals(120L, ooo.packetsUp)
-        assertEquals(7, ooo.avgAddedDelayMs)
-        assertEquals(26, ooo.addedDelayPeakMax)
-        assertEquals(10012, ooo.topUdpPort)
+        val classicRec = recs.first { it.presetId == "smooth_desync_med" }
+        assertEquals(120L, classicRec.packetsUp)
+        assertEquals(2, classicRec.avgAddedDelayMs)
+        assertEquals(24, classicRec.addedDelayPeakMax)
+        assertEquals(10012, classicRec.topUdpPort)
 
         val encodedTl = QaSessionRecorder.encodeTimeline(tl)
         val decodedTl = QaSessionRecorder.decodeTimeline(encodedTl)
         assertEquals(2, decodedTl.size)
 
-        val report = QaSessionRecorder.formatShareableReport(recs, "Pack v14", "Samsung A15", decodedTl)
-        assertTrue(report.contains("MicroOOO+W75 Safe"))
+        val report = QaSessionRecorder.formatShareableReport(recs, "Pack v15", "Samsung A15", decodedTl)
+        assertTrue(report.contains("Classic v14 #4"))
         assertTrue(report.contains("Traffic X-Ray:"))
         assertTrue(report.contains("Top UDP Port: 10012"))
         assertTrue(report.contains("Preset Switch Timeline"))
@@ -237,26 +255,28 @@ class SimModelsTest {
     @Test
     fun qaSessionRecorderCapturesForensicSlicesAndMarkedEvents() {
         val recorder = QaSessionRecorder()
-        val healthMatch1 = LiveDeviceHealth(localPingMs = 28, euPingMs = 148, tempC = 31.4)
-        val healthMatch2 = LiveDeviceHealth(localPingMs = 31, euPingMs = 152, tempC = 32.8)
+        val healthMatch1 = LiveDeviceHealth(localPingMs = 28, euPingMs = 148, tempC = 31.4, thermalStatus = 0, availRamMb = 1420)
+        val healthMatch2 = LiveDeviceHealth(localPingMs = 31, euPingMs = 152, tempC = 35.8, thermalStatus = 2, availRamMb = 620)
 
         val base = EngineStats(
             vpnRunning = true,
             impairmentActive = true,
             presetId = "all_traffic_195",
-            presetName = "Combat-Surge ★",
+            presetName = "Adapt Hybrid ★",
             packetsUp = 100,
             packetsDown = 100,
             packetsDroppedUp = 30,
             downKbps = 52.0,
             udpUpPps = 60.0,
-            downUdpPps = 48.0,
-            addedDelayAvgMs = 0,
-            rollingLoss30s = 24.0,
-            rollingLoss60s = 19.0,
+            downUdpPps = 28.0,
+            addedDelayAvgMs = 2,
+            rollingLoss30s = 28.0,
+            rollingLoss60s = 27.0,
             autoGuardCooling = false,
             morphPhase = 2,
-            combatGear = 2,
+            combatGear = 0,
+            serverScalePct = 125,
+            schedLagPeakMs = 18,
             udpSizeTiny = 550,
             udpSizeSmall = 150,
             udpSizeMed = 240,
@@ -281,22 +301,28 @@ class SimModelsTest {
         val workedEntry = recorder.recordMarker("WORKED", base, healthMatch1, 35_000L).last()
         assertEquals("WORKED", workedEntry.kind)
         assertEquals("18.156.10.22:10494", workedEntry.serverEndpoint)
-        assertEquals(24.0, workedEntry.rollingLoss30s, 0.01)
-        assertEquals(19.0, workedEntry.rollingLoss60s, 0.01)
+        assertEquals(28.0, workedEntry.rollingLoss30s, 0.01)
+        assertEquals(27.0, workedEntry.rollingLoss60s, 0.01)
         assertEquals(2, workedEntry.morphPhase)
-        assertEquals(2, workedEntry.combatGear)
+        assertEquals(125, workedEntry.serverScalePct)
+        assertEquals(18, workedEntry.schedLagPeakMs)
+        assertEquals(0, workedEntry.thermalStatus)
+        assertEquals(1420, workedEntry.availRamMb)
 
         val match2Stats = base.copy(
-            downUdpPps = 34.0,
+            downUdpPps = 28.0,
             downKbps = 36.0,
             rollingLoss30s = 31.0,
             rollingLoss60s = 28.0,
+            schedLagPeakMs = 42,
             topUdpPort = 10279,
             topUdpServer = "35.158.99.41:10279"
         )
         val meltedEntry = recorder.recordMarker("MELTED", match2Stats, healthMatch2, 95_000L).last()
         assertEquals("MELTED", meltedEntry.kind)
         assertEquals(152, meltedEntry.euPingMs)
+        assertEquals(2, meltedEntry.thermalStatus)
+        assertEquals(620, meltedEntry.availRamMb)
 
         val forensics = recorder.forensicSnapshot()
         assertTrue(forensics.size >= 4)
@@ -307,27 +333,30 @@ class SimModelsTest {
         val roundTripped = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
         assertEquals(forensics.size, roundTripped.size)
         assertEquals("35.158.99.41:10279", roundTripped.last().serverEndpoint)
-        assertEquals(28.0, roundTripped.last().rollingLoss60s, 0.01)
-        assertEquals(2, roundTripped.last().morphPhase)
-        assertEquals(2, roundTripped.last().combatGear)
+        assertEquals(125, roundTripped.last().serverScalePct)
+        assertEquals(42, roundTripped.last().schedLagPeakMs)
+        assertEquals(2, roundTripped.last().thermalStatus)
+        assertEquals(620, roundTripped.last().availRamMb)
 
         val report = QaSessionRecorder.formatShareableReport(
             records = recorder.snapshot(),
-            packLabel = "Pack v14",
+            packLabel = "Pack v15",
             deviceLabel = "Samsung A15",
             timeline = recorder.timelineSnapshot(),
             forensics = roundTripped
         )
         assertTrue(report.contains("Forensic 10s Log & Marked Events"))
         assertTrue(report.contains("[10s]"))
-        assertTrue(report.contains("[G2]"))
         assertTrue(report.contains("[M2]"))
+        assertTrue(report.contains("[S1.25x]"))
         assertTrue(report.contains("[COOL]"))
-        assertTrue(report.contains("L30 24%/L60 19%"))
+        assertTrue(report.contains("L30 28%/L60 27%"))
         assertTrue(report.contains("[★ WORKED]"))
         assertTrue(report.contains("[✗ MELTED 1ms]"))
         assertTrue(report.contains("ISP 28ms/EU 148ms"))
-        assertTrue(report.contains("32.8C"))
+        assertTrue(report.contains("35.8C/Th2"))
+        assertTrue(report.contains("Lag 42ms"))
+        assertTrue(report.contains("RAM 620M"))
         assertTrue(report.contains("Srv 35.158.99.41:10279"))
     }
 

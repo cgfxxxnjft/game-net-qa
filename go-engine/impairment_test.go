@@ -867,59 +867,86 @@ func TestAsymmetricWildClumpNeverShrinksWeakAndPunchesUp(t *testing.T) {
 }
 
 func TestMorphModeThreePhasesAndNoZombieTimerBug(t *testing.T) {
-	ctrl := NewImpairmentController(
-		func(pkt []byte) {},
-		func(pkt []byte) {},
-		nil,
-	)
-	defer ctrl.Stop()
-
-	base := Config{
+	// 1. Classic style: deterministic 1 -> 2 -> 3 -> 1 order
+	ctrlClassic := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrlClassic.Stop()
+	ctrlClassic.ApplyConfig(Config{
 		Enabled:        true,
 		UdpOnly:        true,
 		MaxPacketBytes: 130,
 		Direction:      "upload",
 		MorphMode:      true,
-		PresetId:       "fast_micro_hitch",
-		PresetName:     "3-Phase Combat Morph",
+		MorphStyle:     "classic",
+		PresetId:       "smooth_desync_med",
+		PresetName:     "Classic Pack v14 #4",
+	})
+	st0 := ctrlClassic.SnapshotStats(true)
+	if st0.MorphPhase != 1 || st0.PresetName != "Classic Pack v14 #4" {
+		t.Fatalf("expected classic MorphPhase=1, got phase=%d name=%q", st0.MorphPhase, st0.PresetName)
 	}
-	ctrl.ApplyConfig(base)
-
-	st0 := ctrl.SnapshotStats(true)
-	if st0.MorphPhase != 1 || st0.PresetName != "3-Phase Combat Morph" {
-		t.Fatalf("expected MorphPhase=1 and preserved PresetName, got phase=%d name=%q", st0.MorphPhase, st0.PresetName)
-	}
-
-	ctrl.mu.RLock()
-	gen := ctrl.timerGen
-	cfg1 := ctrl.cfg
-	ctrl.mu.RUnlock()
+	ctrlClassic.mu.RLock()
+	genClassic := ctrlClassic.timerGen
+	cfg1 := ctrlClassic.cfg
+	ctrlClassic.mu.RUnlock()
 	if cfg1.DoubleTapOn2Ms <= 0 || cfg1.MaxPacketBytes != 130 {
-		t.Fatalf("expected Morph Phase 1 to be Double-Tap preserving MaxPacketBytes=130, got %+v", cfg1)
+		t.Fatalf("expected classic Morph Phase 1 to be Double-Tap preserving MaxPacketBytes=130, got %+v", cfg1)
 	}
-
-	// Rotate through phases 2, 3, and wrap back to 1.
 	for _, expectedPhase := range []int{2, 3, 1} {
-		ctrl.rotateMorphPhase(gen)
-		st := ctrl.SnapshotStats(true)
-		if st.MorphPhase != expectedPhase {
-			t.Fatalf("expected MorphPhase=%d, got %d", expectedPhase, st.MorphPhase)
+		ctrlClassic.rotateMorphPhase(genClassic)
+		if got := ctrlClassic.SnapshotStats(true).MorphPhase; got != expectedPhase {
+			t.Fatalf("classic expected MorphPhase=%d, got %d", expectedPhase, got)
 		}
 	}
 
-	// CRITICAL REGRESSION TEST FOR v1.3.3 61% LOSS CRASH:
-	// Simulate 40 rapid morph phase rotations while stale togglePulse(gen, oldPulseGen) callbacks race in!
-	// pulseGen MUST reject every stale callback so loss stays ~28-33% (NEVER doubling to 60%+!).
+	// 2. v1.3.5 Hybrid style: random non-repeating phase selection + double-drop glue guard + zombie timer regression!
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+	ctrl.ApplyConfig(Config{
+		Enabled:        true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130,
+		Direction:      "upload",
+		MorphMode:      true,
+		MorphStyle:     "hybrid",
+		ServerAdaptive: true,
+		PresetId:       "all_traffic_195",
+		PresetName:     "Adaptive Hybrid Morph ★",
+	})
+	ctrl.mu.RLock()
+	gen := ctrl.timerGen
+	ctrl.mu.RUnlock()
+
+	seen := map[int]bool{ctrl.SnapshotStats(true).MorphPhase: true}
+	prevPhase := ctrl.SnapshotStats(true).MorphPhase
 	for i := 0; i < 40; i++ {
 		ctrl.mu.RLock()
 		stalePulseGen := ctrl.pulseGen
+		wasOn := ctrl.pulsePhaseOn
 		ctrl.mu.RUnlock()
+
 		ctrl.rotateMorphPhase(gen)
-		// Fire the stale callback right after rotateMorphPhase — must be ignored!
+		// Fire stale callback immediately -> MUST be rejected by pulseGen!
 		ctrl.togglePulse(gen, stalePulseGen)
+
+		ctrl.mu.RLock()
+		nowOn := ctrl.pulsePhaseOn
+		ctrl.mu.RUnlock()
+		// Double-Drop Glue Guard: if previous phase was ON, new phase MUST enter on OFF gap!
+		if wasOn && nowOn {
+			t.Fatalf("double-drop glue bug! rotated while ON and new phase immediately started ON")
+		}
+		curPhase := ctrl.SnapshotStats(true).MorphPhase
+		if curPhase == prevPhase {
+			t.Fatalf("random non-repeating morph repeated phase %d back-to-back!", curPhase)
+		}
+		seen[curPhase] = true
+		prevPhase = curPhase
+	}
+	if !seen[1] || !seen[2] || !seen[3] {
+		t.Fatalf("expected random morph to visit all 3 phases, saw %v", seen)
 	}
 
-	// Now feed real 60-pps traffic for 1.5s and prove drop rate stays healthy (<42%, never 60% zombie explosion!).
+	// Feed real 60-pps traffic for 1.5s and prove drop rate stays healthy (<42%, never 60% zombie explosion!).
 	pkt := makeFakeIPv4Packet(17, 50000, 10687, 48) // 76B
 	beforeDrop := ctrl.Upload.packetsDropped.Load()
 	totalSent := 90
@@ -932,6 +959,106 @@ func TestMorphModeThreePhasesAndNoZombieTimerBug(t *testing.T) {
 	lossPct := float64(dropped) * 100.0 / float64(totalSent)
 	if lossPct > 42.0 {
 		t.Fatalf("zombie timer regression! expected <=42%% loss after 40 rapid morph rotations, got %.1f%% (%d/%d)", lossPct, dropped, totalSent)
+	}
+}
+
+func TestServerAdaptiveScalingSlowVsFastEuServer(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:        true,
+		Blackout:       true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130,
+		Direction:      "upload",
+		PreserveOrder:  false,
+		MorphMode:      true,
+		MorphStyle:     "pure0ms",
+		ServerAdaptive: true,
+		PresetId:       "strong_ooo_0loss",
+		PresetName:     "Adaptive Pure-0ms Morph ★",
+	})
+
+	upPkt := makeFakeIPv4Packet(17, 50000, 10687, 48)   // 76B
+	downPkt := makeFakeIPv4Packet(17, 10687, 50000, 100) // 128B
+
+	// Phase 1: Fast EU server (60 pps up, 42 pps down) -> ServerScalePct MUST stay 100%!
+	for i := 0; i < 60; i++ {
+		cfg, pulse := ctrl.GetConfigAndPulse()
+		ctrl.Upload.Submit(upPkt, cfg, pulse)
+		if i%10 < 7 { // 42/s
+			ctrl.Download.Submit(downPkt, cfg, pulse)
+		}
+		time.Sleep(16666 * time.Microsecond)
+	}
+	stFast := ctrl.SnapshotStats(true)
+	if stFast.ServerScalePct != 100 {
+		t.Fatalf("expected ServerScalePct=100 on fast 42/s EU server, got %d (down=%.1f/s)", stFast.ServerScalePct, stFast.DownUdpPps)
+	}
+
+	// Phase 2: Switch to slow EU server (60 pps up, 28 pps down) across ~2.5s -> MUST scale smoothly toward 125%!
+	for w := 0; w < 5; w++ {
+		for i := 0; i < 30; i++ {
+			cfg, pulse := ctrl.GetConfigAndPulse()
+			ctrl.Upload.Submit(upPkt, cfg, pulse)
+			if i%15 < 7 { // ~28/s
+				ctrl.Download.Submit(downPkt, cfg, pulse)
+			}
+			time.Sleep(16666 * time.Microsecond)
+		}
+		ctrl.SnapshotStats(true)
+	}
+	stSlow := ctrl.SnapshotStats(true)
+	if stSlow.ServerScalePct < 115 || stSlow.ServerScalePct > 125 {
+		t.Fatalf("expected ServerScalePct in [115, 125] on slow ~28/s EU server, got %d (down=%.1f/s)", stSlow.ServerScalePct, stSlow.DownUdpPps)
+	}
+
+	// Phase 3: Return to lobby (0 pps up for 0.6s) -> MUST reset cleanly back to 100%!
+	time.Sleep(550 * time.Millisecond)
+	stLobby := ctrl.SnapshotStats(true)
+	if stLobby.ServerScalePct != 100 {
+		t.Fatalf("expected ServerScalePct reset to 100 in lobby, got %d", stLobby.ServerScalePct)
+	}
+}
+
+func TestPure0msMorphZeroJitterBloat(t *testing.T) {
+	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
+	defer ctrl.Stop()
+
+	ctrl.ApplyConfig(Config{
+		Enabled:        true,
+		Blackout:       true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130,
+		Direction:      "upload",
+		PreserveOrder:  false,
+		MorphMode:      true,
+		MorphStyle:     "pure0ms",
+		ServerAdaptive: true,
+		PresetId:       "strong_ooo_0loss",
+		PresetName:     "Adaptive Pure-0ms Morph ★",
+	})
+
+	pkt := makeFakeIPv4Packet(17, 50000, 10687, 48) // 76B
+	// Force-check ALL 3 pure0ms phases explicitly!
+	for phase := 0; phase < 3; phase++ {
+		ctrl.mu.Lock()
+		ctrl.morphPhase = phase
+		ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, phase)
+		ctrl.startPulseLoopLocked(ctrl.timerGen, 0)
+		ctrl.mu.Unlock()
+		ctrl.resetDelayWindow()
+
+		for i := 0; i < 45; i++ { // 0.75s per phase
+			cfg, pulse := ctrl.GetConfigAndPulse()
+			ctrl.Upload.Submit(pkt, cfg, pulse)
+			time.Sleep(16666 * time.Microsecond)
+		}
+		st := ctrl.SnapshotStats(true)
+		if st.AddedDelayAvgMs > 1 || st.AddedDelayPeakMs > 3 {
+			t.Fatalf("pure0ms phase %d added unexpected jitter! avg=+%dms peak=+%dms", phase+1, st.AddedDelayAvgMs, st.AddedDelayPeakMs)
+		}
 	}
 }
 
@@ -1171,16 +1298,14 @@ func TestRollingLossAndAutoGuardHysteresis(t *testing.T) {
 	}
 }
 
-func TestSimulatePackV14AllSevenPresetsReal60Pps(t *testing.T) {
+func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
 	// Realistic Samsung A15 NA->EU packet mix from 27 live reports:
 	// 55% <60B (52B), 13% 60-84B (74B), 25% 85-130B (104B), 7% >130B (152B)
-	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)  // 52B
-	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46) // 74B
-	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)   // 104B
-	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
-	pktDownWalk := makeFakeIPv4Packet(17, 10687, 50000, 108) // 136B
-	// Interleave packets deterministically matching exact real Samsung A15 ratios (55% <60B, 13% 60-84B, 25% 85-130B, 7% >130B)
-	// using a coprime stride so sizes are mixed realistically every 100ms (never clustered into 1s mono-size blocks!).
+	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)    // 52B
+	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46)   // 74B
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)     // 104B
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124)  // 152B
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108)   // 136B
 	pickMatchPkt := func(i int) []byte {
 		r := (i * 37) % 100
 		switch {
@@ -1198,8 +1323,8 @@ func TestSimulatePackV14AllSevenPresetsReal60Pps(t *testing.T) {
 	type presetSim struct {
 		rank        string
 		cfg         Config
-		expectMaxL  float64
 		expectMinL  float64
+		expectMaxL  float64
 		expectMaxMs int
 		protect130  bool
 		protect85   bool
@@ -1207,72 +1332,71 @@ func TestSimulatePackV14AllSevenPresetsReal60Pps(t *testing.T) {
 
 	presets := []presetSim{
 		{
-			rank: "#7 STRONGEST: Combat-Surge Double-Tap ★ (<=130B, 0ms)",
+			rank: "#7 STRONGEST: Adaptive Hybrid Morph ★ (<=130B, +1ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
 				Direction: "upload", PreserveOrder: false,
-				CombatSurgeMode: true, CruiseOnMs: 72, CruiseOffMs: 430, SurgeHoldMs: 1400,
-				PulseOnMs: 80, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 215, PulseJitterMs: 22,
-				PresetId: "all_traffic_195", PresetName: "Combat-Surge ★",
+				MorphMode: true, MorphStyle: "hybrid", ServerAdaptive: true,
+				PresetId: "all_traffic_195", PresetName: "Adapt Hybrid ★",
 			},
-			expectMinL: 16.0, expectMaxL: 29.0, expectMaxMs: 2, protect130: true,
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 6, protect130: true,
 		},
 		{
-			rank: "#6 2ND: Combat-Surge Double-Tap ALL (0ms)",
+			rank: "#6 2ND: Adaptive Pure-0ms Morph ★ (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false,
+				MorphMode: true, MorphStyle: "pure0ms", ServerAdaptive: true,
+				PresetId: "strong_ooo_0loss", PresetName: "Adapt Pure-0ms ★",
+			},
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 2, protect130: true,
+		},
+		{
+			rank: "#5 3RD: Adaptive Hybrid Morph ALL (ALL UDP, +1ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
 				Direction: "upload", PreserveOrder: false,
-				CombatSurgeMode: true, CruiseOnMs: 72, CruiseOffMs: 430, SurgeHoldMs: 1400,
-				PulseOnMs: 80, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 230, PulseJitterMs: 22,
-				PresetId: "strong_ooo_0loss", PresetName: "Combat-Surge ALL",
+				MorphMode: true, MorphStyle: "hybrid", ServerAdaptive: true,
+				PresetId: "jiggle_clump", PresetName: "Adapt Hybrid ALL",
 			},
-			expectMinL: 16.0, expectMaxL: 31.0, expectMaxMs: 2,
+			expectMinL: 24.0, expectMaxL: 35.0, expectMaxMs: 6,
 		},
 		{
-			rank: "#5 3RD: Always-On Double-Tap ★ (<=130B, 0ms)",
+			rank: "#4 4TH: Adaptive Double-Tap ★ (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
+				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 85, PulseOffMs: 300, PulseJitterMs: 22,
+				PresetId: "fast_micro_hitch", PresetName: "Adapt Double-Tap ★",
+			},
+			expectMinL: 23.0, expectMaxL: 34.5, expectMaxMs: 2, protect130: true,
+		},
+		{
+			rank: "#3 5TH: Classic Pack v14 #4 Morph (Fixed 12-18s)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
 				Direction: "upload", PreserveOrder: false,
-				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 85, PulseOffMs: 305, PulseJitterMs: 22,
-				PresetId: "jiggle_clump", PresetName: "Double-Tap <=130B",
+				MorphMode: true, MorphStyle: "classic", ServerAdaptive: false,
+				PresetId: "smooth_desync_med", PresetName: "Classic v14 #4",
 			},
-			expectMinL: 24.0, expectMaxL: 33.5, expectMaxMs: 2, protect130: true,
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 8, protect130: true,
 		},
 		{
-			rank: "#4 4TH: Bug-Free 3-Phase Morph ★ (<=130B, +2ms)",
+			rank: "#2 6TH: Adaptive Micro-OOO + Wild 75 (<=130B, +5ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
-				Direction: "upload", PreserveOrder: false, MorphMode: true,
-				PresetId: "fast_micro_hitch", PresetName: "3-Phase Morph ★",
-			},
-			expectMinL: 22.0, expectMaxL: 34.0, expectMaxMs: 10, protect130: true,
-		},
-		{
-			rank: "#3 5TH: Refined Micro-OOO + Wild 75 (<=130B, +6ms)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
-				Direction: "upload", PreserveOrder: false,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
 				PulseOnMs: 72, PulseOffMs: 185, PulseJitterMs: 26, LayerPulseOnBase: true,
-				BimodalJitter: true, JitterMs: 24, SpikeProbPercent: 28.0, MaxAddedDelayMs: 26,
-				PresetId: "smooth_desync_med", PresetName: "MicroOOO+W75 Safe",
+				BimodalJitter: true, JitterMs: 22, SpikeProbPercent: 26.0, MaxAddedDelayMs: 24,
+				PresetId: "smooth_desync_light", PresetName: "Adapt MicroOOO+W75",
 			},
-			expectMinL: 22.0, expectMaxL: 34.0, expectMaxMs: 12, protect130: true,
-		},
-		{
-			rank: "#2 6TH: True Wild 75/180 ALL (Pack v8 #7 Ref, 0ms)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
-				Direction: "upload", PreserveOrder: false,
-				PulseOnMs: 75, PulseOffMs: 180, PulseJitterMs: 30,
-				PresetId: "smooth_desync_light", PresetName: "True Wild 75 ALL",
-			},
-			expectMinL: 24.0, expectMaxL: 35.0, expectMaxMs: 2,
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 10, protect130: true,
 		},
 		{
 			rank: "#1 MILDEST: Bullet Shield Double-Tap (<85B ONLY, 0ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
-				Direction: "upload", PreserveOrder: false,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
 				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 80, PulseOffMs: 270, PulseJitterMs: 20,
 				PresetId: "safe_shield_dtap", PresetName: "Shield <85B DT",
 			},
@@ -1280,106 +1404,102 @@ func TestSimulatePackV14AllSevenPresetsReal60Pps(t *testing.T) {
 		},
 	}
 
-	for _, ps := range presets {
-		var largeSent, largePass, medSent, medPass atomic.Int64
-		ctrl := NewImpairmentController(
-			func(pkt []byte) {
-				if len(pkt) > 130 {
-					largePass.Add(1)
-				} else if len(pkt) >= 85 {
-					medPass.Add(1)
-				}
-			},
-			func(pkt []byte) {},
-			nil,
-		)
-		ctrl.ApplyConfig(ps.cfg)
+	// Simulate EVERY preset on BOTH a Fast 42/s EU server AND a Slow 28/s EU server!
+	for _, srv := range []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{label: "Fast42/s", downMod: 10, downLimit: 7}, // 42/s
+		{label: "Slow28/s", downMod: 15, downLimit: 7}, // 28/s
+	} {
+		for _, ps := range presets {
+			var largeSent, largePass, medSent, medPass atomic.Int64
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					} else if len(pkt) >= 85 {
+						medPass.Add(1)
+					}
+				},
+				func(pkt []byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
 
-		const totalPkts = 180 // 3.0s @ 60pps (or walking + fight for Combat-Surge)
-		sawGear2 := false
-		var walkDropEnd, fightDropEnd uint64
-		for i := 0; i < totalPkts; i++ {
-			cfg, pulse := ctrl.GetConfigAndPulse()
-			var pkt []byte
-			if ps.cfg.CombatSurgeMode {
-				// Simulate realistic TDM: 1.5s walking (58pps) -> 1.0s gunfight (75pps + >130B burst) -> 0.5s walking
-				if i == 90 {
-					walkDropEnd = ctrl.Upload.packetsDropped.Load()
-				}
-				if i == 150 {
-					fightDropEnd = ctrl.Upload.packetsDropped.Load()
-				}
-				if i >= 90 && i < 150 {
-					if i%4 == 0 {
-						pkt = pktLarge
-					} else if i%2 == 0 {
-						pkt = pktMed
-					} else {
-						pkt = pktTiny
-					}
-					if ctrl.SnapshotStats(true).CombatGear == 2 {
-						sawGear2 = true
-					}
-				} else {
-					pkt = pktTiny
-					if i%2 == 0 {
-						ctrl.Download.Submit(pktDownWalk, cfg, pulse)
-					}
-				}
-			} else {
-				pkt = pickMatchPkt(i)
-				// For 3-Phase Morph, rotate through all 3 phases across the 3s run (1s per phase!)
+			const totalPkts = 180 // 3.0s @ 60pps (visits all 3 phases for Morph presets)
+			var avgDelaySum int
+			var avgDelaySamples int
+			var peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
 				if ps.cfg.MorphMode && (i == 60 || i == 120) {
-					ctrl.mu.RLock()
-					g := ctrl.timerGen
-					ctrl.mu.RUnlock()
-					ctrl.rotateMorphPhase(g)
+					ctrl.mu.Lock()
+					nextP := (ctrl.morphPhase + 1) % 3
+					ctrl.morphPhase = nextP
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, nextP)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 1)
+					ctrl.mu.Unlock()
 				}
+				cfg, pulse := ctrl.GetConfigAndPulse()
+				pkt := pickMatchPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				} else if len(pkt) >= 85 {
+					medSent.Add(1)
+				}
+				ctrl.Upload.Submit(pkt, cfg, pulse)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.Submit(pktDown, cfg, pulse)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
 			}
-			if len(pkt) > 130 {
-				largeSent.Add(1)
-			} else if len(pkt) >= 85 {
-				medSent.Add(1)
-			}
-			ctrl.Upload.Submit(pkt, cfg, pulse)
-			if ps.cfg.CombatSurgeMode && i >= 90 && i < 150 {
-				time.Sleep(13300 * time.Microsecond) // 75 pps combat burst
-			} else {
-				time.Sleep(16666 * time.Microsecond) // 60 pps steady
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-		st := ctrl.SnapshotStats(true)
-		ctrl.Stop()
+			time.Sleep(50 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
 
-		lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
-		extra := ""
-		if ps.cfg.CombatSurgeMode {
-			walkL := float64(walkDropEnd) * 100.0 / 90.0
-			fightL := float64(fightDropEnd-walkDropEnd) * 100.0 / 60.0
-			extra = fmt.Sprintf(" | Walk(G1)=%.1f%% Fight(G2)=%.1f%%", walkL, fightL)
-		}
-		t.Logf("[SIM PACK v14] %-56s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | >130B=%d/%d | 85-130B=%d/%d | Gear2=%v%s",
-			ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, st.AddedDelayAvgMs, st.AddedDelayPeakMs,
-			largePass.Load(), largeSent.Load(), medPass.Load(), medSent.Load(), sawGear2, extra)
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM PACK v15 %s] %-52s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | Scale=%d%% | >130B=%d/%d | 85-130B=%d/%d",
+				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, avgDelay, peakDelayMax, st.ServerScalePct,
+				largePass.Load(), largeSent.Load(), medPass.Load(), medSent.Load())
 
-		if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
-			t.Errorf("%s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
-		}
-		if st.AddedDelayAvgMs > ps.expectMaxMs {
-			t.Errorf("%s: avg added ping +%dms exceeds max +%dms", ps.rank, st.AddedDelayAvgMs, ps.expectMaxMs)
-		}
-		if ps.protect130 && largePass.Load() != largeSent.Load() {
-			t.Errorf("%s: >130B bullet fast-lane leaked! passed %d/%d", ps.rank, largePass.Load(), largeSent.Load())
-		}
-		if ps.protect85 && medPass.Load() != medSent.Load() {
-			t.Errorf("%s: 85-130B shield leaked! passed %d/%d", ps.rank, medPass.Load(), medSent.Load())
-		}
-		if ps.cfg.CombatSurgeMode && !sawGear2 {
-			t.Errorf("%s: Combat-Surge never shifted into Gear 2 during gunfight burst!", ps.rank)
+			if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+				t.Errorf("[%s] %s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", srv.label, ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+			}
+			if avgDelay > ps.expectMaxMs {
+				t.Errorf("[%s] %s: avg added ping +%dms exceeds max +%dms", srv.label, ps.rank, avgDelay, ps.expectMaxMs)
+			}
+			if ps.protect130 && largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B bullet fast-lane leaked! passed %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load())
+			}
+			if ps.protect85 && medPass.Load() != medSent.Load() {
+				t.Errorf("[%s] %s: 85-130B shield leaked! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
+			}
+			if srv.label == "Slow28/s" && ps.cfg.ServerAdaptive && st.ServerScalePct < 115 {
+				t.Errorf("[%s] %s: expected ServerScalePct >= 115%% on slow 28/s server, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
+			if srv.label == "Fast42/s" && st.ServerScalePct != 100 {
+				t.Errorf("[%s] %s: expected ServerScalePct == 100%% on fast 42/s server, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
 		}
 	}
 }
+
 
 
 

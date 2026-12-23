@@ -1,5 +1,6 @@
 package com.fieldnetsim.app.vpn
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,6 +20,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.system.Os
@@ -433,12 +435,16 @@ class FieldNetVpnService : VpnService() {
         diagProbeJob = scope.launch {
             while (isActive && running.get()) {
                 val tempC = readBatteryTempC()
+                val thermal = readThermalStatus()
+                val ramMb = readAvailRamMb()
                 val localMs = measureTcpConnectMs("1.1.1.1", 443)
                 val euMs = measureTcpConnectMs("ec2.eu-central-1.amazonaws.com", 443)
                 val next = LiveDeviceHealth(
                     localPingMs = if (localMs >= 0) localMs else currentHealth.localPingMs,
                     euPingMs = if (euMs >= 0) euMs else currentHealth.euPingMs,
-                    tempC = if (tempC > 0.0) tempC else currentHealth.tempC
+                    tempC = if (tempC > 0.0) tempC else currentHealth.tempC,
+                    thermalStatus = if (thermal >= 0) thermal else currentHealth.thermalStatus,
+                    availRamMb = if (ramMb >= 0) ramMb else currentHealth.availRamMb
                 )
                 currentHealth = next
                 SimStateBus.updateDeviceHealth(next)
@@ -453,6 +459,26 @@ class FieldNetVpnService : VpnService() {
             val tenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
             if (tenths > 0) tenths / 10.0 else 0.0
         }.getOrDefault(0.0)
+    }
+
+    private fun readThermalStatus(): Int {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.currentThermalStatus ?: -1
+            } else {
+                -1
+            }
+        }.getOrDefault(-1)
+    }
+
+    private fun readAvailRamMb(): Int {
+        return runCatching {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return -1
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            (info.availMem / (1024L * 1024L)).toInt().coerceAtLeast(0)
+        }.getOrDefault(-1)
     }
 
     @Volatile
@@ -480,7 +506,13 @@ class FieldNetVpnService : VpnService() {
 
     private fun recordForensicMarker(kind: String) {
         val tempC = readBatteryTempC()
-        val health = if (tempC > 0.0) currentHealth.copy(tempC = tempC) else currentHealth
+        val thermal = readThermalStatus()
+        val ramMb = readAvailRamMb()
+        val health = currentHealth.copy(
+            tempC = if (tempC > 0.0) tempC else currentHealth.tempC,
+            thermalStatus = if (thermal >= 0) thermal else currentHealth.thermalStatus,
+            availRamMb = if (ramMb >= 0) ramMb else currentHealth.availRamMb
+        )
         currentHealth = health
         SimStateBus.updateDeviceHealth(health)
 
@@ -760,9 +792,9 @@ class FieldNetVpnService : VpnService() {
         }
         val reportLabel = if (hasDirectToken) "Send to AI" else "Copy Report"
         val text = if (hasDirectToken) {
-            "Recording 30s forensics + ISP/EU ping + temp. Tap Send to AI anytime."
+            "Recording 10s forensics + thermal/RAM/ping. Auto-Send ON + tap Send to AI anytime."
         } else {
-            "Recording 30s forensics + ISP/EU ping + temp. Tap Copy Report anytime."
+            "Recording 10s forensics + thermal/RAM/ping. Add GitHub token in app for Auto-Send."
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)

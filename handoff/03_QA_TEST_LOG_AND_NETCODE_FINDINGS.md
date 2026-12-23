@@ -375,4 +375,47 @@
   5. **`#3` (`smooth_desync_med`) — 5TH (REFINED PACK v13 #6):** `Refined Micro-OOO + Wild 75 (<=130B, +6ms)` — Go-verified: **`29.4%` loss, `+7ms avg / +26ms pk` (no `+78ms` spikes!), `>130B` bullets `12/12` (100% clean)!**
   6. **`#2` (`smooth_desync_light`) — 6TH (CLASSIC BENCHMARK):** `True Wild 75/180 ALL (Pack v8 #7 Ref)` — Go-verified: **`34.4%` loss, `+0ms / +0ms` ping** — known proven reference for side-by-side testing.
   7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `Bullet Shield Double-Tap (<85B ONLY, 0ms)` — Go-verified: **`23.9%` total loss, `+0ms / +0ms` ping, `>130B = 12/12` AND `85–130B = 46/46` (100% of combat packets clean)!**
-* **NEXT CHAT PICKUP INSTRUCTION:** Read **Comment `#28+`** on Issue `#1` to check live `[G1]/[G2]` switching frequency, real DNS-fixed EU ping, and `✓ Worked` / `✗ Melted` taps across `#7 Combat-Surge <=130B` vs `#6 Combat-Surge ALL` vs `#5 Always-On Double-Tap` vs `#4 3-Phase Morph`!
+* **NEXT CHAT PICKUP INSTRUCTION (from v1.3.4):** Superseded by Section 12 below!
+
+---
+
+## 12. Live Pack v14 Findings, Consistency Root-Cause Attack, & `GameNet QA v1.3.5` (build 10) + Pack v15 Launch (2026-12-22)
+
+* **Live User Testing Feedback on `v1.3.4` + Pack v14 (2026-12-21 Night — Before Token Re-Entry):**
+  * **Why reports from `v1.3.4` did NOT appear on Issue `#1` yet (Comment count stayed at 27):** Uninstalling `v1.3.3` to install `v1.3.4` wiped Android `SharedPreferences` (clearing the saved GitHub token and resetting `Auto-Send` back to OFF). Tapping `Send / Copy` without a token only copied to clipboard and showed a misleading green confirmation line. Fixed permanently in `v1.3.5`!
+  * **HUGE Live TDM Findings from User's `v1.3.4` Testing:**
+    1. **Preset `#4` (`Bug-Free 3-Phase Morph ★ <=130B, +2ms`) was the STRONGEST preset** — AND stayed **consistent across an entire early match**!
+    2. **Preset `#5` (`Always-On Double-Tap ★ <=130B, 0ms`)** was also strong and consistent!
+    3. **Presets `#6` & `#7` (`2-Gear Combat-Surge`) felt WEAK:** Gear 1's `~16%` cruise (`430ms` clean gaps) leaves Team B too exposed on fast TDM peeks, and waiting `100–300ms` to detect gunfire & enter Gear 2 is too late against a 120 FPS Flagship! **HARD LESSON: NEVER use a weak `~16%` walking gear — Always-On `~27–31%` Morph / Double-Tap with `>130B` bullet protection strictly beats Combat-Surge!**
+    4. **Presets `#3`, `#2`, `#1`** were not heavily tested.
+    5. **THE #1 CORE RECURRING PROBLEM (Inconsistency / Fade-Off Later in Session):** Even when `#4` worked consistently across an entire early match, later in the session the same inconsistency drop-off returned. User also suspected A15 device/FPS/thermal throttling later in long sessions!
+* **4 Exact Root Causes of Late-Session / Cross-Match Inconsistency Attacked in `GameNet QA v1.3.5` (`versionCode = 10`, SAME release keystore SHA-256 `31209f47...78f733` as `v1.3.4` -> 1-tap In-App Update, ZERO uninstall, 29/29 Go `-race` tests + Kotlin unit tests + `verify_apk.sh` PASS):**
+  1. **EU Server Tick-Rate Lottery (`27–31/s` vs `39–45/s` proven across 922 slices) → `ServerAdaptive` (`1.00×`–`1.25×`):** A `65–75ms` drop erases ~3 full ticks on a `40/s` server (`25ms/tick`) but only `1.8–2.1` ticks on a slow `28/s` server (`35.7ms/tick`)! `v1.3.5` watches smoothed `DownUdpPps` during active matches and smoothly scales **BOTH ON and OFF by up to `1.25×`** on slow `27–35/s` servers — keeping total loss flat (`~27–31%`) and ping `+0ms`, while restoring full 3-tick aim-assist breaks on slow EU servers!
+  2. **Predictable Morph Rhythm + Double-Drop Glue Bug + Possible `M3` Jitter-Buffer Bloat:**
+     * Upgraded Morph to **random non-repeating phase order every `8–13s`** (never robotic `1->2->3`).
+     * Fixed a real micro-bug in `v1.3.4` `rotateMorphPhase` (`impairment.go:1632`): rotating while `pulsePhaseOn == true` immediately started the new phase on `step 0 (ON)`, gluing two drops into an accidental `150–175ms` freeze! Now transitions enter on OFF gap whenever a drop is active or just ended `<120ms` ago.
+     * Added **`morphStyle = "pure0ms"`** (100% `+0ms` ping / ZERO jitter across 3 distinct cadences: Double-Tap `75/48/85/300`, Heavy Wild `82/202 ±30`, Fast Rapid-Fire `62/142 ±18` ~5×/s) right alongside evolved **`"hybrid"`** (`M3` tightened to `22ms` OOO / cap `24ms`) to prove directly whether zero jitter stops the game server from widening Team B's jitter buffer over long matches!
+  3. **Samsung A15 Heat / Overlay FPS Drag & Blindness to Thermal Throttling:**
+     * **75% Less A15 Overhead from `GameNet QA` itself:** Stopped `togglePulse` from broadcasting stats 6–10×/sec, reduced steady stats ticker `120ms -> 250ms`, and deduplicated `FloatingOverlayManager.renderStats()` so unchanged ticks skip `GradientDrawable` allocations & Android SurfaceFlinger recomposites over the game!
+     * **New Live A15 Forensic Sensors in every 10s log:** Android `PowerManager.currentThermalStatus` (`Th0..Th4`), Free RAM (`RAM xxxM`), Go CPU scheduler wakeup lag (`Lag Xms`), and Slow-Server scale (`[S1.25x]`)!
+  4. **Zero-Friction Token & Auto-Send UX:** `Auto-Send` defaults to `true`, auto-enables on token save, **immediately uploads any already-saved report on Save**, adds a 1-tap `"Open GitHub Token Page ↗"` button, and warns honestly if no token is saved. (Also verified `ntfy.sh` hits `HTTP 429` shared-IP daily limits — stick with GitHub Issue `#1`!)
+* **Live Pack Now Published (`releases/ai_profiles.json` & built into `v1.3.5` — Pack v15, EVERY preset Go-simulated at real 60 pps on BOTH `Fast42/s` AND `Slow28/s` EU servers BEFORE pushing! Ranked STRONGEST → MILDEST):**
+  1. **`#7` (`all_traffic_195`) — STRONGEST:** `Adaptive Hybrid Morph ★ (<=130B, +2ms)` — Evolved winning Pack v14 `#4`! Random `8–13s` Morph (`Double-Tap` / `Wild` / `Tight 22ms Micro-OOO`) + Auto `1.25×` Slow-Server Boost + `>130B` bullets 100% clean!
+     * Go-verified: **Fast `42/s`: `26.7%` loss, `+2ms` avg (pk `+24ms`), `Scale=100%` | Slow `28/s`: `27.2%` loss, `+2ms` avg (pk `+24ms`), `Scale=125%` | `>130B = 12/12` (100% clean)!**
+  2. **`#6` (`strong_ooo_0loss`) — 2ND STRONGEST (ZERO JITTER-BUFFER BLOAT TEST!):** `Adaptive Pure-0ms Morph ★ (<=130B, 0ms)` — Random `8–13s` Morph across **3 pure `+0ms` cadences** (`Double-Tap` / `Heavy Wild` / `Rapid 5×/s`) + Auto `1.25×` Slow-Server Boost + `>130B` bullets 100% clean!
+     * Go-verified: **Fast `42/s`: `28.9%` loss, `+0ms` avg (pk `+0ms`!), `Scale=100%` | Slow `28/s`: `29.4%` loss, `+0ms` avg (pk `+0ms`!), `Scale=125%` | `>130B = 12/12` (100% clean)!**
+  3. **`#5` (`jiggle_clump`) — 3RD STRONGEST (ALL-UDP A/B TWIN OF #7):** `Adaptive Hybrid Morph ALL (ALL UDP, +2ms)` — Exact A/B twin of `#7` on ALL UDP!
+     * Go-verified: **Fast `42/s`: `28.9%` loss, `+2ms` avg, `Scale=100%` | Slow `28/s`: `31.1%` loss, `+2ms` avg, `Scale=125%`!**
+  4. **`#4` (`fast_micro_hitch`) — 4TH (UPGRADED PACK v14 `#5`):** `Adaptive Double-Tap ★ (<=130B, 0ms)` — Winning Pack v14 `#5` upgraded with Auto `1.25×` Slow-Server Boost!
+     * Go-verified: **Fast `42/s`: `31.1%` loss, `+0ms / +0ms`, `Scale=100%` | Slow `28/s`: `32.8%` loss, `+0ms / +0ms`, `Scale=125%` | `>130B = 12/12`!**
+  5. **`#3` (`smooth_desync_med`) — 5TH (PROVEN PACK v14 `#4` CONTROL):** `Classic Pack v14 #4 Morph (Fixed 12-18s)` — Exact untouched Pack v14 `#4` kept for side-by-side comparison!
+     * Go-verified: **Fast `42/s`: `27.8%` loss, `+1ms` avg, `Scale=100%` | Slow `28/s`: `27.8%` loss, `+2ms` avg, `Scale=100%` | `>130B = 12/12`!**
+  6. **`#2` (`smooth_desync_light`) — 6TH (SMOOTH OOO + WILD):** `Adaptive Micro-OOO + Wild 75 (<=130B, +5ms)` — Tight `22ms` OOO swaps (cap `24ms`) + wild punches + Auto `1.25×` Slow-Server Boost!
+     * Go-verified: **Fast `42/s`: `28.9%` loss, `+5ms` avg (pk `+25ms`) | Slow `28/s`: `23.9%` loss, `+6ms` avg (pk `+25ms`), `Scale=125%` | `>130B = 12/12`!**
+  7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `Bullet Shield Double-Tap (<85B ONLY, 0ms)` — Double-Tap on `<85B` movement only (`100%` of `85-130B` & `>130B` gunfire untouched!) + Auto `1.25×` Slow-Server Boost!
+     * Go-verified: **Fast `42/s`: `21.7%` loss, `+0ms / +0ms` | Slow `28/s`: `22.8%` loss, `+0ms / +0ms`, `Scale=125%` | `>130B = 12/12` & `85–130B = 46/46`!**
+* **NEXT CHAT PICKUP INSTRUCTION:** Read **Comment `#28+`** on Issue `#1`! Immediately check:
+  1. Did **`#6` (`Pure-0ms Morph`)** stay MORE consistent across long matches than **`#7` (`Hybrid Morph` with `M3` Micro-OOO)**? (Answers the jitter-buffer bloat question!)
+  2. Did **`[S1.25x]`** fire on slow `27–33/s` EU servers, and did consistency hold on slow servers?
+  3. Look at **`Th0..Th4`**, **`Lag Xms`**, **`RAM xxxM`**, and **`Up pps`** in Match 1 vs Match 4+: if `Th2/Th3` or `Lag 25ms+` or `Up pps` drop shows up right when inconsistency starts, the A15 itself is thermally throttling!
+  4. Compare **`#7` (`<=130B`)** vs **`#5` (`ALL UDP`)** head-to-head on face-to-face duels!

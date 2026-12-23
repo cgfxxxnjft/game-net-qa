@@ -47,7 +47,9 @@ type Config struct {
 	CruiseOnMs             int64   `json:"cruiseOnMs"`             // Gear 1 (walking) clump duration in ms (default 72ms)
 	CruiseOffMs            int64   `json:"cruiseOffMs"`            // Gear 1 (walking) spaced gap in ms (default 430ms -> ~15% stealth loss, never 0% naked!)
 	SurgeHoldMs            int64   `json:"surgeHoldMs"`            // Gear 2 hold duration after a combat trigger in ms (default 3200ms)
-	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes every 12-18s (zero 0% cooling!)
+	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes (zero 0% cooling!)
+	MorphStyle             string  `json:"morphStyle"`             // "hybrid" (random 8-13s DT+Wild+MicroOOO), "pure0ms" (random 8-13s 100% +0ms DT+Wild+Rapid), or "classic" (v1.3.4 fixed 12-18s)
+	ServerAdaptive         bool    `json:"serverAdaptive"`         // Auto-scales ON/OFF proportionally (up to 1.25x) on slow 27-33/s EU servers so drop clumps still wipe 3 ticks at the same loss % & +0ms!
 	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
 	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
 	AsymmetricMode         bool    `json:"asymmetricMode"`         // Independent upload vs download latency/jitter/loss
@@ -67,8 +69,10 @@ type Stats struct {
 	BufferStallActive  bool    `json:"bufferStallActive"`
 	PulsePhaseOn       bool    `json:"pulsePhaseOn"`
 	AutoGuardCooling   bool    `json:"autoGuardCooling"`
-	MorphPhase         int     `json:"morphPhase"` // 0 = off, 1..3 = active continuous morph regime
-	CombatGear         int     `json:"combatGear"` // 0 = static preset, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE!)
+	MorphPhase         int     `json:"morphPhase"`     // 0 = off, 1..3 = active continuous morph regime
+	CombatGear         int     `json:"combatGear"`     // 0 = static preset, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE!)
+	ServerScalePct     int     `json:"serverScalePct"` // 100 = normal 36-45/s server, 101..125 = auto slow-server tick boost (27-35/s EU server)
+	SchedLagPeakMs     int     `json:"schedLagPeakMs"` // Peak Go scheduler wakeup lag in ms (exposes A15 CPU thermal throttling!)
 	PresetId           string  `json:"presetId"`
 	PresetName         string  `json:"presetName"`
 	RemainingRecoverMs int64   `json:"remainingRecoverMs"`
@@ -915,6 +919,15 @@ type ImpairmentController struct {
 	rollingLoss60s    float64
 	autoGuardHeatCool bool
 	autoGuardCooling  atomic.Bool
+
+	// v1.3.5 Server-Tick-Adaptive scaling (100..125% for slow 27-35/s EU servers) & Go CPU scheduler lag watchdog
+	downPpsEma     float64
+	downEmaSeeded  bool
+	serverScalePct atomic.Int32
+	schedLagPeakUs atomic.Int64
+	schedLagPeakMs int
+	schedStopCh    chan struct{}
+	schedStopOnce  sync.Once
 }
 
 func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()) *ImpairmentController {
@@ -932,10 +945,40 @@ func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()
 		onStateChange: onStateChange,
 		lastSampleAt:  now,
 		lastDiagAt:    now,
+		schedStopCh:   make(chan struct{}),
 	}
+	c.serverScalePct.Store(100)
 	c.Upload = NewShaperPipe(true, emitUp)
 	c.Download = NewShaperPipe(false, emitDown)
+	go c.schedWatchdogLoop()
 	return c
+}
+
+// schedWatchdogLoop sleeps 100ms at a time (<0.01% CPU) and records the worst scheduling wakeup delay.
+// Immediately exposes Android/A15 thermal throttling or Doze stalls in 10s forensic logs!
+func (c *ImpairmentController) schedWatchdogLoop() {
+	const interval = 100 * time.Millisecond
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	expected := time.Now().Add(interval)
+	for {
+		select {
+		case now := <-timer.C:
+			lagUs := now.Sub(expected).Microseconds()
+			if lagUs > 0 {
+				for {
+					cur := c.schedLagPeakUs.Load()
+					if lagUs <= cur || c.schedLagPeakUs.CompareAndSwap(cur, lagUs) {
+						break
+					}
+				}
+			}
+			expected = time.Now().Add(interval)
+			timer.Reset(interval)
+		case <-c.schedStopCh:
+			return
+		}
+	}
 }
 
 func (c *ImpairmentController) resetDelayWindow() {
@@ -1063,8 +1106,11 @@ func combatGearConfig(base Config, gear int) Config {
 	return eff
 }
 
-// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.4).
-// Removes v1.3.3's weak Phase 4 (50ms slow hold) and useless GhostDup, keeping ALL 3 phases sharp (28-30% loss, +0..6ms ping)!
+// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.5).
+// Supports 3 styles:
+//   - "hybrid" (default): Evolved winning Pack v14 #4 (Double-Tap +0ms -> Wild +0ms -> Tight 22ms Micro-OOO +4ms)
+//   - "pure0ms": 100% +0ms ping / ZERO jitter-buffer bloat across 3 distinct sharp cadences (Double-Tap -> Heavy Wild -> Fast Rapid 62/142)
+//   - "classic": Untouched Pack v14 #4 control benchmark (fixed 12-18s rotation, M1->M2->M3)
 func morphPhaseConfig(base Config, phase int) Config {
 	eff := base
 	eff.MorphMode = true
@@ -1086,52 +1132,135 @@ func morphPhaseConfig(base Config, phase int) Config {
 	eff.BurstCorrelation = 0
 	eff.DupPercent = 0
 
-	switch phase % 3 {
-	case 0:
-		// Phase 1: Double-Tap Stutter (75ms DROP -> 48ms glimpse -> 85ms DROP -> 285ms gap, ~29% loss, +0ms ping!)
-		eff.PulseOnMs = 75
-		eff.DoubleTapGapMs = 48
-		eff.DoubleTapOn2Ms = 85
-		eff.PulseOffMs = 285
-		eff.PulseJitterMs = 22
-		eff.LayerPulseOnBase = false
-		eff.BimodalJitter = false
-		eff.JitterMs = 0
-		eff.MaxAddedDelayMs = 0
-	case 1:
-		// Phase 2: Wild Asymmetric Punches (62..106ms ON / 157..213ms OFF, ~30% loss, +0ms ping!)
-		eff.PulseOnMs = 78
-		eff.DoubleTapGapMs = 0
-		eff.DoubleTapOn2Ms = 0
-		eff.PulseOffMs = 185
-		eff.PulseJitterMs = 28
-		eff.LayerPulseOnBase = false
-		eff.BimodalJitter = false
-		eff.JitterMs = 0
-		eff.MaxAddedDelayMs = 0
-	default:
-		// Phase 3: Rapid Tight-Gap + Light Micro-OOO (52..83ms ON / 147..183ms OFF + 24ms OOO, ~28% loss, +5ms avg ping!)
-		eff.PulseOnMs = 65
-		eff.DoubleTapGapMs = 0
-		eff.DoubleTapOn2Ms = 0
-		eff.PulseOffMs = 165
-		eff.PulseJitterMs = 18
-		eff.LayerPulseOnBase = true
-		eff.BimodalJitter = true
-		eff.JitterMs = 24
-		eff.SpikeProbPercent = 28
-		eff.MaxAddedDelayMs = 26
+	style := base.MorphStyle
+	if style == "" {
+		style = "hybrid"
+	}
+
+	switch style {
+	case "pure0ms":
+		switch phase % 3 {
+		case 0:
+			// Pure0ms M1: Double-Tap 1-2 Stutter (75/48/85/300ms +/-22ms, ~30% loss, +0ms ping!)
+			eff.PulseOnMs = 75
+			eff.DoubleTapGapMs = 48
+			eff.DoubleTapOn2Ms = 85
+			eff.PulseOffMs = 300
+			eff.PulseJitterMs = 22
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			// Pure0ms M2: Heavy Asymmetric Wild Punches (66..112ms ON / 172..232ms OFF, ~29% loss, +0ms ping!)
+			eff.PulseOnMs = 82
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 202
+			eff.PulseJitterMs = 30
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			// Pure0ms M3: Fast Rapid-Fire Micro-Hitch (~5x/sec, 50..80ms ON / 124..160ms OFF, ~30% loss, +0ms ping!)
+			eff.PulseOnMs = 62
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 142
+			eff.PulseJitterMs = 18
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		}
+	case "classic":
+		switch phase % 3 {
+		case 0:
+			eff.PulseOnMs = 75
+			eff.DoubleTapGapMs = 48
+			eff.DoubleTapOn2Ms = 85
+			eff.PulseOffMs = 285
+			eff.PulseJitterMs = 22
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			eff.PulseOnMs = 78
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 185
+			eff.PulseJitterMs = 28
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			eff.PulseOnMs = 65
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 165
+			eff.PulseJitterMs = 18
+			eff.LayerPulseOnBase = true
+			eff.BimodalJitter = true
+			eff.JitterMs = 24
+			eff.SpikeProbPercent = 28
+			eff.MaxAddedDelayMs = 26
+		}
+	default: // "hybrid"
+		switch phase % 3 {
+		case 0:
+			// Hybrid M1: Double-Tap 1-2 Stutter (75/48/85/300ms +/-22ms, ~30% loss, +0ms ping!)
+			eff.PulseOnMs = 75
+			eff.DoubleTapGapMs = 48
+			eff.DoubleTapOn2Ms = 85
+			eff.PulseOffMs = 300
+			eff.PulseJitterMs = 22
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			// Hybrid M2: Wild Asymmetric Punches (64..108ms ON / 167..223ms OFF, ~29% loss, +0ms ping!)
+			eff.PulseOnMs = 80
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 195
+			eff.PulseJitterMs = 28
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			// Hybrid M3: Rapid Tight-Gap + Tight Micro-OOO (52..83ms ON / 147..183ms OFF + 22ms OOO cap 24ms, ~28% loss, +4ms avg!)
+			eff.PulseOnMs = 65
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 165
+			eff.PulseJitterMs = 18
+			eff.LayerPulseOnBase = true
+			eff.BimodalJitter = true
+			eff.JitterMs = 22
+			eff.SpikeProbPercent = 26
+			eff.MaxAddedDelayMs = 24
+		}
 	}
 	return eff
 }
 
 func (c *ImpairmentController) nextMorphDurLocked() time.Duration {
-	// Random 12..18 seconds per regime so adaptive smoothers never settle on one signature!
-	return time.Duration(12000+c.pulseRng.Int63n(6001)) * time.Millisecond
+	if c.baseCfg.MorphStyle == "classic" {
+		// Untouched v1.3.4 Pack v14 #4 control timing: 12..18s
+		return time.Duration(12000+c.pulseRng.Int63n(6001)) * time.Millisecond
+	}
+	// v1.3.5 upgraded Morph: faster randomized 8..13 seconds per regime so adaptive smoothers never lock on!
+	return time.Duration(8000+c.pulseRng.Int63n(5001)) * time.Millisecond
 }
 
 // startPulseLoopLocked cancels any prior pulse timer, increments pulseGen (preventing overlapping zombie timers!),
-// sets pulseStep / pulsePhaseOn cleanly, and arms the next togglePulse callback.
+// applies proportional ServerAdaptive scaling on slow 27-35/s EU servers, sets pulseStep / pulsePhaseOn cleanly,
+// and arms the next togglePulse callback.
 func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 	if c.pulseTimer != nil {
 		c.pulseTimer.Stop()
@@ -1146,7 +1275,26 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 		return
 	}
 
-	isDoubleTap := c.cfg.DoubleTapOn2Ms > 0 && c.cfg.DoubleTapGapMs > 0
+	scalePct := int64(100)
+	if c.cfg.ServerAdaptive {
+		if s := int64(c.serverScalePct.Load()); s > 100 && s <= 130 {
+			scalePct = s
+		}
+	}
+	scaleMs := func(v int64) int64 {
+		if v <= 0 || scalePct == 100 {
+			return v
+		}
+		return (v*scalePct + 50) / 100
+	}
+
+	onMs := scaleMs(c.cfg.PulseOnMs)
+	offMs := scaleMs(c.cfg.PulseOffMs)
+	jitMs := scaleMs(c.cfg.PulseJitterMs)
+	on2Ms := scaleMs(c.cfg.DoubleTapOn2Ms)
+	gapMs := scaleMs(c.cfg.DoubleTapGapMs)
+
+	isDoubleTap := on2Ms > 0 && gapMs > 0
 	numSteps := 2
 	if isDoubleTap {
 		numSteps = 4
@@ -1161,25 +1309,25 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 	if !isDoubleTap {
 		if step == 0 {
 			c.pulsePhaseOn = true
-			nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
+			nextDur = c.nextPulseOnDurLocked(onMs, jitMs)
 		} else {
 			c.pulsePhaseOn = false
-			nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
+			nextDur = c.nextPulseDurLocked(offMs, jitMs)
 		}
 	} else {
 		switch step {
 		case 0:
 			c.pulsePhaseOn = true
-			nextDur = c.nextPulseOnDurLocked(c.cfg.PulseOnMs, c.cfg.PulseJitterMs)
+			nextDur = c.nextPulseOnDurLocked(onMs, jitMs)
 		case 1:
 			c.pulsePhaseOn = false
-			nextDur = c.nextGlimpseDurLocked(c.cfg.DoubleTapGapMs)
+			nextDur = c.nextGlimpseDurLocked(gapMs)
 		case 2:
 			c.pulsePhaseOn = true
-			nextDur = c.nextPulseOnDurLocked(c.cfg.DoubleTapOn2Ms, c.cfg.PulseJitterMs)
+			nextDur = c.nextPulseOnDurLocked(on2Ms, jitMs)
 		default:
 			c.pulsePhaseOn = false
-			nextDur = c.nextPulseDurLocked(c.cfg.PulseOffMs, c.cfg.PulseJitterMs)
+			nextDur = c.nextPulseDurLocked(offMs, jitMs)
 		}
 	}
 
@@ -1189,6 +1337,11 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 }
 
 func (c *ImpairmentController) Stop() {
+	c.schedStopOnce.Do(func() {
+		if c.schedStopCh != nil {
+			close(c.schedStopCh)
+		}
+	})
 	c.mu.Lock()
 	c.timerGen++
 	c.pulseGen++
@@ -1341,6 +1494,7 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	prevBufferStall := c.cfg.BufferStall
 	prevBlackout := c.cfg.Blackout
 	prevMorph := c.baseCfg.MorphMode
+	prevMorphStyle := c.baseCfg.MorphStyle
 	prevCombat := c.baseCfg.CombatSurgeMode
 
 	c.baseCfg = cfg
@@ -1409,7 +1563,7 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 
 	presetChanged := (wasEnabled != effectiveCfg.Enabled) || (effectiveCfg.PresetId != prevPresetId) ||
 		(effectiveCfg.BufferStall != prevBufferStall) || (effectiveCfg.Blackout != prevBlackout) ||
-		(cfg.MorphMode != prevMorph) || (cfg.CombatSurgeMode != prevCombat)
+		(cfg.MorphMode != prevMorph) || (cfg.MorphStyle != prevMorphStyle) || (cfg.CombatSurgeMode != prevCombat)
 
 	// Flush held & queued packets both on turning OFF and when switching presets/modes live!
 	if wasEnabled && presetChanged {
@@ -1623,13 +1777,36 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	}
 	prevWasStall := c.cfg.BufferStall
 	prevReverse := c.cfg.FlushReverse
-	c.morphPhase = (c.morphPhase + 1) % 3
+	wasOn := c.pulsePhaseOn
+	recentDrop := !c.lastPulseOnEndedAt.IsZero() && time.Since(c.lastPulseOnEndedAt) < 120*time.Millisecond
+
+	if c.baseCfg.MorphStyle == "classic" {
+		c.morphPhase = (c.morphPhase + 1) % 3
+	} else {
+		// v1.3.5 Random non-repeating phase selection: always switches to a DIFFERENT regime,
+		// never cycling in a predictable 1->2->3->1->2->3 pattern!
+		c.morphPhase = (c.morphPhase + 1 + c.pulseRng.Intn(2)) % 3
+	}
 	nextCfg := morphPhaseConfig(c.baseCfg, c.morphPhase)
 	c.cfg = nextCfg
 
-	// v1.3.4 CRITICAL FIX: startPulseLoopLocked increments c.pulseGen++,
+	// v1.3.5 Double-Drop Glue Guard: if the previous phase was JUST dropping (or ended <120ms ago),
+	// start the new phase on its OFF gap so morph transitions NEVER glue two drops into a 170ms freeze!
+	startStep := 0
+	if wasOn || recentDrop {
+		if nextCfg.DoubleTapOn2Ms > 0 && nextCfg.DoubleTapGapMs > 0 {
+			startStep = 3 // full OFF gap before Double-Tap ON1
+		} else {
+			startStep = 1 // OFF gap
+		}
+	}
+
+	// v1.3.4 CRITICAL FIX preserved: startPulseLoopLocked increments c.pulseGen++,
 	// making overlapping zombie togglePulse timers (which caused 61% drop explosions in v1.3.3) IMPOSSIBLE!
-	c.startPulseLoopLocked(gen, 0)
+	c.startPulseLoopLocked(gen, startStep)
+	if wasOn && !c.pulsePhaseOn {
+		c.lastPulseOnEndedAt = time.Now()
+	}
 
 	morphDur := c.nextMorphDurLocked()
 	c.morphTimer = time.AfterFunc(morphDur, func() {
@@ -1667,7 +1844,6 @@ func (c *ImpairmentController) togglePulse(gen, pGen uint64) {
 	if wasOn && !nowOn {
 		c.lastPulseOnEndedAt = time.Now()
 	}
-	cb := c.onStateChange
 	c.mu.Unlock()
 
 	// When exiting a Hold-and-Dump / Keep-Latest / Reverse-Flush stall pulse, release held packets!
@@ -1675,10 +1851,9 @@ func (c *ImpairmentController) togglePulse(gen, pGen uint64) {
 		c.Upload.FlushHeld(keepLatest, flushReverse)
 		c.Download.FlushHeld(keepLatest, flushReverse)
 	}
-
-	if cb != nil {
-		cb()
-	}
+	// v1.3.5 Performance Fix: Do NOT spam onStateChange/BroadcastStatsNow on routine 6-10Hz pulse flips!
+	// The 250ms stats ticker + state-change hooks (ApplyConfig / Morph / Gear / AutoRecover) already update UI cleanly
+	// without wasting 6-10x/sec JSON + SurfaceFlinger overlay redraws on mid-end Samsung A15!
 }
 
 func (c *ImpairmentController) autoRecover(gen uint64) {
@@ -1855,6 +2030,37 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.lastTcpUpPkts = tcpUpPkts
 		c.lastTcpUpBytes = tcpUpBytes
 
+		// v1.3.5 Server-Tick-Adaptive Scaling:
+		// Fast EU servers (36-45/s) stay 100% (1.00x); slow EU servers (27-30/s) smoothly scale up to 125% (1.25x)
+		// on BOTH ON and OFF so clumps still wipe 3 full ticks at the exact same ~29-31% loss & +0ms ping!
+		if c.udpUpPps >= 35.0 && c.downUdpPps >= 18.0 {
+			if !c.downEmaSeeded {
+				c.downPpsEma = c.downUdpPps
+				c.downEmaSeeded = true
+			} else {
+				c.downPpsEma = c.downPpsEma*0.70 + c.downUdpPps*0.30
+			}
+			var scale int32 = 100
+			if c.downPpsEma <= 30.0 {
+				scale = 125
+			} else if c.downPpsEma < 36.0 {
+				frac := (36.0 - c.downPpsEma) / 6.0 // 0.0 at 36/s -> 1.0 at 30/s
+				scale = 100 + int32(frac*25.0+0.5)
+			}
+			c.serverScalePct.Store(scale)
+		} else if c.udpUpPps < 20.0 {
+			// Back in lobby -> reset so the next EU match server self-calibrates fresh within 1 second!
+			c.downEmaSeeded = false
+			c.downPpsEma = 0
+			c.serverScalePct.Store(100)
+		}
+
+		lagUs := c.schedLagPeakUs.Swap(0)
+		if lagUs < 0 {
+			lagUs = 0
+		}
+		c.schedLagPeakMs = int(lagUs / 1000)
+
 		port, portPkts, srv := c.Upload.consumeLiveTopEndpoint()
 		if port > 0 {
 			c.topUdpPort = port
@@ -1875,7 +2081,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.lastDiagAt = now
 	}
 
-	// Evaluate Auto-Guard Anti-Adapt Hysteresis (kept off on v1.3.4 continuous presets, supported for custom use).
+	// Evaluate Auto-Guard Anti-Adapt Hysteresis (kept off on v1.3.5 continuous presets, supported for custom use).
 	if cfg.Enabled && cfg.AutoGuardMaxLoss60s > 0 {
 		resumeCap := cfg.AutoGuardResumeLoss60s
 		if resumeCap <= 0 || resumeCap >= cfg.AutoGuardMaxLoss60s {
@@ -1907,7 +2113,12 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	topUdpServer := c.topUdpServer
 	rolling30 := c.rollingLoss30s
 	rolling60 := c.rollingLoss60s
+	schedLagMs := c.schedLagPeakMs
 	cooling := c.autoGuardCooling.Load()
+	activeScalePct := 100
+	if cfg.Enabled && cfg.ServerAdaptive {
+		activeScalePct = int(c.serverScalePct.Load())
+	}
 	c.rateMu.Unlock()
 
 	return Stats{
@@ -1919,6 +2130,8 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		AutoGuardCooling:   cfg.Enabled && cooling,
 		MorphPhase:         morphPhase,
 		CombatGear:         combatGear,
+		ServerScalePct:     activeScalePct,
+		SchedLagPeakMs:     schedLagMs,
 		PresetId:           cfg.PresetId,
 		PresetName:         cfg.PresetName,
 		RemainingRecoverMs: remMs,

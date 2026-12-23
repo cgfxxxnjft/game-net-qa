@@ -14,9 +14,11 @@ import kotlin.math.roundToInt
  * Live independent phone & network health snapshot sampled outside GameNet QA's VPN.
  */
 data class LiveDeviceHealth(
-    val localPingMs: Int = -1, // Direct RTT to 1.1.1.1:443 (local ISP health)
-    val euPingMs: Int = -1,    // Direct NA->EU RTT to Frankfurt AWS (transatlantic health)
-    val tempC: Double = 0.0    // Samsung A15 battery/chassis temp in Celsius
+    val localPingMs: Int = -1,    // Direct RTT to 1.1.1.1:443 (local ISP health)
+    val euPingMs: Int = -1,       // Direct NA->EU RTT to Frankfurt AWS (transatlantic health)
+    val tempC: Double = 0.0,      // Samsung A15 battery/chassis temp in Celsius
+    val thermalStatus: Int = -1,  // Android PowerManager.currentThermalStatus (0=NONE, 1=LIGHT, 2=MOD, 3=SEV, 4+=CRIT)
+    val availRamMb: Int = -1      // Free/available Android RAM in MB (exposes memory pressure / GC pauses)
 )
 
 /**
@@ -208,7 +210,11 @@ data class ForensicEntry(
     val rollingLoss60s: Double = 0.0,
     val cooling: Boolean = false,
     val morphPhase: Int = 0,
-    val combatGear: Int = 0
+    val combatGear: Int = 0,
+    val serverScalePct: Int = 100,
+    val schedLagPeakMs: Int = 0,
+    val thermalStatus: Int = -1,
+    val availRamMb: Int = -1
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("timeMs", timeMs)
@@ -229,6 +235,10 @@ data class ForensicEntry(
         put("cooling", cooling)
         put("morphPhase", morphPhase)
         put("combatGear", combatGear)
+        put("serverScalePct", serverScalePct)
+        put("schedLagPeakMs", schedLagPeakMs)
+        put("thermalStatus", thermalStatus)
+        put("availRamMb", availRamMb)
     }
 
     companion object {
@@ -250,13 +260,17 @@ data class ForensicEntry(
             rollingLoss60s = obj.optDouble("rollingLoss60s", 0.0),
             cooling = obj.optBoolean("cooling", false),
             morphPhase = obj.optInt("morphPhase", 0),
-            combatGear = obj.optInt("combatGear", 0)
+            combatGear = obj.optInt("combatGear", 0),
+            serverScalePct = obj.optInt("serverScalePct", 100),
+            schedLagPeakMs = obj.optInt("schedLagPeakMs", 0),
+            thermalStatus = obj.optInt("thermalStatus", -1),
+            availRamMb = obj.optInt("availRamMb", -1)
         )
     }
 }
 
 /**
- * Thread-safe per-preset live telemetry + chronological switch timeline + 30s forensic slice recorder.
+ * Thread-safe per-preset live telemetry + chronological switch timeline + 10s forensic slice recorder.
  */
 class QaSessionRecorder(
     initialRecords: List<PresetTelemetryRecord> = emptyList(),
@@ -272,7 +286,7 @@ class QaSessionRecorder(
     private var prevTimestampMs: Long = 0L
     private var lastActiveKey: String? = null
 
-    // 30-second rolling forensic slice accumulators
+    // 10-second rolling forensic slice accumulators
     private var sliceStartMs: Long = 0L
     private var sliceSamples: Int = 0
     private var sliceUpPpsSum: Double = 0.0
@@ -282,6 +296,7 @@ class QaSessionRecorder(
     private var sliceDropsUp: Long = 0L
     private var sliceTiny: Long = 0L
     private var sliceTotalSized: Long = 0L
+    private var sliceSchedLagMax: Int = 0
 
     init {
         initialRecords.forEach { records[it.presetId] = it }
@@ -388,7 +403,7 @@ class QaSessionRecorder(
                 )
             }
 
-            // Accumulate 30-second forensic slice during active gameplay/preset runs.
+            // Accumulate 10-second forensic slice during active gameplay/preset runs.
             if (sliceStartMs == 0L) sliceStartMs = nowMs
             sliceSamples++
             sliceUpPpsSum += stats.udpUpPps
@@ -398,6 +413,7 @@ class QaSessionRecorder(
             sliceDropsUp += dDropUp
             sliceTiny += dTiny
             sliceTotalSized += (dTiny + dSmall + dMed + dLarge)
+            sliceSchedLagMax = max(sliceSchedLagMax, stats.schedLagPeakMs)
 
             val sliceElapsedMs = nowMs - sliceStartMs
             if (sliceElapsedMs >= FORENSIC_SLICE_INTERVAL_MS && sliceSamples > 0) {
@@ -425,7 +441,11 @@ class QaSessionRecorder(
                             rollingLoss60s = stats.rollingLoss60s,
                             cooling = stats.autoGuardCooling,
                             morphPhase = stats.morphPhase,
-                            combatGear = stats.combatGear
+                            combatGear = stats.combatGear,
+                            serverScalePct = stats.serverScalePct,
+                            schedLagPeakMs = sliceSchedLagMax,
+                            thermalStatus = health.thermalStatus,
+                            availRamMb = health.availRamMb
                         )
                     )
                 }
@@ -470,7 +490,11 @@ class QaSessionRecorder(
                     rollingLoss60s = stats.rollingLoss60s,
                     cooling = stats.autoGuardCooling,
                     morphPhase = stats.morphPhase,
-                    combatGear = stats.combatGear
+                    combatGear = stats.combatGear,
+                    serverScalePct = stats.serverScalePct,
+                    schedLagPeakMs = max(sliceSchedLagMax, stats.schedLagPeakMs),
+                    thermalStatus = health.thermalStatus,
+                    availRamMb = health.availRamMb
                 )
             )
             return forensics.toList()
@@ -494,6 +518,7 @@ class QaSessionRecorder(
         sliceDropsUp = 0L
         sliceTiny = 0L
         sliceTotalSized = 0L
+        sliceSchedLagMax = 0
     }
 
     private fun resetTrackingLocked() {
@@ -649,10 +674,10 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 10-second slices + Marked Events (Worked / Melted 1ms) + Rolling 30s/60s Loss %
+            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Server)
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("--- Forensic 10s Log & Marked Events (Rolling 30s/60s Loss / Ping / Temp / Server) ---")
+                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Server) ---")
                 forensics.takeLast(55).forEach { f ->
                     val clock = if (f.timeMs > 0L) clockFmt.format(Date(f.timeMs)) else "--:--:--"
                     val tag = when (f.kind) {
@@ -663,6 +688,11 @@ class QaSessionRecorder(
                     val coolTag = if (f.cooling) " [COOL]" else ""
                     val gearTag = if (f.combatGear in 1..2) " [G${f.combatGear}]" else ""
                     val morphTag = if (f.morphPhase in 1..4) " [M${f.morphPhase}]" else ""
+                    val scaleTag = if (f.serverScalePct > 100) {
+                        String.format(Locale.US, " [S%.2fx]", f.serverScalePct / 100.0)
+                    } else {
+                        ""
+                    }
                     val rollPart = String.format(Locale.US, "L30 %.0f%%/L60 %.0f%%", f.rollingLoss30s, f.rollingLoss60s)
                     val pingPart = buildString {
                         if (f.localPingMs >= 0) append("ISP ${f.localPingMs}ms")
@@ -671,10 +701,13 @@ class QaSessionRecorder(
                             append("EU ${f.euPingMs}ms")
                         }
                     }.ifBlank { "Ping --" }
-                    val tempPart = if (f.tempC > 0.0) String.format(Locale.US, "%.1fC", f.tempC) else "--C"
+                    val tempBase = if (f.tempC > 0.0) String.format(Locale.US, "%.1fC", f.tempC) else "--C"
+                    val thPart = if (f.thermalStatus >= 0) "/Th${f.thermalStatus}" else ""
+                    val lagPart = " | Lag ${f.schedLagPeakMs}ms"
+                    val ramPart = if (f.availRamMb >= 0) " | RAM ${f.availRamMb}M" else ""
                     val srvPart = if (f.serverEndpoint.isNotBlank()) " | Srv ${f.serverEndpoint}" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName}$gearTag$morphTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempPart$srvPart"
+                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$srvPart"
                     )
                 }
             }

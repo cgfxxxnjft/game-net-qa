@@ -499,7 +499,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val token = prefs.getAiUploadToken()
         if (token.isBlank()) {
             copySessionReport()
-            SimStateBus.setCloudSendStatus("Copied report ✓ — paste GitHub token below once for 1-tap Send to AI.")
+            SimStateBus.setCloudSendStatus("NOT sent to AI yet! Paste your GitHub token below once (report also copied as backup).")
             return
         }
         SimStateBus.setCloudSendStatus("Sending report to AI...")
@@ -513,12 +513,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cleaned = token.trim()
         prefs.setAiUploadToken(cleaned)
         _aiTokenConfigured.value = cleaned.isNotBlank()
-        SimStateBus.setCloudSendStatus(
-            if (cleaned.isNotBlank()) "Direct Send to AI ready ✓ (Notification Bar button is now 'Send to AI'!)"
-            else "Token cleared — using Copy Report mode."
-        )
+        _autoSendOnMatchEnd.value = prefs.isAutoSendOnMatchEnd()
         if (stats.value.vpnRunning) {
             FieldNetVpnService.sendUpdateOverlay(appContext)
+        }
+        if (cleaned.isBlank()) {
+            SimStateBus.setCloudSendStatus("Token cleared — using Copy Report mode.")
+            return
+        }
+        val recs = sessionRecords.value.ifEmpty { prefs.getSessionRecords() }
+        val fl = forensicLog.value.ifEmpty { prefs.getForensicLog() }
+        if (recs.isNotEmpty() || fl.isNotEmpty()) {
+            SimStateBus.setCloudSendStatus("Token saved + Auto-Send ON ✓ Uploading saved report to AI now...")
+            val report = buildSessionReportText()
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = com.fieldnetsim.app.update.CloudReportUploader.uploadReportToGitHub(report, cleaned)
+                SimStateBus.setCloudSendStatus(res.message)
+            }
+        } else {
+            SimStateBus.setCloudSendStatus("Token saved + Auto-Send ON ✓ — every match will upload automatically!")
         }
     }
 

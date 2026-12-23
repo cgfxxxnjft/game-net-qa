@@ -138,10 +138,15 @@ class SimPrefs(context: Context) {
     fun getAiUploadToken(): String = prefs.getString(KEY_AI_UPLOAD_TOKEN, "") ?: ""
 
     fun setAiUploadToken(token: String) {
-        prefs.edit().putString(KEY_AI_UPLOAD_TOKEN, token.trim()).apply()
+        val cleaned = token.trim()
+        val edit = prefs.edit().putString(KEY_AI_UPLOAD_TOKEN, cleaned)
+        if (cleaned.isNotEmpty()) {
+            edit.putBoolean(KEY_AUTO_SEND_MATCH_END, true)
+        }
+        edit.apply()
     }
 
-    fun isAutoSendOnMatchEnd(): Boolean = prefs.getBoolean(KEY_AUTO_SEND_MATCH_END, false)
+    fun isAutoSendOnMatchEnd(): Boolean = prefs.getBoolean(KEY_AUTO_SEND_MATCH_END, true)
 
     fun setAutoSendOnMatchEnd(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_SEND_MATCH_END, enabled).apply()

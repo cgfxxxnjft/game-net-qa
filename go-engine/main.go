@@ -87,7 +87,7 @@ func (cs *ControlServer) BroadcastStatsNow() {
 }
 
 func (cs *ControlServer) broadcastLoop() {
-	ticker := time.NewTicker(120 * time.Millisecond)
+	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		select {

@@ -56,6 +56,7 @@ class FloatingOverlayManager(
     private var currentStyle: OverlayStyle = OverlayStyle.FIELD_PILL
     private var currentScale: Float = 1.0f
     private var currentPresetSignature: String = ""
+    private var lastRenderSignature: String = ""
     private var lastStats: EngineStats = EngineStats()
     private val comboInFlight = AtomicBoolean(false)
     private var holdSessionActive = false
@@ -101,6 +102,7 @@ class FloatingOverlayManager(
             currentStyle = style
             currentScale = desiredScale
             currentPresetSignature = desiredPresetSig
+            lastRenderSignature = ""
             drawerOpen = false
             deckCollapsed = false
 
@@ -823,10 +825,12 @@ class FloatingOverlayManager(
 
         val loss60Int = stats.rollingLoss60s.toInt().coerceIn(0, 100)
         val isDangerLoss = stats.rollingLoss60s >= 36.0
+        val scaleTag = if (stats.impairmentActive && stats.serverScalePct > 105) "S28•" else ""
         val modeTag = when {
             stats.combatGear == 2 -> "⚡G2 • "
             stats.combatGear == 1 -> "G1 • "
-            stats.morphPhase in 1..3 -> "M${stats.morphPhase} • "
+            stats.morphPhase in 1..3 -> "${scaleTag}M${stats.morphPhase} • "
+            scaleTag.isNotEmpty() -> "$scaleTag "
             else -> ""
         }
         val activeColor = when {
@@ -857,6 +861,15 @@ class FloatingOverlayManager(
             stats.impairmentActive -> "${modeTag}L60:${loss60Int}% • +${stats.addedDelayAvgMs}ms"
             else -> "L60:${loss60Int}% • OFF"
         }
+
+        // v1.3.5 Performance Fix: Skip allocating GradientDrawables & forcing Android SurfaceFlinger redraws
+        // over the live game whenever the overlay's visible text/colors have NOT changed!
+        val renderSig = "${currentStyle.id}|${stats.impairmentActive}|${stats.presetId}|${stats.presetName}|" +
+            "${armed.presetName}|$activeColor|$activeSubText|$loss60Int|$locked|$holdMode|$comboReady|$isDangerLoss"
+        if (renderSig == lastRenderSignature) {
+            return
+        }
+        lastRenderSignature = renderSig
 
         if (currentStyle == OverlayStyle.FIELD_PILL) {
             if (stats.impairmentActive) {

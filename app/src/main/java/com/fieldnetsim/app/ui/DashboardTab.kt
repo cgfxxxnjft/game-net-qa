@@ -1,5 +1,7 @@
 package com.fieldnetsim.app.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -427,17 +430,33 @@ fun DashboardTab(
                                 if (health.euPingMs >= 0) "${health.euPingMs}ms" else "--",
                                 if (health.euPingMs > 180) AccentRed else AccentAmber
                             )
+                            val thLabel = when (health.thermalStatus) {
+                                0 -> "Th0"
+                                1 -> "Th1"
+                                2 -> "Th2!"
+                                3 -> "Th3!"
+                                in 4..9 -> "CRIT"
+                                else -> ""
+                            }
+                            val tempText = if (health.tempC > 0.0) {
+                                String.format(java.util.Locale.US, "%.1f°C%s", health.tempC, if (thLabel.isNotEmpty()) " $thLabel" else "")
+                            } else "--"
                             MetricTile(
                                 "Phone Temp",
-                                if (health.tempC > 0.0) String.format(java.util.Locale.US, "%.1f°C", health.tempC) else "--",
-                                if (health.tempC >= 41.0) AccentRed else TextPrimary
+                                tempText,
+                                if (health.tempC >= 40.0 || health.thermalStatus >= 2) AccentRed else TextPrimary
                             )
                         }
-                        if (stats.topUdpServer.isNotBlank()) {
+                        if (stats.topUdpServer.isNotBlank() || stats.serverScalePct > 100 || stats.schedLagPeakMs > 0) {
                             Spacer(Modifier.height(6.dp))
+                            val scaleStr = if (stats.serverScalePct > 100) {
+                                String.format(java.util.Locale.US, " • Slow-Srv Boost %.2fx", stats.serverScalePct / 100.0)
+                            } else ""
+                            val ramStr = if (health.availRamMb >= 0) " • RAM ${health.availRamMb}M" else ""
+                            val lagStr = " • CPU Lag ${stats.schedLagPeakMs}ms"
                             Text(
-                                text = "Active Game Server: ${stats.topUdpServer}",
-                                color = AccentPurple,
+                                text = (if (stats.topUdpServer.isNotBlank()) "Server: ${stats.topUdpServer}" else "Engine") + scaleStr + lagStr + ramStr,
+                                color = if (stats.schedLagPeakMs >= 20) AccentRed else AccentPurple,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -457,12 +476,13 @@ fun DashboardTab(
                                 stats.rollingLoss60s >= 25.0 -> "ACTIVE"
                                 else -> "SAFE"
                             }
+                            val scaleBadge = if (stats.serverScalePct > 105) " S28" else ""
                             val modeLabel = when {
                                 stats.combatGear == 2 -> "⚡ GEAR 2"
                                 stats.combatGear == 1 -> "G1 CRUISE"
-                                stats.morphPhase in 1..3 -> "MORPH M${stats.morphPhase}"
+                                stats.morphPhase in 1..3 -> "MORPH M${stats.morphPhase}$scaleBadge"
                                 stats.autoGuardCooling -> "COOLING"
-                                stats.impairmentActive -> "ARMED"
+                                stats.impairmentActive -> "ARMED$scaleBadge"
                                 else -> "OFF"
                             }
                             val modeColor = when {
@@ -492,6 +512,7 @@ fun DashboardTab(
 
         // Auto-Recorded Per-Preset QA Session Report + Direct 1-Tap Send to AI (Skip Copy/Paste!)
         item {
+            val ctx = LocalContext.current
             val sessionRecords by vm.sessionRecords.collectAsState()
             val sessionTimeline by vm.sessionTimeline.collectAsState()
             val forensicLog by vm.forensicLog.collectAsState()
@@ -499,7 +520,7 @@ fun DashboardTab(
             val aiTokenConfigured by vm.aiTokenConfigured.collectAsState()
             val autoSendOnEnd by vm.autoSendOnMatchEnd.collectAsState()
             val copiedNotice = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-            val showTokenSetup = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val showTokenSetup = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(!aiTokenConfigured) }
             val tokenInput = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
 
             Card(
@@ -524,9 +545,9 @@ fun DashboardTab(
                     }
                     Text(
                         text = if (aiTokenConfigured) {
-                            "Auto-logs every 10s (30s/60s rolling loss %, ISP/EU ping, temp, server). Tap ✓ Worked / ✗ Melted in the pill menu or below, then tap 'Send to AI'!"
+                            "Auto-Send is ON ✓ — uploads automatically after each match (10s logs, thermal/RAM, CPU lag, ping, server)."
                         } else {
-                            "Auto-records 10s forensic logs, rolling loss %, X-Ray packet sizes & preset timeline. Tap Setup Direct Send once for 1-tap AI uploads!"
+                            "1-time setup needed below to auto-send reports to AI (future in-app updates keep your token forever!)."
                         },
                         color = TextMuted,
                         fontSize = 12.sp
@@ -557,9 +578,11 @@ fun DashboardTab(
                     val activeNotice = cloudSendStatus ?: copiedNotice.value
                     if (!activeNotice.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
+                        val isWarn = activeNotice.contains("failed", ignoreCase = true) ||
+                            activeNotice.contains("NOT sent", ignoreCase = true)
                         Text(
                             text = activeNotice,
-                            color = if (activeNotice.contains("failed", ignoreCase = true)) Color(0xFFFCA5A5) else AccentGreen,
+                            color = if (isWarn) Color(0xFFFCA5A5) else AccentGreen,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -600,16 +623,21 @@ fun DashboardTab(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { vm.sendSessionReportToAi() },
+                            onClick = {
+                                if (!aiTokenConfigured) {
+                                    showTokenSetup.value = true
+                                }
+                                vm.sendSessionReportToAi()
+                            },
                             modifier = Modifier.weight(1.2f),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (aiTokenConfigured) AccentGreen else AccentBlue,
+                                containerColor = if (aiTokenConfigured) AccentGreen else AccentAmber,
                                 contentColor = Color(0xFF04140B)
                             )
                         ) {
                             Text(
-                                text = if (aiTokenConfigured) "Send to AI" else "Send / Copy",
+                                text = if (aiTokenConfigured) "Send to AI" else "Setup & Send",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp
                             )
@@ -650,7 +678,7 @@ fun DashboardTab(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (aiTokenConfigured) "Uploads automatically when you return to lobby (25s) or tap Stop — never spams during mid-match rests!" else "Set up 1-time GitHub token below to enable.",
+                                text = if (aiTokenConfigured) "ON by default — uploads automatically when you return to lobby (25s) or tap Stop!" else "Paste your GitHub token below once (auto-enables ON!).",
                                 color = TextMuted,
                                 fontSize = 11.sp
                             )
@@ -675,7 +703,7 @@ fun DashboardTab(
                             } else if (aiTokenConfigured) {
                                 "Direct Send Token Saved ✓ (Tap to Change)"
                             } else {
-                                "Setup 1-Tap Direct Send to AI (1-Time)"
+                                "Setup 1-Tap Auto-Send to AI (1-Time)"
                             },
                             color = AccentBlue,
                             fontSize = 12.sp,
@@ -686,10 +714,32 @@ fun DashboardTab(
                     if (showTokenSetup.value) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Paste a GitHub Fine-Grained Token (permission: Issues Read & Write on game-net-qa only). Saved privately on your phone only:",
+                            text = "1. Tap button below -> Name: gamenetqa -> Expiration: 90 days (or Custom 1 yr).\n2. Repository access: Only select repositories -> game-net-qa.\n3. Repository permissions -> Issues: Read and write -> Generate -> Copy & paste here:",
                             color = TextMuted,
                             fontSize = 11.sp
                         )
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    val urlIntent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://github.com/settings/personal-access-tokens/new")
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    ctx.startActivity(urlIntent)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, AccentPurple)
+                        ) {
+                            Text(
+                                text = "Open GitHub Token Page ↗",
+                                color = AccentPurple,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                         Spacer(Modifier.height(6.dp))
                         androidx.compose.material3.OutlinedTextField(
                             value = tokenInput.value,
@@ -713,7 +763,7 @@ fun DashboardTab(
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen, contentColor = Color(0xFF04140B))
                             ) {
-                                Text("Save Token", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Save & Send Now", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                             if (aiTokenConfigured) {
                                 OutlinedButton(
