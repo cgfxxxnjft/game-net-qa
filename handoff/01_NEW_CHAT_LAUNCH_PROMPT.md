@@ -37,11 +37,11 @@ Multiple AIs build different parts of this game. **Your ONLY job in this chat is
 1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (full `v1.3.5` Go engine + Android code map: Server-Tick-Adaptive `1.25×` scaling, Random `8–13s` Hybrid & Pure-`0ms` Morph, Double-Drop Glue fix, 75% lower A15 overlay/IPC overhead, Thermal/RAM/CPU-Lag sensors, Auto-Send ON by default)
 2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (complete history `v1.0.0` → `v1.3.5`, Pack v1 → **Pack v15**, Comment `#8`–`#27` hard proofs, live `v1.3.4` Pack v14 user findings, **EVERY mistake NOT to repeat**, and Section 12 Go-verified Pack v15 metrics on both `42/s` & `28/s` servers!)
 
-**CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF (NO FULL REBUILDS FROM SCRATCH):**
-- Audit `go-engine/impairment.go`, `raw_udp.go`, **live Pack v15**, AND **any brand-new Issue #1 reports (Comment #28+)** with fresh eyes!
-- **Do NOT limit yourself** to previous AIs' ideas — come up with an **even MORE powerful, continuous, consistent low-MS way** to eliminate the late-session/cross-match consistency fade-off (building surgically on `v1.3.5`, never rebuilding from scratch).
+**CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF (FULL CONTEXT, ZERO HANDCUFFS!):**
+- All handoff notes, bug fixes, and `v1.3.5` / `Pack v15` changes are ONLY to give you **complete context** so we don't repeat old mistakes — **you are NOT supposed to blindly follow or defend `v1.3.5`!**
+- Actively **audit `go-engine/impairment.go`, `raw_udp.go`, live `Pack v15`, AND any brand-new Issue #1 reports (Comment #28+)** with fresh, skeptical eyes — look for **flaws in `v1.3.5` / `Pack v15`** and invent **even stronger, more consistent low-MS breakthroughs** (building cleanly on the existing app, never rebuilding from scratch).
 - All prior versions (`v1.0.0`–`v1.3.4`) and packs (`Pack v1`–`v14`) stay in git history for easy rollback.
 
 **FIRST REPLY:**
 1. Confirm in simple English you read both handoff files + checked the latest GitHub Issue #1 comments (including any new `v1.3.4` / `v1.3.5` Pack v15 reports!).
-2. Summarize the mistakes NOT to repeat, analyze the latest live test reports honestly (checking `[S1.25x]`, `Th0..Th4`, `Lag Xms`, `RAM`, `L30/L60`, and `Pure-0ms #6` vs `Hybrid #7` vs `ALL-UDP #5`!), and propose your **strongest next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST**!) — then wait for my go-ahead before changing code, `ai_profiles.json`, or APK.
+2. Summarize the mistakes NOT to repeat, honestly critique the latest live test reports AND any flaws you spot in `v1.3.5` / `Pack v15` (checking `[S1.25x]`, `Th0..Th4`, `Lag Xms`, `RAM`, `L30/L60`, and `Pure-0ms #6` vs `Hybrid #7` vs `ALL-UDP #5`!), and propose your **strongest next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST**!) — then wait for my go-ahead before changing code, `ai_profiles.json`, or APK.
