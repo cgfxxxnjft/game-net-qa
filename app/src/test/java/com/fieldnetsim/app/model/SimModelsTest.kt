@@ -47,7 +47,11 @@ class SimModelsTest {
             cruiseOffMs = 430L,
             surgeHoldMs = 3200L,
             morphMode = true,
-            morphStyle = "pure0ms",
+            morphStyle = "pure0ms_max",
+            morphOnScalePct = 90,
+            morphOffScalePct = 86,
+            morphMinSec = 6,
+            morphMaxSec = 9,
             serverAdaptive = true,
             asymmetricMode = false,
             downLatencyMs = 0,
@@ -74,7 +78,11 @@ class SimModelsTest {
         assertEquals(430L, json.getLong("cruiseOffMs"))
         assertEquals(3200L, json.getLong("surgeHoldMs"))
         assertTrue(json.getBoolean("morphMode"))
-        assertEquals("pure0ms", json.getString("morphStyle"))
+        assertEquals("pure0ms_max", json.getString("morphStyle"))
+        assertEquals(90, json.getInt("morphOnScalePct"))
+        assertEquals(86, json.getInt("morphOffScalePct"))
+        assertEquals(6, json.getInt("morphMinSec"))
+        assertEquals(9, json.getInt("morphMaxSec"))
         assertTrue(json.getBoolean("serverAdaptive"))
 
         val parsed = ImpairmentConfig.fromJson(JSONObject(json.toString()))
@@ -92,10 +100,10 @@ class SimModelsTest {
               "pulsePhaseOn": true,
               "morphPhase": 2,
               "combatGear": 0,
-              "serverScalePct": 125,
+              "serverScalePct": 112,
               "schedLagPeakMs": 14,
               "presetId": "all_traffic_195",
-              "presetName": "Adapt Hybrid ★",
+              "presetName": "MAX Pure0ms ALL ★",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -127,7 +135,7 @@ class SimModelsTest {
         val stats = EngineStats.fromJson(JSONObject(raw))
         assertTrue(stats.vpnRunning)
         assertEquals(2, stats.morphPhase)
-        assertEquals(125, stats.serverScalePct)
+        assertEquals(112, stats.serverScalePct)
         assertEquals(14, stats.schedLagPeakMs)
         assertEquals(0L, stats.totalDropped)
         assertEquals(270L, stats.totalPackets)
@@ -143,40 +151,60 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInPackV15PresetsAreValidAndPreserveQuickDockIds() {
+    fun builtInPackV16PresetsAreValidAndPreserveQuickDockIds() {
         SimPresets.setCloudPresets(null)
         assertEquals(7, SimPresets.ALL.size)
 
-        val hybrid = SimPresets.byId("all_traffic_195")!!
-        assertEquals(TrafficDirection.UPLOAD, hybrid.config.direction)
-        assertTrue(hybrid.config.udpOnly)
-        assertTrue(hybrid.config.morphMode)
-        assertEquals("hybrid", hybrid.config.morphStyle)
-        assertTrue(hybrid.config.serverAdaptive)
-        assertEquals(130, hybrid.config.maxPacketBytes)
+        val maxAll = SimPresets.byId("all_traffic_195")!!
+        assertEquals(TrafficDirection.UPLOAD, maxAll.config.direction)
+        assertTrue(maxAll.config.udpOnly)
+        assertTrue(maxAll.config.morphMode)
+        assertEquals("pure0ms_max", maxAll.config.morphStyle)
+        assertEquals(7, maxAll.config.morphMinSec)
+        assertEquals(11, maxAll.config.morphMaxSec)
+        assertTrue(maxAll.config.serverAdaptive)
+        assertEquals(0, maxAll.config.maxPacketBytes)
 
-        val pure0 = SimPresets.byId("strong_ooo_0loss")!!
-        assertTrue(pure0.config.morphMode)
-        assertEquals("pure0ms", pure0.config.morphStyle)
-        assertTrue(pure0.config.serverAdaptive)
-        assertEquals(130, pure0.config.maxPacketBytes)
+        val maxSafe = SimPresets.byId("strong_ooo_0loss")!!
+        assertTrue(maxSafe.config.morphMode)
+        assertEquals("pure0ms_max", maxSafe.config.morphStyle)
+        assertTrue(maxSafe.config.serverAdaptive)
+        assertEquals(130, maxSafe.config.maxPacketBytes)
 
-        val hybridAll = SimPresets.byId("jiggle_clump")!!
-        assertTrue(hybridAll.config.morphMode)
-        assertEquals(0, hybridAll.config.maxPacketBytes)
-        assertTrue(hybridAll.config.serverAdaptive)
+        val tightAll = SimPresets.byId("jiggle_clump")!!
+        assertTrue(tightAll.config.morphMode)
+        assertEquals("pure0ms_max", tightAll.config.morphStyle)
+        assertEquals(90, tightAll.config.morphOnScalePct)
+        assertEquals(86, tightAll.config.morphOffScalePct)
+        assertEquals(6, tightAll.config.morphMinSec)
+        assertEquals(9, tightAll.config.morphMaxSec)
+        assertEquals(0, tightAll.config.maxPacketBytes)
+        assertTrue(tightAll.config.serverAdaptive)
 
-        val dtap = SimPresets.byId("fast_micro_hitch")!!
-        assertTrue(dtap.config.blackout)
-        assertTrue(dtap.config.serverAdaptive)
-        assertEquals(130, dtap.config.maxPacketBytes)
-        assertEquals(85L, dtap.config.doubleTapOn2Ms)
+        val heavyDtap = SimPresets.byId("fast_micro_hitch")!!
+        assertTrue(heavyDtap.config.blackout)
+        assertTrue(heavyDtap.config.serverAdaptive)
+        assertEquals(0, heavyDtap.config.maxPacketBytes)
+        assertEquals(84L, heavyDtap.config.pulseOnMs)
+        assertEquals(92L, heavyDtap.config.doubleTapOn2Ms)
+        assertEquals(330L, heavyDtap.config.pulseOffMs)
 
-        val classic = SimPresets.byId("smooth_desync_med")!!
-        assertTrue(classic.config.morphMode)
-        assertEquals("classic", classic.config.morphStyle)
-        assertFalse(classic.config.serverAdaptive)
-        assertEquals(130, classic.config.maxPacketBytes)
+        val heavyWild = SimPresets.byId("smooth_desync_med")!!
+        assertTrue(heavyWild.config.blackout)
+        assertTrue(heavyWild.config.serverAdaptive)
+        assertEquals(90L, heavyWild.config.pulseOnMs)
+        assertEquals(205L, heavyWild.config.pulseOffMs)
+        assertEquals(0, heavyWild.config.maxPacketBytes)
+
+        val v15Ref = SimPresets.byId("smooth_desync_light")!!
+        assertTrue(v15Ref.config.morphMode)
+        assertEquals("pure0ms", v15Ref.config.morphStyle)
+        assertEquals(130, v15Ref.config.maxPacketBytes)
+
+        val shield = SimPresets.byId("safe_shield_dtap")!!
+        assertEquals(84, shield.config.maxPacketBytes)
+        assertEquals(84L, shield.config.pulseOnMs)
+        assertEquals(92L, shield.config.doubleTapOn2Ms)
     }
 
     @Test

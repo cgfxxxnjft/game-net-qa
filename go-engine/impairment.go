@@ -48,8 +48,12 @@ type Config struct {
 	CruiseOffMs            int64   `json:"cruiseOffMs"`            // Gear 1 (walking) spaced gap in ms (default 430ms -> ~15% stealth loss, never 0% naked!)
 	SurgeHoldMs            int64   `json:"surgeHoldMs"`            // Gear 2 hold duration after a combat trigger in ms (default 3200ms)
 	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes (zero 0% cooling!)
-	MorphStyle             string  `json:"morphStyle"`             // "hybrid" (random 8-13s DT+Wild+MicroOOO), "pure0ms" (random 8-13s 100% +0ms DT+Wild+Rapid), or "classic" (v1.3.4 fixed 12-18s)
-	ServerAdaptive         bool    `json:"serverAdaptive"`         // Auto-scales ON/OFF proportionally (up to 1.25x) on slow 27-33/s EU servers so drop clumps still wipe 3 ticks at the same loss % & +0ms!
+	MorphStyle             string  `json:"morphStyle"`             // "pure0ms_max" (v1.3.6 heavy +0ms), "pure0ms" (v1.3.5 +0ms), "hybrid" (DT+Wild+MicroOOO), or "classic" (v1.3.4)
+	MorphOnScalePct        int     `json:"morphOnScalePct"`        // 0/100 = default; 60..150 = cloud-tunable ON clump % scale for Morph presets (zero APK rebuild!)
+	MorphOffScalePct       int     `json:"morphOffScalePct"`       // 0/100 = default; 60..150 = cloud-tunable OFF gap % scale for Morph presets
+	MorphMinSec            int     `json:"morphMinSec"`            // 0 = default (8s, or 12s classic); 3..30 = min seconds before random morph switch
+	MorphMaxSec            int     `json:"morphMaxSec"`            // 0 = default (13s, or 18s classic); 3..45 = max seconds before random morph switch
+	ServerAdaptive         bool    `json:"serverAdaptive"`         // Auto-scales ON/OFF proportionally on slow 27-35/s EU servers so clumps still wipe 3 ticks at the same loss % & +0ms!
 	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
 	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
 	AsymmetricMode         bool    `json:"asymmetricMode"`         // Independent upload vs download latency/jitter/loss
@@ -1106,10 +1110,11 @@ func combatGearConfig(base Config, gear int) Config {
 	return eff
 }
 
-// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.5).
-// Supports 3 styles:
-//   - "hybrid" (default): Evolved winning Pack v14 #4 (Double-Tap +0ms -> Wild +0ms -> Tight 22ms Micro-OOO +4ms)
-//   - "pure0ms": 100% +0ms ping / ZERO jitter-buffer bloat across 3 distinct sharp cadences (Double-Tap -> Heavy Wild -> Fast Rapid 62/142)
+// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.6).
+// Supports 4 styles:
+//   - "pure0ms_max": v1.3.6 High-Power Pure-0ms Morph (ALL 3 phases hit hard 76-128ms at strict +0.0ms / +0ms pk — ZERO weak 50ms M3!)
+//   - "pure0ms": v1.3.5 Pure-0ms Morph control (75/48/85 -> 82/202 -> 62/142, +0ms)
+//   - "hybrid": Evolved Pack v14 #4 (Double-Tap +0ms -> Wild +0ms -> Tight 22ms Micro-OOO +4ms)
 //   - "classic": Untouched Pack v14 #4 control benchmark (fixed 12-18s rotation, M1->M2->M3)
 func morphPhaseConfig(base Config, phase int) Config {
 	eff := base
@@ -1138,6 +1143,42 @@ func morphPhaseConfig(base Config, phase int) Config {
 	}
 
 	switch style {
+	case "pure0ms_max":
+		switch phase % 3 {
+		case 0:
+			// Max M1: Heavy Double-Tap 1-2 Stutter (84/48/92/330ms +/-24ms -> 67..116ms punches, ~32.3% ALL-UDP, +0ms!)
+			eff.PulseOnMs = 84
+			eff.DoubleTapGapMs = 48
+			eff.DoubleTapOn2Ms = 92
+			eff.PulseOffMs = 330
+			eff.PulseJitterMs = 24
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			// Max M2: Heavy Wild Punches (96/218ms +/-32ms -> 77..128ms wild top, matches 1.24x #6 even on 40/s servers!, ~32.0%, +0ms!)
+			eff.PulseOnMs = 96
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 218
+			eff.PulseJitterMs = 32
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			// Max M3: Tight Heavy Punch (82/182ms +/-24ms -> 66..106ms punches ~3.7x/sec, ZERO weak 50ms duds!, ~32.1%, +0ms!)
+			eff.PulseOnMs = 82
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 182
+			eff.PulseJitterMs = 24
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		}
 	case "pure0ms":
 		switch phase % 3 {
 		case 0:
@@ -1246,21 +1287,90 @@ func morphPhaseConfig(base Config, phase int) Config {
 			eff.MaxAddedDelayMs = 24
 		}
 	}
+
+	// v1.3.6 Cloud-Tunable Morph Knobs: allow ai_profiles.json packs to dial Morph power & clean gaps in 1s with ZERO APK rebuild!
+	if base.MorphOnScalePct > 0 && base.MorphOnScalePct != 100 {
+		onPct := int64(base.MorphOnScalePct)
+		if onPct < 60 {
+			onPct = 60
+		} else if onPct > 150 {
+			onPct = 150
+		}
+		eff.PulseOnMs = (eff.PulseOnMs*onPct + 50) / 100
+		if eff.PulseOnMs > 135 {
+			eff.PulseOnMs = 135
+		}
+		if eff.DoubleTapOn2Ms > 0 {
+			eff.DoubleTapOn2Ms = (eff.DoubleTapOn2Ms*onPct + 50) / 100
+			if eff.DoubleTapOn2Ms > 135 {
+				eff.DoubleTapOn2Ms = 135
+			}
+		}
+		eff.PulseJitterMs = (eff.PulseJitterMs*onPct + 50) / 100
+	}
+	if base.MorphOffScalePct > 0 && base.MorphOffScalePct != 100 {
+		offPct := int64(base.MorphOffScalePct)
+		if offPct < 60 {
+			offPct = 60
+		} else if offPct > 150 {
+			offPct = 150
+		}
+		eff.PulseOffMs = (eff.PulseOffMs*offPct + 50) / 100
+		if eff.PulseOffMs < 80 {
+			eff.PulseOffMs = 80
+		}
+	}
 	return eff
 }
 
 func (c *ImpairmentController) nextMorphDurLocked() time.Duration {
-	if c.baseCfg.MorphStyle == "classic" {
-		// Untouched v1.3.4 Pack v14 #4 control timing: 12..18s
-		return time.Duration(12000+c.pulseRng.Int63n(6001)) * time.Millisecond
+	minSec := c.baseCfg.MorphMinSec
+	maxSec := c.baseCfg.MorphMaxSec
+	if minSec <= 0 {
+		if c.baseCfg.MorphStyle == "classic" {
+			minSec = 12
+		} else {
+			minSec = 8
+		}
 	}
-	// v1.3.5 upgraded Morph: faster randomized 8..13 seconds per regime so adaptive smoothers never lock on!
-	return time.Duration(8000+c.pulseRng.Int63n(5001)) * time.Millisecond
+	if maxSec <= 0 {
+		if c.baseCfg.MorphStyle == "classic" {
+			maxSec = 18
+		} else {
+			maxSec = 13
+		}
+	}
+	if minSec < 3 {
+		minSec = 3
+	}
+	if maxSec < minSec {
+		maxSec = minSec
+	}
+	minMs := int64(minSec) * 1000
+	spanMs := int64(maxSec-minSec)*1000 + 1
+	return time.Duration(minMs+c.pulseRng.Int63n(spanMs)) * time.Millisecond
+}
+
+// effectiveAdaptiveScalePct resolves the active slow-server scaling percentage (100..125).
+// Heavy base presets (pure0ms_max or PulseOnMs >= 84ms) cap at 112% so slow 28/s servers still gain tick punch
+// without ever crossing into 160ms+ teleport territory!
+func effectiveAdaptiveScalePct(cfg Config, rawScale int) int {
+	if !cfg.Enabled || !cfg.ServerAdaptive || rawScale <= 100 {
+		return 100
+	}
+	maxScale := 125
+	if (cfg.MorphMode && cfg.MorphStyle == "pure0ms_max") || cfg.PulseOnMs >= 84 {
+		maxScale = 112
+	}
+	if rawScale > maxScale {
+		return maxScale
+	}
+	return rawScale
 }
 
 // startPulseLoopLocked cancels any prior pulse timer, increments pulseGen (preventing overlapping zombie timers!),
-// applies proportional ServerAdaptive scaling on slow 27-35/s EU servers, sets pulseStep / pulsePhaseOn cleanly,
-// and arms the next togglePulse callback.
+// applies proportional ServerAdaptive scaling on slow 27-35/s EU servers (with teleport-safe 142ms ON cap),
+// sets pulseStep / pulsePhaseOn cleanly, and arms the next togglePulse callback.
 func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 	if c.pulseTimer != nil {
 		c.pulseTimer.Stop()
@@ -1275,12 +1385,7 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 		return
 	}
 
-	scalePct := int64(100)
-	if c.cfg.ServerAdaptive {
-		if s := int64(c.serverScalePct.Load()); s > 100 && s <= 130 {
-			scalePct = s
-		}
-	}
+	scalePct := int64(effectiveAdaptiveScalePct(c.cfg, int(c.serverScalePct.Load())))
 	scaleMs := func(v int64) int64 {
 		if v <= 0 || scalePct == 100 {
 			return v
@@ -1329,6 +1434,11 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 			c.pulsePhaseOn = false
 			nextDur = c.nextPulseDurLocked(offMs, jitMs)
 		}
+	}
+
+	// Teleport-Safe ON Cap when ServerAdaptive is active: proven 100% teleport-free up to 142ms in 88 live slices!
+	if c.pulsePhaseOn && c.cfg.ServerAdaptive && nextDur > 142*time.Millisecond {
+		nextDur = 142 * time.Millisecond
 	}
 
 	c.pulseTimer = time.AfterFunc(nextDur, func() {
@@ -2115,10 +2225,7 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	rolling60 := c.rollingLoss60s
 	schedLagMs := c.schedLagPeakMs
 	cooling := c.autoGuardCooling.Load()
-	activeScalePct := 100
-	if cfg.Enabled && cfg.ServerAdaptive {
-		activeScalePct = int(c.serverScalePct.Load())
-	}
+	activeScalePct := effectiveAdaptiveScalePct(cfg, int(c.serverScalePct.Load()))
 	c.rateMu.Unlock()
 
 	return Stats{

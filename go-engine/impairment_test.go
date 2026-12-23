@@ -1298,14 +1298,52 @@ func TestRollingLossAndAutoGuardHysteresis(t *testing.T) {
 	}
 }
 
-func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
-	// Realistic Samsung A15 NA->EU packet mix from 27 live reports:
+func TestPure0msMaxCloudTunableAndTeleportCap(t *testing.T) {
+	// 1. Verify all 3 phases of pure0ms_max are >=82ms ON (zero weak 50-62ms M3!) and 0ms jitter!
+	base := Config{
+		Enabled:        true,
+		Blackout:       true,
+		UdpOnly:        true,
+		Direction:      "upload",
+		PreserveOrder:  false,
+		MorphMode:      true,
+		MorphStyle:     "pure0ms_max",
+		ServerAdaptive: true,
+	}
+	for p := 0; p < 3; p++ {
+		eff := morphPhaseConfig(base, p)
+		if eff.PulseOnMs < 82 {
+			t.Fatalf("pure0ms_max phase %d PulseOnMs=%d is too weak (must be >=82ms!)", p+1, eff.PulseOnMs)
+		}
+		if eff.JitterMs != 0 || eff.BimodalJitter || eff.LatencyMs != 0 {
+			t.Fatalf("pure0ms_max phase %d must have 0ms jitter/latency, got %+v", p+1, eff)
+		}
+		// Teleport-safe slow-server cap: 125% raw MUST cap to 112% for pure0ms_max!
+		if got := effectiveAdaptiveScalePct(eff, 125); got != 112 {
+			t.Fatalf("expected teleport-safe 112%% slow-server cap on pure0ms_max phase %d, got %d%%", p+1, got)
+		}
+	}
+
+	// 2. Verify cloud-tunable MorphOnScalePct / MorphOffScalePct adjust phase durations cleanly!
+	tuned := base
+	tuned.MorphOnScalePct = 96
+	tuned.MorphOffScalePct = 90
+	effOrig := morphPhaseConfig(base, 1)  // 96/208
+	effTuned := morphPhaseConfig(tuned, 1) // ~92/187
+	if effTuned.PulseOnMs >= effOrig.PulseOnMs || effTuned.PulseOffMs >= effOrig.PulseOffMs {
+		t.Fatalf("expected MorphOnScalePct=96/MorphOffScalePct=90 to tighten timings, orig=%d/%d tuned=%d/%d",
+			effOrig.PulseOnMs, effOrig.PulseOffMs, effTuned.PulseOnMs, effTuned.PulseOffMs)
+	}
+}
+
+func TestSimulatePackV16AllSevenPresetsReal60Pps(t *testing.T) {
+	// Realistic Samsung A15 NA->EU packet mix from 45 live reports:
 	// 55% <60B (52B), 13% 60-84B (74B), 25% 85-130B (104B), 7% >130B (152B)
-	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)    // 52B
-	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46)   // 74B
-	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)     // 104B
-	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124)  // 152B
-	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108)   // 136B
+	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)   // 52B
+	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46)  // 74B
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)    // 104B
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108)  // 136B
 	pickMatchPkt := func(i int) []byte {
 		r := (i * 37) % 100
 		switch {
@@ -1321,90 +1359,91 @@ func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
 	}
 
 	type presetSim struct {
-		rank        string
-		cfg         Config
-		expectMinL  float64
-		expectMaxL  float64
-		expectMaxMs int
-		protect130  bool
-		protect85   bool
+		rank             string
+		cfg              Config
+		expectMinL       float64
+		expectMaxL       float64
+		expectMaxMs      int
+		protect130       bool
+		protect85        bool
+		expectSlowMinPct int
 	}
 
 	presets := []presetSim{
 		{
-			rank: "#7 STRONGEST: Adaptive Hybrid Morph ★ (<=130B, +1ms)",
+			rank: "#7 STRONGEST: MAX Pure-0ms Morph ALL ★ (ALL UDP, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false,
+				MorphMode: true, MorphStyle: "pure0ms_max", MorphMinSec: 7, MorphMaxSec: 11, ServerAdaptive: true,
+				PresetId: "all_traffic_195", PresetName: "MAX Pure0ms ALL ★",
+			},
+			expectMinL: 27.0, expectMaxL: 35.5, expectMaxMs: 1, expectSlowMinPct: 110,
+		},
+		{
+			rank: "#6 2ND: MAX Pure-0ms Morph Safe ★ (<=130B, 0ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
 				Direction: "upload", PreserveOrder: false,
-				MorphMode: true, MorphStyle: "hybrid", ServerAdaptive: true,
-				PresetId: "all_traffic_195", PresetName: "Adapt Hybrid ★",
+				MorphMode: true, MorphStyle: "pure0ms_max", MorphMinSec: 7, MorphMaxSec: 11, ServerAdaptive: true,
+				PresetId: "strong_ooo_0loss", PresetName: "MAX Pure0ms Safe ★",
 			},
-			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 6, protect130: true,
+			expectMinL: 25.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true, expectSlowMinPct: 110,
 		},
 		{
-			rank: "#6 2ND: Adaptive Pure-0ms Morph ★ (<=130B, 0ms)",
+			rank: "#5 3RD: Tight-Gap Pure-0ms Morph ALL (ALL UDP, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false,
+				MorphMode: true, MorphStyle: "pure0ms_max", MorphOnScalePct: 90, MorphOffScalePct: 86,
+				MorphMinSec: 6, MorphMaxSec: 9, ServerAdaptive: true,
+				PresetId: "jiggle_clump", PresetName: "Tight Pure0ms ALL",
+			},
+			expectMinL: 28.0, expectMaxL: 35.5, expectMaxMs: 1, expectSlowMinPct: 110,
+		},
+		{
+			rank: "#4 4TH: Heavy Adaptive Double-Tap ALL (ALL UDP, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
+				PulseOnMs: 84, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 330, PulseJitterMs: 24,
+				PresetId: "fast_micro_hitch", PresetName: "Heavy DTap ALL",
+			},
+			expectMinL: 27.0, expectMaxL: 35.5, expectMaxMs: 1, expectSlowMinPct: 110,
+		},
+		{
+			rank: "#3 5TH: Heavy Adaptive Wild 90/205 ALL (v8 #7 Evolved)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
+				PulseOnMs: 90, PulseOffMs: 205, PulseJitterMs: 30,
+				PresetId: "smooth_desync_med", PresetName: "Heavy Wild 90 ALL",
+			},
+			expectMinL: 27.0, expectMaxL: 35.5, expectMaxMs: 1, expectSlowMinPct: 110,
+		},
+		{
+			rank: "#2 6TH: Classic Pack v15 #6 Pure-0ms (<=130B, 0ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
 				Direction: "upload", PreserveOrder: false,
 				MorphMode: true, MorphStyle: "pure0ms", ServerAdaptive: true,
-				PresetId: "strong_ooo_0loss", PresetName: "Adapt Pure-0ms ★",
+				PresetId: "smooth_desync_light", PresetName: "Pack v15 #6 Ref",
 			},
-			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 2, protect130: true,
+			expectMinL: 23.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true, expectSlowMinPct: 115,
 		},
 		{
-			rank: "#5 3RD: Adaptive Hybrid Morph ALL (ALL UDP, +1ms)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
-				Direction: "upload", PreserveOrder: false,
-				MorphMode: true, MorphStyle: "hybrid", ServerAdaptive: true,
-				PresetId: "jiggle_clump", PresetName: "Adapt Hybrid ALL",
-			},
-			expectMinL: 24.0, expectMaxL: 35.0, expectMaxMs: 6,
-		},
-		{
-			rank: "#4 4TH: Adaptive Double-Tap ★ (<=130B, 0ms)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
-				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
-				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 85, PulseOffMs: 300, PulseJitterMs: 22,
-				PresetId: "fast_micro_hitch", PresetName: "Adapt Double-Tap ★",
-			},
-			expectMinL: 23.0, expectMaxL: 34.5, expectMaxMs: 2, protect130: true,
-		},
-		{
-			rank: "#3 5TH: Classic Pack v14 #4 Morph (Fixed 12-18s)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
-				Direction: "upload", PreserveOrder: false,
-				MorphMode: true, MorphStyle: "classic", ServerAdaptive: false,
-				PresetId: "smooth_desync_med", PresetName: "Classic v14 #4",
-			},
-			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 8, protect130: true,
-		},
-		{
-			rank: "#2 6TH: Adaptive Micro-OOO + Wild 75 (<=130B, +5ms)",
-			cfg: Config{
-				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
-				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
-				PulseOnMs: 72, PulseOffMs: 185, PulseJitterMs: 26, LayerPulseOnBase: true,
-				BimodalJitter: true, JitterMs: 22, SpikeProbPercent: 26.0, MaxAddedDelayMs: 24,
-				PresetId: "smooth_desync_light", PresetName: "Adapt MicroOOO+W75",
-			},
-			expectMinL: 22.0, expectMaxL: 34.5, expectMaxMs: 10, protect130: true,
-		},
-		{
-			rank: "#1 MILDEST: Bullet Shield Double-Tap (<85B ONLY, 0ms)",
+			rank: "#1 MILDEST: Heavy Bullet Shield (<85B ONLY, 0ms)",
 			cfg: Config{
 				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
 				Direction: "upload", PreserveOrder: false, ServerAdaptive: true,
-				PulseOnMs: 75, DoubleTapGapMs: 48, DoubleTapOn2Ms: 80, PulseOffMs: 270, PulseJitterMs: 20,
-				PresetId: "safe_shield_dtap", PresetName: "Shield <85B DT",
+				PulseOnMs: 84, DoubleTapGapMs: 48, DoubleTapOn2Ms: 92, PulseOffMs: 245, PulseJitterMs: 22,
+				PresetId: "safe_shield_dtap", PresetName: "Heavy Shield <85B",
 			},
-			expectMinL: 16.0, expectMaxL: 28.0, expectMaxMs: 2, protect130: true, protect85: true,
+			expectMinL: 18.0, expectMaxL: 29.0, expectMaxMs: 1, protect130: true, protect85: true, expectSlowMinPct: 110,
 		},
 	}
 
-	// Simulate EVERY preset on BOTH a Fast 42/s EU server AND a Slow 28/s EU server!
+	// Simulate EVERY preset on BOTH a Fast 42/s EU server AND a Slow 28/s EU server (5.0s = 300 pkts for low variance)!
 	for _, srv := range []struct {
 		label     string
 		downMod   int
@@ -1428,12 +1467,12 @@ func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
 			)
 			ctrl.ApplyConfig(ps.cfg)
 
-			const totalPkts = 180 // 3.0s @ 60pps (visits all 3 phases for Morph presets)
+			const totalPkts = 240 // 4.0s @ 60pps (visits all 3 phases cleanly for Morph presets)
 			var avgDelaySum int
 			var avgDelaySamples int
 			var peakDelayMax int
 			for i := 0; i < totalPkts; i++ {
-				if ps.cfg.MorphMode && (i == 60 || i == 120) {
+				if ps.cfg.MorphMode && (i == 80 || i == 160) {
 					ctrl.mu.Lock()
 					nextP := (ctrl.morphPhase + 1) % 3
 					ctrl.morphPhase = nextP
@@ -1474,7 +1513,7 @@ func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
 				peakDelayMax = st.AddedDelayPeakMs
 			}
 			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
-			t.Logf("[SIM PACK v15 %s] %-52s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | Scale=%d%% | >130B=%d/%d | 85-130B=%d/%d",
+			t.Logf("[SIM PACK v16 %s] %-54s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | Scale=%d%% | >130B=%d/%d | 85-130B=%d/%d",
 				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, avgDelay, peakDelayMax, st.ServerScalePct,
 				largePass.Load(), largeSent.Load(), medPass.Load(), medSent.Load())
 
@@ -1490,8 +1529,8 @@ func TestSimulatePackV15AllSevenPresetsReal60Pps(t *testing.T) {
 			if ps.protect85 && medPass.Load() != medSent.Load() {
 				t.Errorf("[%s] %s: 85-130B shield leaked! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
 			}
-			if srv.label == "Slow28/s" && ps.cfg.ServerAdaptive && st.ServerScalePct < 115 {
-				t.Errorf("[%s] %s: expected ServerScalePct >= 115%% on slow 28/s server, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			if srv.label == "Slow28/s" && ps.cfg.ServerAdaptive && st.ServerScalePct < ps.expectSlowMinPct {
+				t.Errorf("[%s] %s: expected ServerScalePct >= %d%% on slow 28/s server, got %d%%", srv.label, ps.rank, ps.expectSlowMinPct, st.ServerScalePct)
 			}
 			if srv.label == "Fast42/s" && st.ServerScalePct != 100 {
 				t.Errorf("[%s] %s: expected ServerScalePct == 100%% on fast 42/s server, got %d%%", srv.label, ps.rank, st.ServerScalePct)

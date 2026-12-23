@@ -70,6 +70,10 @@ data class ImpairmentConfig(
     val surgeHoldMs: Long = 0L,
     val morphMode: Boolean = false,
     val morphStyle: String = "hybrid",
+    val morphOnScalePct: Int = 100,
+    val morphOffScalePct: Int = 100,
+    val morphMinSec: Int = 0,
+    val morphMaxSec: Int = 0,
     val serverAdaptive: Boolean = false,
     val autoGuardMaxLoss60s: Double = 0.0,
     val autoGuardResumeLoss60s: Double = 0.0,
@@ -119,6 +123,10 @@ data class ImpairmentConfig(
         put("surgeHoldMs", surgeHoldMs)
         put("morphMode", morphMode)
         put("morphStyle", morphStyle)
+        put("morphOnScalePct", morphOnScalePct)
+        put("morphOffScalePct", morphOffScalePct)
+        put("morphMinSec", morphMinSec)
+        put("morphMaxSec", morphMaxSec)
         put("serverAdaptive", serverAdaptive)
         put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
         put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
@@ -137,10 +145,12 @@ data class ImpairmentConfig(
         val adaptTag = if (serverAdaptive) " • Auto 28/s Boost" else ""
         if (combatSurgeMode) return "2-Gear Combat-Surge Double-Tap (G1 ~15% Stealth -> G2 Gunfight Surge$sizeTag • +0ms Ping)"
         if (morphMode) {
+            val secTag = if (morphMinSec > 0 && morphMaxSec > 0) "${morphMinSec}-${morphMaxSec}s" else if (morphStyle == "classic") "12-18s" else "8-13s"
             return when (morphStyle) {
-                "pure0ms" -> "Adaptive Pure-0ms Morph (Random 8-13s DT/Wild/Rapid$adaptTag$sizeTag • +0ms Ping)"
-                "classic" -> "Classic Pack v14 #4 Morph (Fixed 12-18s DT->Wild->Micro-OOO$sizeTag • +1–2ms)"
-                else -> "Adaptive Hybrid Morph (Random 8-13s DT/Wild/Tight-OOO$adaptTag$sizeTag • +1–2ms)"
+                "pure0ms_max" -> "MAX Pure-0ms Morph (Random $secTag Heavy DT/Wild/Tight$adaptTag$sizeTag • +0ms Ping)"
+                "pure0ms" -> "Adaptive Pure-0ms Morph (Random $secTag DT/Wild/Rapid$adaptTag$sizeTag • +0ms Ping)"
+                "classic" -> "Classic Pack v14 #4 Morph (Fixed $secTag DT->Wild->Micro-OOO$sizeTag • +1–2ms)"
+                else -> "Adaptive Hybrid Morph (Random $secTag DT/Wild/Tight-OOO$adaptTag$sizeTag • +1–2ms)"
             }
         }
         val scope = if (udpOnly) "Game UDP Only" else "All Traffic"
@@ -259,6 +269,10 @@ data class ImpairmentConfig(
             surgeHoldMs = obj.optLong("surgeHoldMs", 0L),
             morphMode = obj.optBoolean("morphMode", false),
             morphStyle = obj.optString("morphStyle", "hybrid").ifBlank { "hybrid" },
+            morphOnScalePct = obj.optInt("morphOnScalePct", 100),
+            morphOffScalePct = obj.optInt("morphOffScalePct", 100),
+            morphMinSec = obj.optInt("morphMinSec", 0),
+            morphMaxSec = obj.optInt("morphMaxSec", 0),
             serverAdaptive = obj.optBoolean("serverAdaptive", false),
             autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
             autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
@@ -356,14 +370,14 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v15 built directly into v1.3.5 (ranked #1 MILDEST -> #7 STRONGEST; Quick Dock IDs preserved!)
+    // Go-simulated & verified Pack v16 built directly into v1.3.6 (ranked #1 MILDEST -> #7 STRONGEST; Quick Dock IDs preserved!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "safe_shield_dtap",
-            name = "1. Bullet Shield Double-Tap (<85B ONLY, 0ms)",
-            shortTag = "<85B DT",
+            name = "1. Heavy Bullet Shield (<85B ONLY, 0ms)",
+            shortTag = "<85B MAX",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "MILDEST / ULTRA SHOT-SAFE (+0ms ping, ~22% loss, Auto 28/s Boost): Double-Tap on <85B movement ONLY — 100% of 85-130B & >130B gunfire passes untouched!",
+            plainEnglishDesc = "MILDEST / ULTRA SHOT-SAFE (+0ms ping, ~25-26% loss, Auto 28/s Boost): Heavy 84/48/92ms Double-Tap on <85B movement ONLY — 100% of 85-130B & >130B gunfire passes untouched!",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -372,109 +386,21 @@ object SimPresets {
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
                 serverAdaptive = true,
-                pulseOnMs = 75L,
+                pulseOnMs = 84L,
                 doubleTapGapMs = 48L,
-                doubleTapOn2Ms = 80L,
-                pulseOffMs = 270L,
-                pulseJitterMs = 20L,
+                doubleTapOn2Ms = 92L,
+                pulseOffMs = 245L,
+                pulseJitterMs = 22L,
                 presetId = "safe_shield_dtap",
-                presetName = "Shield <85B DT"
+                presetName = "Heavy Shield <85B"
             )
         ),
         SimPreset(
             id = "smooth_desync_light",
-            name = "2. Adaptive Micro-OOO + Wild 75 (<=130B, +5ms)",
-            shortTag = "OOO 75",
+            name = "2. Classic Pack v15 #6 Pure-0ms (<=130B, 0ms)",
+            shortTag = "v15 #6",
             badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "6TH / SMOOTH OOO + WILD (+5ms avg, cap 24ms, ~28% loss, Auto 28/s Boost): Tight out-of-order swaps + wild punches, >130B bullets 100% protected!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                jitterMs = 22,
-                bimodalJitter = true,
-                spikeProbPercent = 26.0,
-                maxAddedDelayMs = 24,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = true,
-                pulseOnMs = 72L,
-                pulseOffMs = 185L,
-                pulseJitterMs = 26L,
-                layerPulseOnBase = true,
-                presetId = "smooth_desync_light",
-                presetName = "Adapt MicroOOO+W75"
-            )
-        ),
-        SimPreset(
-            id = "smooth_desync_med",
-            name = "3. Classic Pack v14 #4 Morph (Fixed 12-18s)",
-            shortTag = "v14 #4",
-            badgeColorHex = 0xFF06B6D4,
-            plainEnglishDesc = "5TH / PROVEN PACK v14 #4 CONTROL (+1-2ms avg, ~28% loss, >130B bullets clean!): Exact Pack v14 #4 that stayed consistent all match, kept untouched to compare against #7 & #6!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                morphMode = true,
-                morphStyle = "classic",
-                serverAdaptive = false,
-                presetId = "smooth_desync_med",
-                presetName = "Classic v14 #4"
-            )
-        ),
-        SimPreset(
-            id = "fast_micro_hitch",
-            name = "4. Adaptive Double-Tap ★ (<=130B, 0ms)",
-            shortTag = "DTAP ★",
-            badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "4TH / UPGRADED PACK v14 #5 (+0ms ping, ~31% loss, Auto 28/s Boost, >130B bullets clean!): Always-on 1-2 stutter upgraded to auto-scale 1.25x on slow EU servers!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = true,
-                pulseOnMs = 75L,
-                doubleTapGapMs = 48L,
-                doubleTapOn2Ms = 85L,
-                pulseOffMs = 300L,
-                pulseJitterMs = 22L,
-                presetId = "fast_micro_hitch",
-                presetName = "Adapt Double-Tap ★"
-            )
-        ),
-        SimPreset(
-            id = "jiggle_clump",
-            name = "5. Adaptive Hybrid Morph ALL (ALL UDP, +2ms)",
-            shortTag = "HYB ALL",
-            badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "3RD / ALL-UDP A/B TWIN OF #7 (+2ms avg, ~29-31% loss, Auto 28/s Boost): Same random 8-13s Morph brain as #7 on ALL UDP to prove whether <=130B protection beats ALL UDP!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                morphMode = true,
-                morphStyle = "hybrid",
-                serverAdaptive = true,
-                presetId = "jiggle_clump",
-                presetName = "Adapt Hybrid ALL"
-            )
-        ),
-        SimPreset(
-            id = "strong_ooo_0loss",
-            name = "6. Adaptive Pure-0ms Morph ★ (<=130B, 0ms)",
-            shortTag = "PURE 0ms",
-            badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "2ND / ZERO JITTER-BUFFER BLOAT (+0ms ping, pk +0ms!, ~29% loss, Auto 28/s Boost, >130B clean!): Random 8-13s Morph across 3 pure +0ms cadences (Double-Tap / Heavy Wild / Rapid 5x/s) so server jitter buffer NEVER widens!",
+            plainEnglishDesc = "6TH / PACK v15 #6 BENCHMARK (+0ms ping, ~27-33% loss, Auto 1.25x 28/s Boost): Exact Pack v15 #6 kept untouched so you can compare MAX #7/#6 directly against old #6!",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -485,16 +411,84 @@ object SimPresets {
                 morphMode = true,
                 morphStyle = "pure0ms",
                 serverAdaptive = true,
-                presetId = "strong_ooo_0loss",
-                presetName = "Adapt Pure-0ms ★"
+                presetId = "smooth_desync_light",
+                presetName = "Pack v15 #6 Ref"
             )
         ),
         SimPreset(
-            id = "all_traffic_195",
-            name = "7. Adaptive Hybrid Morph ★ (<=130B, +2ms)",
-            shortTag = "HYBRID ★",
-            badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "STRONGEST / EVOLVED PACK v14 #4 WINNER (+2ms avg, ~27% loss, >130B bullets 100% clean!): Random non-repeating 8-13s Morph (Double-Tap / Wild / Tight 22ms Micro-OOO) + Auto 1.25x Slow-Server Boost + Double-Drop Glue Fix!",
+            id = "smooth_desync_med",
+            name = "3. Heavy Adaptive Wild 90/205 ALL (v8 #7 Evolved)",
+            shortTag = "WILD 90",
+            badgeColorHex = 0xFF06B6D4,
+            plainEnglishDesc = "5TH / PACK v8 #7 RAW POWER EVOLVED (+0ms ping, ~32-35% loss, Auto 1.12x Boost): Pure heavy 72-120ms wild punches on ALL UDP with safe 142ms cap — zero weak phases!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                udpOnly = true,
+                maxPacketBytes = 0,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                serverAdaptive = true,
+                pulseOnMs = 90L,
+                pulseOffMs = 205L,
+                pulseJitterMs = 30L,
+                presetId = "smooth_desync_med",
+                presetName = "Heavy Wild 90 ALL"
+            )
+        ),
+        SimPreset(
+            id = "fast_micro_hitch",
+            name = "4. Heavy Adaptive Double-Tap ALL (ALL UDP, 0ms)",
+            shortTag = "HDTAP ALL",
+            badgeColorHex = 0xFFF59E0B,
+            plainEnglishDesc = "4TH / HEAVY 1-2 STUTTER ON ALL UDP (+0ms ping, ~34% loss, Auto 1.12x Boost): Relentless 84/48/92ms Double-Tap punches even on fast 40/s servers — zero weak gap!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                udpOnly = true,
+                maxPacketBytes = 0,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                serverAdaptive = true,
+                pulseOnMs = 84L,
+                doubleTapGapMs = 48L,
+                doubleTapOn2Ms = 92L,
+                pulseOffMs = 330L,
+                pulseJitterMs = 24L,
+                presetId = "fast_micro_hitch",
+                presetName = "Heavy DTap ALL"
+            )
+        ),
+        SimPreset(
+            id = "jiggle_clump",
+            name = "5. Tight-Gap Pure-0ms Morph ALL (ALL UDP, 0ms)",
+            shortTag = "TIGHT MAX",
+            badgeColorHex = 0xFFF97316,
+            plainEnglishDesc = "3RD / FASTER-CYCLE MAX MORPH (+0ms ping, ~32% loss, Auto 1.12x Boost): Same MAX Pure-0ms engine with 14% tighter clean gaps & faster 6-9s morph switches so enemies get less clean spray time!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                udpOnly = true,
+                maxPacketBytes = 0,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "pure0ms_max",
+                morphOnScalePct = 90,
+                morphOffScalePct = 86,
+                morphMinSec = 6,
+                morphMaxSec = 9,
+                serverAdaptive = true,
+                presetId = "jiggle_clump",
+                presetName = "Tight Pure0ms ALL"
+            )
+        ),
+        SimPreset(
+            id = "strong_ooo_0loss",
+            name = "6. MAX Pure-0ms Morph Safe ★ (<=130B, 0ms)",
+            shortTag = "MAX SAFE",
+            badgeColorHex = 0xFFA855F7,
+            plainEnglishDesc = "2ND / BULLET-SAFE TWIN OF #7 (+0ms ping, ~31-32% loss, >130B bullets 100% clean!): Full MAX Pure-0ms power (82-96ms heavy phases, zero weak M3!) even on fast 40/s servers + >130B gunfire fast-lane!",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -503,10 +497,34 @@ object SimPresets {
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
                 morphMode = true,
-                morphStyle = "hybrid",
+                morphStyle = "pure0ms_max",
+                morphMinSec = 7,
+                morphMaxSec = 11,
+                serverAdaptive = true,
+                presetId = "strong_ooo_0loss",
+                presetName = "MAX Pure0ms Safe ★"
+            )
+        ),
+        SimPreset(
+            id = "all_traffic_195",
+            name = "7. MAX Pure-0ms Morph ALL ★ (ALL UDP, 0ms)",
+            shortTag = "MAX ALL ★",
+            badgeColorHex = 0xFFEF4444,
+            plainEnglishDesc = "STRONGEST / MAX POWER + FULL-MATCH CONSISTENCY (+0ms ping, pk +0ms, ~31-33% loss): Random 7-11s Morph across 3 HEAVY phases (84/92 DT, 96 Wild, 82 Tight) on ALL UDP — full power on BOTH 40/s & 28/s servers with 142ms teleport cap!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                udpOnly = true,
+                maxPacketBytes = 0,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "pure0ms_max",
+                morphMinSec = 7,
+                morphMaxSec = 11,
                 serverAdaptive = true,
                 presetId = "all_traffic_195",
-                presetName = "Adapt Hybrid ★"
+                presetName = "MAX Pure0ms ALL ★"
             )
         )
     )
