@@ -1539,6 +1539,206 @@ func TestSimulatePackV16AllSevenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSimulatePackV17AllSevenPresetsReal60Pps(t *testing.T) {
+	// Realistic Samsung A15 NA->EU packet mix from 52 live reports (310,000+ packets):
+	// 55% <60B (52B), 13% 60-84B (74B), 25% 85-130B (104B), 7% >130B (152B)
+	pktTiny := makeFakeIPv4Packet(17, 50000, 10687, 24)   // 52B
+	pktSmall := makeFakeIPv4Packet(17, 50000, 10687, 46)  // 74B
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)    // 104B
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108)  // 136B
+	pickMatchPkt := func(i int) []byte {
+		r := (i * 37) % 100
+		switch {
+		case r < 55:
+			return pktTiny
+		case r < 68:
+			return pktSmall
+		case r < 93:
+			return pktMed
+		default:
+			return pktLarge
+		}
+	}
+
+	type presetSim struct {
+		rank        string
+		cfg         Config
+		expectMinL  float64
+		expectMaxL  float64
+		expectMaxMs int
+		protect130  bool
+		protect85   bool
+	}
+
+	// Pack v17: ServerAdaptive=false on ALL 7 (100% locked Scale=100% on BOTH 42/s & 28/s servers!),
+	// ZERO 330ms wide clean gaps, bullet protection restored, and 3 genuinely distinct short-gap mechanics!
+	presets := []presetSim{
+		{
+			rank: "#7 STRONGEST: High-Duty Shield <85B (80/95ms, 0ms, Fixed)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 80, PulseOffMs: 95, PulseJitterMs: 16,
+				PresetId: "all_traffic_195", PresetName: "HiDuty <85B 80/95",
+			},
+			expectMinL: 26.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true, protect85: true,
+		},
+		{
+			rank: "#6 2ND: Short-Gap Layered <=130B (68/165+6%, 0ms, Fixed)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 68, PulseOffMs: 165, PulseJitterMs: 16,
+				LayerPulseOnBase: true, LossPercent: 6.0, BurstCorrelation: 30.0,
+				PresetId: "strong_ooo_0loss", PresetName: "Layered <=130B ★",
+			},
+			expectMinL: 26.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true,
+		},
+		{
+			rank: "#5 3RD: Fixed Short-Gap Pure-0ms Morph (<=130B, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms_max",
+				MorphOnScalePct: 78, MorphOffScalePct: 72, MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "jiggle_clump", PresetName: "Fixed ShortMorph",
+			},
+			expectMinL: 25.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true,
+		},
+		{
+			rank: "#4 4TH: Fixed Short Double-Tap Safe (<=130B, 66/45/72/225)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 66, DoubleTapGapMs: 45, DoubleTapOn2Ms: 72, PulseOffMs: 225, PulseJitterMs: 16,
+				PresetId: "fast_micro_hitch", PresetName: "Fixed ShortDTap",
+			},
+			expectMinL: 25.0, expectMaxL: 34.5, expectMaxMs: 1, protect130: true,
+		},
+		{
+			rank: "#3 5TH: Micro Reverse-Flush <85B (65/75ms, 0% Loss, ~10ms)",
+			cfg: Config{
+				Enabled: true, BufferStall: true, FlushReverse: true, UdpOnly: true, MaxPacketBytes: 84,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 65, PulseOffMs: 75, PulseJitterMs: 12,
+				PresetId: "smooth_desync_med", PresetName: "RevFlush <85B 0%",
+			},
+			expectMinL: 0.0, expectMaxL: 0.1, expectMaxMs: 16, protect130: true, protect85: true,
+		},
+		{
+			rank: "#2 6TH: Classic Pack v8 #7 Fixed (70/165±24 ALL, 0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 70, PulseOffMs: 165, PulseJitterMs: 24,
+				PresetId: "smooth_desync_light", PresetName: "Pack v8 #7 Fixed",
+			},
+			expectMinL: 26.0, expectMaxL: 34.5, expectMaxMs: 1,
+		},
+		{
+			rank: "#1 MILDEST: Safe Rapid <85B (65/115ms, 0ms, Fixed)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 65, PulseOffMs: 115, PulseJitterMs: 14,
+				PresetId: "safe_shield_dtap", PresetName: "Safe Rapid <85B",
+			},
+			expectMinL: 19.0, expectMaxL: 29.0, expectMaxMs: 1, protect130: true, protect85: true,
+		},
+	}
+
+	// Simulate EVERY preset on BOTH Fast 42/s AND Slow 28/s EU servers — Scale MUST stay 100% on BOTH!
+	for _, srv := range []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{label: "Fast42/s", downMod: 10, downLimit: 7},
+		{label: "Slow28/s", downMod: 15, downLimit: 7},
+	} {
+		for _, ps := range presets {
+			var largeSent, largePass, medSent, medPass atomic.Int64
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					} else if len(pkt) >= 85 {
+						medPass.Add(1)
+					}
+				},
+				func(pkt []byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
+
+			const totalPkts = 240 // 4.0s @ 60pps
+			var avgDelaySum, avgDelaySamples, peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
+				if ps.cfg.MorphMode && (i == 80 || i == 160) {
+					ctrl.mu.Lock()
+					nextP := (ctrl.morphPhase + 1) % 3
+					ctrl.morphPhase = nextP
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, nextP)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 1)
+					ctrl.mu.Unlock()
+				}
+				cfg, pulse := ctrl.GetConfigAndPulse()
+				pkt := pickMatchPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				} else if len(pkt) >= 85 {
+					medSent.Add(1)
+				}
+				ctrl.Upload.Submit(pkt, cfg, pulse)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.Submit(pktDown, cfg, pulse)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
+			}
+			time.Sleep(90 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM PACK v17 %s] %-56s | loss=%.1f%% (%d/%d) | +%dms avg (pk +%dms) | Scale=%d%% | >130B=%d/%d | 85-130B=%d/%d",
+				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, avgDelay, peakDelayMax, st.ServerScalePct,
+				largePass.Load(), largeSent.Load(), medPass.Load(), medSent.Load())
+
+			if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+				t.Errorf("[%s] %s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", srv.label, ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+			}
+			if avgDelay > ps.expectMaxMs {
+				t.Errorf("[%s] %s: avg added ping +%dms exceeds max +%dms", srv.label, ps.rank, avgDelay, ps.expectMaxMs)
+			}
+			if ps.protect130 && largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B bullet fast-lane leaked! passed %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load())
+			}
+			if ps.protect85 && medPass.Load() != medSent.Load() {
+				t.Errorf("[%s] %s: 85-130B shield leaked! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
+			}
+			if st.ServerScalePct != 100 {
+				t.Errorf("[%s] %s: expected FIXED ServerScalePct == 100%% (no Auto-Boost bouncing!), got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
+		}
+	}
+}
+
 
 
 

@@ -461,7 +461,44 @@
      * Go-verified: **Fast `42/s`: `26.7%` loss (`64/240`), `+0ms / +0ms pk`, `Scale=100%` | Slow `28/s`: `33.3%` loss (`80/240`), `+0ms / +0ms pk`, `Scale=125%` | `>130B = 17/17`!**
   7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `Heavy Bullet Shield (<85B ONLY, 0ms)` — Heavy `84/48/92/245ms ±22ms` Double-Tap on `<85B` movement ONLY (`100%` of `85–130B` & `>130B` combat traffic untouched)!
      * Go-verified: **Fast `42/s`: `25.4%` loss (`61/240`), `+0ms / +0ms pk`, `Scale=100%` | Slow `28/s`: `26.2%` loss (`63/240`), `+0ms / +0ms pk`, `Scale=112%` | `>130B = 17/17` & `85–130B = 60/60` (100% clean)!**
-* **NEXT CHAT PICKUP INSTRUCTION (CHALLENGE `v1.3.6` FREELY — ZERO HANDCUFFS!):** Read **Comment `#48+`** on Issue `#1`!
-  1. Did **`#7` (`MAX Pure-0ms ALL`)** beat old Pack v15 `#6` on **raw power** AND hold steady on **BOTH fast `40/s` AND slow `28/s` servers** without teleporting or eating Team B's shots?
-  2. Head-to-head: **`#7` (ALL UDP)** vs **`#6` (`<=130B` Safe)** vs **`#5` (Tight-Gap 6–9s)** vs **`#3` (Heavy Wild 90 / v8 `#7` Evolved)**!
-  3. Remember: `Pure-0ms` vs `Hybrid` is strong evidence, NOT a permanent ban — if Pack v16 still hits a ceiling on power or consistency, challenge every assumption and test bolder ideas (and remember you can tune `morphOnScalePct/OffScalePct/MinSec/MaxSec` via `ai_profiles.json` in 1 second with ZERO APK rebuild!).
+* **NEXT CHAT PICKUP INSTRUCTION (from v1.3.6 / Pack v16):** Superseded by Section 14 below!
+
+---
+
+## 14. Live Pack v16 Failure Audit (`Comments #51`–`#52`), 3 PERMANENT NEVER-REPEAT LAWS, & Pack v17 Cloud Launch (2026-12-23)
+
+* **Live User Testing Feedback on `v1.3.6` + Pack v16 (`Comments #51`–`#52`, `23:24–23:40`, 3 Matches, `162.62.59.137:10069` / `162.62.69.132:10761` / `162.62.65.16:10140`):**
+  * **Hardware/Ping 100% Clean:** `33.5–33.9°C / Th0`, `Lag 0–2ms`, `RAM 464–598M`, `EU 132–153ms` (steady!).
+  * **Gameplay Verdict (SEVERE REGRESSION vs Pack v15 `#6`):**
+    * **`#7 MAX Pure0ms ALL ★` (`ALL UDP`, `33–35%` loss):** **"Immediately VERY WEAK!"** (switched off after 24 seconds!).
+    * **`#6 MAX Pure0ms Safe ★` (`<=130B`, `31–32%` loss, exact same timings as `#7`):** **"Somewhat better than `#7`, but very inconsistent."**
+    * **`#5 Tight Pure0ms ALL` (`ALL UDP`, `34–35%` loss, tested 5 min on BOTH `30/s` & `39/s` servers):** **Weak / failed.**
+    * **`#4 Heavy DTap ALL` (`ALL UDP`, `33%` loss, `330ms` gap):** **"Somewhat decent, but inconsistent — Team A still instantly melts Team B!"**
+* **3 PERMANENT NEVER-EVER-REPEAT MISTAKES CAUGHT IN LIVE TELEMETRY (`Comments #45–#52`):**
+  1. **PERMANENT LAW #1 — NEVER TURN `serverAdaptive` (`Auto-Boost`) ON IN LIVE PACKS!**
+     * Watching `DownUdpPps` caused power to bounce wildly **`1.23× → 1.06× → 1.22× → 1.03× → 1.24× → 1.02× → 1.25× → 1.07×`** every 10s **inside the EXACT SAME MATCH** (`Comment #45`), turn **OFF** on `38–42/s` servers, AND drop lower during active gunfights when `Down` rose (`34.7/s` combat vs `33.5/s` quiet)!
+     * **FIX:** Lock **`serverAdaptive = false`** (`Scale = 100%` fixed!) on EVERY preset so behavior never shifts behind the tester's back!
+  2. **PERMANENT LAW #2 — NEVER STRIP `<=130B` BULLET PROTECTION AT `33%–36%+` ALL-UDP LOSS!**
+     * Direct A/B proof on the exact same server (`Comment #51`, `162.62.59.137:10069`): `#7` (`ALL UDP`, `33–35%` loss) dropped 1 in 3 of Team B's own `>130B` gunfire/hit-reg packets and immediately felt weak (24s); switching 1 second later to `#6` (`<=130B` bullets protected, `31%` loss, identical timings) immediately felt better! Matches Pack v12 `#7/#6` (`35–36%` ALL-UDP) failure!
+  3. **PERMANENT LAW #3 — NEVER STRETCH CLEAN OFF GAPS TO `250–354ms`!**
+     * Pack v16 `#7/#6/#4` stretched `M1` & `#4` OFF gaps to **`330ms ± 24ms` (up to `354ms`!)** and `M2` to **`218ms ± 32ms` (up to `250ms`!)**. Close-range Flagship TDM TTK is `250–350ms` — giving Team A 18–21 smooth packets in a row caused instant 1ms melts whenever a fight started during the gap!
+     * **The Math Wall Explained:** For `<=130B` (`94%` of packets) pure ON/OFF blackout at `<=31%` total loss, `OFF` must be `2.3× ON`. Breaking past that wall requires **either** (a) targeting **`<85B` movement ONLY (`67%` of traffic)** so we can run **`46%` movement duty (`80ms ON / 95ms OFF`)** at `~30–32%` total loss while protecting `100%` of `85–130B` & `>130B` bullets, **or** (b) filling short `165ms` `<=130B` gaps with `6%` random `+0ms` micro-drops (`LayerPulseOnBase`), **or** (c) **`0%`-loss Micro Reverse-Flush (`65/75ms`, `7×/sec`)** on `<85B`!
+* **Live Cloud Pack Now Published (`releases/ai_profiles.json` — Pack v17, ZERO APK rebuild needed over `v1.3.6`! EVERY preset Go-simulated at 60 pps on BOTH `Fast42/s` & `Slow28/s` servers — `31/31` Go `-race` tests PASS, `Scale=100%` FIXED on ALL 14 runs! Ranked STRONGEST → MILDEST):**
+  1. **`#7` (`all_traffic_195`) — STRONGEST (NEW HIGH-DUTY `<85B` SHIELD!):** `7. High-Duty Shield <85B (80/95ms, 0ms, Fixed)` — `80ms` ON / **`95ms` max clean gap** (`±16ms`, ~6×/sec!) on `<85B` movement ONLY (`100%` of `85–130B` & `>130B` gunfire clean at `+0ms / 0% drop`!).
+     * Go-verified: **Fast `42/s`: `30.4%` loss (`73/240`) | Slow `28/s`: `34.2%` loss (`82/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`, `85-130B=60/60`!**
+  2. **`#6` (`strong_ooo_0loss`) — 2ND STRONGEST (SHORT-GAP LAYERED `<=130B`!):** `6. Short-Gap Layered <=130B (68/165+6%, 0ms, Fixed)` — `68/165ms ± 16ms` (`<=130B`, `>130B` bullets 100% clean) **PLUS `6%` random `+0ms` drops (`30%` burst corr) inside the `165ms` clean gap** so Team A NEVER gets a smooth spray window!
+     * Go-verified: **Fast `42/s`: `30.8%` loss (`74/240`) | Slow `28/s`: `32.5%` loss (`78/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`!**
+  3. **`#5` (`jiggle_clump`) — 3RD STRONGEST (FIXED SHORT-GAP PURE-0ms MORPH!):** `5. Fixed Short-Gap Pure-0ms Morph (<=130B, 0ms)` — `pure0ms_max` cloud-scaled (`morphOnScalePct=78, morphOffScalePct=72, 6–10s`, `<=130B`, `serverAdaptive=false`) -> `64–75ms` clumps with short `131–157ms` gaps (NO `330ms` gap, NO Auto-Boost!).
+     * Go-verified: **Fast `42/s`: `30.0%` loss (`72/240`) | Slow `28/s`: `32.1%` loss (`77/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`!**
+  4. **`#4` (`fast_micro_hitch`) — 4TH (FIXED SHORT DOUBLE-TAP SAFE!):** `4. Fixed Short Double-Tap Safe (<=130B, 66/45/72/225)` — Fixes both Pack v16 `#4` flaws: `>130B` bullets protected, clean gap cut from `330ms` to `225ms`, Auto-Boost OFF!
+     * Go-verified: **Fast `42/s`: `32.5%` loss (`78/240`) | Slow `28/s`: `32.9%` loss (`79/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`!**
+  5. **`#3` (`smooth_desync_med`) — 5TH (NEW `0%`-LOSS MICRO REVERSE-FLUSH `<85B`!):** `3. Micro Reverse-Flush <85B (65/75ms, 0% Loss, ~10ms)` — **`0.0%` packet loss** (ZERO bullets/reloads eaten, `85B+` bullets `+0ms`!), holds `<85B` movement `65ms` and dumps **backwards (newest-first)** every `140ms` (`7×/sec`)!
+     * Go-verified: **Fast `42/s`: `0.0%` loss (`0/240`), `+9ms` avg (pk `+72ms`) | Slow `28/s`: `0.0%` loss (`0/240`), `+10ms` avg (pk `+75ms`) | `Scale=100%` FIXED | `>130B=17/17`, `85-130B=60/60`!**
+  6. **`#2` (`smooth_desync_light`) — 6TH (PROVEN BENCHMARK):** `2. Classic Pack v8 #7 Fixed (70/165±24 ALL, 0ms)` — Exact old Pack v8 `#7` cadence (`56–94ms` wild punches, `165ms` gap, Auto-Boost OFF) as honest side-by-side reference!
+     * Go-verified: **Fast `42/s`: `33.3%` loss (`80/240`) | Slow `28/s`: `32.1%` loss (`77/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED!**
+  7. **`#1` (`safe_shield_dtap`) — MILDEST (ULTRA SHOT-SAFE):** `1. Safe Rapid <85B (65/115ms, 0ms, Fixed)` — Lighter `<85B` movement-only stutter (`100%` of `85B+` gunfire clean, short `115ms` gap, Auto-Boost OFF)!
+     * Go-verified: **Fast `42/s`: `24.6%` loss (`59/240`) | Slow `28/s`: `26.7%` loss (`64/240`) | `+0ms / +0ms pk` | `Scale=100%` FIXED | `>130B=17/17`, `85-130B=60/60`!**
+* **NEXT CHAT PICKUP INSTRUCTION (CHALLENGE PACK v17 FREELY — ZERO HANDCUFFS!):** Read **Comment `#53+`** on Issue `#1`!
+  1. Compare **`#7` (`High-Duty <85B 80/95ms`)** vs **`#6` (`Short-Gap Layered <=130B`)** vs **`#5` (`Fixed Short Morph <=130B`)** vs **`#3` (`0%-Loss Micro Reverse-Flush <85B`)**!
+  2. Verify ZERO `[S1.xx]` Auto-Boost bouncing appears anywhere in logs (`Scale=100%` locked!).
+  3. Keep the 3 permanent laws above intact (`serverAdaptive=false`, no `33–35%+` ALL-UDP bullet eating, no `250–354ms` clean gaps), while staying 100% free to invent bolder low-MS ideas!
