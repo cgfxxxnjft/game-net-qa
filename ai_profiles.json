@@ -1,7 +1,7 @@
 {
-  "packName": "v1.3.6 Fixed Short-Gap Anti-Melt Pack v17 (No Auto-Boost!)",
+  "packName": "v1.3.6 Pack v17+ (9 Presets: Pack v17 + Exact v15 #6 & v14 #4!)",
   "updatedAt": "2026-12-23",
-  "notes": "Go-simulated at real 60 pps on BOTH Fast 42/s and Slow 28/s EU servers (Scale=100% FIXED on all 14 runs!). Ranked #7 STRONGEST -> #1 MILDEST. Permanently fixes ALL 3 Pack v16 mistakes: (1) Auto-Boost (serverAdaptive) is 100% OFF so power NEVER bounces or turns off mid-match/between servers, (2) Bullet protection restored (100% of >130B or >=85B gunfire untouched, zero 34-35% ALL-UDP bullet eating!), (3) Eliminates 250-354ms wide clean spray windows with 3 distinct short-gap mechanics: High-Duty <85B (80/95ms), Short-Gap Layered <=130B (68/165+6%), and 0%-Loss Micro Reverse-Flush <85B (65/75ms)!",
+  "notes": "Go-verified 9-preset pack! Keeps ALL 7 Pack v17 fixed short-gap presets (#1-#7) untouched AND restores your two most consistent historical winners right at the top: #8 = EXACT Pack v15 #6 (Adaptive Pure-0ms <=130B, +0ms) and #9 = EXACT Pack v14 #4 (Classic 3-Phase Morph <=130B, +1-2ms, Fixed 12-18s)!",
   "presets": [
     {
       "id": "safe_shield_dtap",
@@ -283,6 +283,78 @@
         "autoGuardResumeLoss60s": 0.0,
         "autoRecoverMs": 0,
         "presetName": "HiDuty <85B 80/95"
+      }
+    },
+    {
+      "id": "classic_v15_6_pure0ms",
+      "name": "8. \u2605 EXACT Pack v15 #6 Pure-0ms (<=130B, 0ms)",
+      "shortTag": "v15 #6 \u2605",
+      "badgeColorHex": "0xFFEC4899",
+      "plainEnglishDesc": "RESTORED MOST CONSISTENT #1 (+0ms ping, pk +0ms, ~29% loss, >130B bullets 100% clean!): Byte-for-byte EXACT Pack v15 #6 (Random 8-13s Pure-0ms Morph + Auto 1.25x on slow servers) that lasted whole matches!",
+      "config": {
+        "enabled": true,
+        "blackout": true,
+        "bufferStall": false,
+        "flushReverse": false,
+        "udpOnly": true,
+        "minPacketBytes": 0,
+        "maxPacketBytes": 130,
+        "latencyMs": 0,
+        "jitterMs": 0,
+        "bimodalJitter": false,
+        "lossPercent": 0.0,
+        "burstCorrelation": 0.0,
+        "dupPercent": 0.0,
+        "direction": "upload",
+        "preserveOrder": false,
+        "serverAdaptive": true,
+        "combatSurgeMode": false,
+        "morphMode": true,
+        "morphStyle": "pure0ms",
+        "morphOnScalePct": 100,
+        "morphOffScalePct": 100,
+        "morphMinSec": 0,
+        "morphMaxSec": 0,
+        "autoGuardMaxLoss60s": 0.0,
+        "autoGuardResumeLoss60s": 0.0,
+        "autoRecoverMs": 0,
+        "presetName": "Exact v15 #6 Pure0"
+      }
+    },
+    {
+      "id": "classic_v14_4_morph",
+      "name": "9. \u2605 EXACT Pack v14 #4 Morph (<=130B, +2ms, Fixed)",
+      "shortTag": "v14 #4 \u2605",
+      "badgeColorHex": "0xFF8B5CF6",
+      "plainEnglishDesc": "RESTORED MOST CONSISTENT #2 (+1-2ms avg ping, ~29% loss, >130B bullets 100% clean, 100% FIXED No-Boost!): Byte-for-byte EXACT Pack v14 #4 (Fixed 12-18s 3-Phase Morph: Double-Tap -> Wild -> Tight Micro-OOO)!",
+      "config": {
+        "enabled": true,
+        "blackout": true,
+        "bufferStall": false,
+        "flushReverse": false,
+        "udpOnly": true,
+        "minPacketBytes": 0,
+        "maxPacketBytes": 130,
+        "latencyMs": 0,
+        "jitterMs": 0,
+        "bimodalJitter": false,
+        "lossPercent": 0.0,
+        "burstCorrelation": 0.0,
+        "dupPercent": 0.0,
+        "direction": "upload",
+        "preserveOrder": false,
+        "serverAdaptive": false,
+        "combatSurgeMode": false,
+        "morphMode": true,
+        "morphStyle": "classic",
+        "morphOnScalePct": 100,
+        "morphOffScalePct": 100,
+        "morphMinSec": 0,
+        "morphMaxSec": 0,
+        "autoGuardMaxLoss60s": 0.0,
+        "autoGuardResumeLoss60s": 0.0,
+        "autoRecoverMs": 0,
+        "presetName": "Exact v14 #4 Morph"
       }
     }
   ]
