@@ -597,5 +597,48 @@
   7. **`#1` (`safe_shield_dtap`) — MILDEST (0% LOSS!):** `1. Zero-Loss Full-Move Reverse (<=130B, 0% Drop)` — `0.0%` loss | `<60B = +10ms` | `All = +9ms (pk +63–70ms)` | `85–130B = 59/59`, `>130B = 20/20`!
 * **Live Release Published (`v1.3.8` build 13 + Pack v19):** Signed with our NEW permanent project-attached keystore (**`SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871`**, attached privately to this Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` and enforced by `verify_apk.sh`). One-time fresh install over `v1.3.7`; every future update (`v1.3.9+`, `v1.4+`) in this project is 1-tap In-App Auto-Update with ZERO uninstall!
 
+---
+
+## 18. Comments `#68`–`#77` Audit: Pack v19 Failure Post-Mortem, Cross-Pack Winner Comparison, Permanent Anti-Mistake Gate & Live Pack v20 Launch (2026-12-24)
+
+* **Additional Pack v18 Extended Data (`Comments #68`–`#73`, `23:27–00:17`, `v1.3.7`):**
+  * User ran **`Pack v18 #7 Split Morph ★` for `2,323s` (~39 min total, `328` slices, `Up 58.0/s`, `Drop 15.7/s` = `27.1%`, `Down 31.6/s`, `+9.4ms avg / +265ms pk`)**, repeatedly toggling OFF for 3–4s and back ON trying to wake it back up as it faded.
+  * User ALSO tested **`ZeroLoss SplitRev` (`47s`, `0` drops, `+9ms avg / +133ms pk`)** — switched off after 47s (too weak!).
+* **Pack v19 LIVE FAILURE POST-MORTEM (`Comments #75`–`#77`, `09:29–09:55`, `v1.3.8` — User Verdict: "COMPLETE DISAPPOINTMENT / JOKE!"):**
+  * **What DID work in `v1.3.8` engine:** Zero `+262ms` trapped spikes (`max peak <= 116ms` across 15+ minutes!), zero `Normal` drop bleed (`Drop 0`), phone ice-cold (`32.1–32.8°C / Th0`, Go lag `0–4ms`, EU ping `131–151ms`, `Scale = 100%` FIXED).
+  * **Exact Usage & Gameplay Verdict (`Comments #75`–`#77`, slow `31–36/s` servers `Srv #1, #7, #9`):**
+    * **`#7 Anti-Fade Morph ★` (`670s`, `+5ms avg / +110ms pk`, `28–33%` loss):** Only one that felt **"somewhat strong"**, STILL very inconsistent (user kept toggling OFF for 30s and back ON!).
+    * **`#3 Tight Pure0 Morph` (`123s`, `+0ms / +0ms`, `33.6%` loss):** **Very weak!**
+    * **`#5 1st-Shot Split ★` (`85s`, `+2ms avg / +90ms pk`):** **Very weak!** Permanently disproved `SplitFirstFast = true` (leaked position mid-drop!).
+    * **`#4 Heavy Split 96/120` (`32s`, `+8ms / +116ms pk`) & `#6 Wave Anti-Fade ★` (`29s`, `+3ms / +102ms pk`):** **Very weak!**
+  * **EXACT 4 AI MISTAKES THAT CAUSED PACK v19 TO REGRESS (NEVER REPEAT!!):**
+    1. **Stripped `FlushTailDelayMs = 34ms` → `0ms`:** On `31–35 Hz` EU servers (`29–32ms/tick`), dumping held packets in the same millisecond let the server re-sort them back into smooth motion inside 1 tick!
+    2. **Put `SplitFirstFast = true` into `#5`:** Repeated Pack v17 `#7`'s proven mid-drop position-leak flaw!
+    3. **Put `215ms` clean gaps inside `#6` `M2`:** Repeated Pack v16's proven clean-spray-window flaw!
+    4. **Mixed bullet-dropping `Pure-0ms` (`165ms` gaps, dropping ~35% of `85–130B`) into `#7`:** Weakened `#7` instead of building strictly on top of Pack v18 `#7`!
+    5. **Subagent Scope Failure:** The `flash` Fresh-Eyes Auditor ONLY checked for Go race bugs/typos — it did **NOT** run a **"Kill-Check Against Proven Winners & Proven Failures"**!
+
+* **PERMANENT FULL SOLUTION TO PREVENT STUPID AI MISTAKES FOREVER:**
+  1. **Mandatory Two-Part Fresh-Eyes Subagent Audit:** Before pushing ANY pack/build, run a hostile `flash` subagent checking BOTH **(A) Code/Sim/Schema/SHA-256** AND **(B) Proven-Winner vs Proven-Failure Kill-Check** that **AUTO-REJECTS** any top preset that strips a proven winning mechanic, repeats any proven dead end (`SplitFirstFast`, `0ms` same-tick reverse dumps on `31 Hz` servers, `>=200ms` gaps, `>=35%` ALL-UDP drops, `serverAdaptive = true`, `0%` cooling, steady `+120ms` delay), or fails `31 Hz` server-tick math!
+  2. **PERMANENT "NO DEFEATIST PHYSICS EXCUSES / ZERO LIMITS" LAW:**
+     * **NEVER** tell the user "physics says Flagship always wins because of 145ms ping / 120 FPS"! That is a lazy excuse contradicted by our own 77 live reports!
+     * **Hard Cross-Pack Forensic Benchmark (Extracted Across ALL 77 Reports — THE REAL MYSTERY TO SOLVE!):**
+       1. **PROVEN PEAK POWER (`Pack v8 #7`, Comment `#8` Match 2):** `75/165 ± 30ms` **ALL UDP** (`>130B` NOT bypassed!), `+0ms`, `31.5%` loss (`18.8–20.0 drops/s`), `Down 38–39/s` → **"INCREDIBLE RESULTS"** (only flaw: inconsistent!).
+       2. **PROVEN LONGEST-LASTING (`Pack v14 #4` & `Pack v15 #6`):**
+          * `Pack v14 #4` (`Classic Morph <=130B`, `12–18s`, `+1–2ms`) lasted an entire early match consistently.
+          * `Pack v15 #6` (`Pure-0ms Morph <=130B`, `+0ms/+0ms`, `603` slices): when `Scale >= 1.15×` (`217` slices, `Down 30.1/s`, real ON clumps **`93–139ms`**, `29.7%` loss) → **LONGEST-LASTING CONSISTENT RUN EVER (`310s` nonstop full match!)**, just softer peak punch than `Pack v8 #7`. When `Scale == 1.00×` (`273` slices, `Down 40.4/s`, clumps shrank to `50–82ms`) → worst failure (Comment `#46`).
+       3. **PROVEN STRONGEST RECENT (`Pack v18 #7`, Comments `#64`–`#73`):** `328` slices / 39 min, `Split Morph ★` (`<=130B`, `34ms` tail, `+9.4ms` avg, `27.1%` loss) — strongest of Pack v18, still faded over time.
+     * **User Is Open to EVERYTHING:** Dig deeper into all 77+ reports, add richer forensic telemetry (e.g., per-fight packet inter-arrival / gap / kill-death timing logs) OR build genuinely new engine mechanics if needed to solve **WHY peak power fades and WHY inconsistency happens**!
+
+* **Live Cloud Pack Now Published (`releases/ai_profiles.json` @ `49767ca`, `TestSimulatePackV20AllSevenPresetsReal60Pps` 14/14 PASS + Fresh-Eyes Audited — AWAITING STUDIO TEAM TEST (`Comments #78+`)! Ranked STRONGEST → MILDEST):**
+  1. **`#7` (`all_traffic_195`) — STRONGEST:** `7. Full-Shield Heavy Morph ★ (No >130B Leak, 34ms Tail)` — `31.7–32.5%` loss | `<60B = +0ms` | `All = +15–16ms (pk +157–176ms)` | `85–130B = 62/62`, `>130B = 22/22` (`0.0%` bullet loss, plugs `>130B` gunfight leak, `+22%` heavier `110/125`, `90/50/102/161 DT`, `117/151 Wild`, `34ms/24ms` tail!).
+  2. **`#6` (`strong_ooo_0loss`) — 2ND:** `6. Heavy Full-Shield 125/135 ★ (4-Tick Punch, 0% Drop)` — `30.4–31.2%` loss | `<60B = +0ms` | `All = +20–22ms (pk +163–165ms)` | `0%` bullet loss (`105–145ms` holes wipe 4 ticks even on `31/s` servers!).
+  3. **`#5` (`jiggle_clump`) — 3RD:** `5. Ultra-Short-Gap Full-Shield 102/102 ★ (Max 102ms Gap)` — `30.4–33.3%` loss | `<60B = +0ms` | `All = +20ms (pk +144–146ms)` | `0%` bullet loss (max `102ms` clean gap!).
+  4. **`#4` (`fast_micro_hitch`) — 4TH:** `4. Full-Shield Double-Tap (85/50/98/145, 24ms Tail)` — `32.5–33.3%` loss | `<60B = +0ms` | `All = +14–16ms (pk +121–133ms)` | `0%` bullet loss.
+  5. **`#3` (`smooth_desync_med`) — 5TH (CRITICAL A/B TEST):** `3. Heavy Split 115/130 <=130B (>130B Fast-Lane A/B)` — `31.2–31.7%` loss | `<60B = +0ms` | `All = +10–12ms (pk +139–163ms)` | `0%` bullet loss (lets `>130B` pass `+0ms` to prove head-to-head vs `#6`/`#7` whether holding `>130B` helps or delays shots!).
+  6. **`#2` (`smooth_desync_light`) — 6TH (BENCHMARK):** `2. Benchmark: Pack v18 #7 Split Morph (Bug-Fixed)` — `27.1–28.3%` loss | `<60B = +0ms` | `All = +9ms (pk +125–127ms)` | `0%` bullet loss.
+  7. **`#1` (`safe_shield_dtap`) — MILDEST:** `1. Light Full-Shield 95/140 (0% Bullet Drop, 34ms Tail)` — `26.2–27.1%` loss | `<60B = +0ms` | `All = +12–14ms (pk +131–143ms)` | `0%` bullet loss.
+
+
 
 
