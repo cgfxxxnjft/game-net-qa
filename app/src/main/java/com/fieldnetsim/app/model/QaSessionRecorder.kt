@@ -46,6 +46,9 @@ data class PresetTelemetryRecord(
     val packetsDown: Long = 0L,
     val droppedUp: Long = 0L,
     val droppedDown: Long = 0L,
+    val udpSizeMicro: Long = 0L,
+    val udpSizeSub52: Long = 0L,
+    val udpSizeSub60: Long = 0L,
     val udpSizeTiny: Long = 0L,
     val udpSizeSmall: Long = 0L,
     val udpSizeMed: Long = 0L,
@@ -77,8 +80,16 @@ data class PresetTelemetryRecord(
         val pSmall = ((udpSizeSmall * 100.0) / tot).roundToInt()
         val pMed = ((udpSizeMed * 100.0) / tot).roundToInt()
         val pLarge = ((udpSizeLarge * 100.0) / tot).roundToInt()
-        val portTag = if (topUdpPort > 0) " | Top Port: $topUdpPort" else ""
-        return "UDP Sizes: <60B $pTiny% (${udpSizeTiny}) | 60-84B $pSmall% (${udpSizeSmall}) | 85-130B $pMed% (${udpSizeMed}) | >130B $pLarge% (${udpSizeLarge})$portTag"
+        val subTot = udpSizeMicro + udpSizeSub52 + udpSizeSub60
+        val subPart = if (subTot > 0L) {
+            val pMic = ((udpSizeMicro * 100.0) / tot).roundToInt()
+            val p51 = ((udpSizeSub52 * 100.0) / tot).roundToInt()
+            val p59 = ((udpSizeSub60 * 100.0) / tot).roundToInt()
+            " [<42B $pMic% / 42-51B $p51% / 52-59B $p59%]"
+        } else {
+            ""
+        }
+        return "UDP Sizes: <60B $pTiny% (${udpSizeTiny})$subPart | 60-84B $pSmall% (${udpSizeSmall}) | 85-130B $pMed% (${udpSizeMed}) | >130B $pLarge% (${udpSizeLarge})"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -102,11 +113,14 @@ data class PresetTelemetryRecord(
         put("packetsDown", packetsDown)
         put("droppedUp", droppedUp)
         put("droppedDown", droppedDown)
+        put("udpSizeMicro", udpSizeMicro)
+        put("udpSizeSub52", udpSizeSub52)
+        put("udpSizeSub60", udpSizeSub60)
         put("udpSizeTiny", udpSizeTiny)
         put("udpSizeSmall", udpSizeSmall)
         put("udpSizeMed", udpSizeMed)
         put("udpSizeLarge", udpSizeLarge)
-        put("topUdpPort", topUdpPort)
+        put("topUdpPort", 0)
         put("lastUpdatedMs", lastUpdatedMs)
     }
 
@@ -132,11 +146,14 @@ data class PresetTelemetryRecord(
             packetsDown = obj.optLong("packetsDown", 0L),
             droppedUp = obj.optLong("droppedUp", 0L),
             droppedDown = obj.optLong("droppedDown", 0L),
+            udpSizeMicro = obj.optLong("udpSizeMicro", 0L),
+            udpSizeSub52 = obj.optLong("udpSizeSub52", 0L),
+            udpSizeSub60 = obj.optLong("udpSizeSub60", 0L),
             udpSizeTiny = obj.optLong("udpSizeTiny", 0L),
             udpSizeSmall = obj.optLong("udpSizeSmall", 0L),
             udpSizeMed = obj.optLong("udpSizeMed", 0L),
             udpSizeLarge = obj.optLong("udpSizeLarge", 0L),
-            topUdpPort = obj.optInt("topUdpPort", 0),
+            topUdpPort = 0,
             lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
         )
     }
@@ -281,6 +298,11 @@ class QaSessionRecorder(
     private val records = LinkedHashMap<String, PresetTelemetryRecord>()
     private val timeline = ArrayDeque<SwitchTimelineEvent>()
     private val forensics = ArrayDeque<ForensicEntry>()
+    // Privacy lock (v1.3.7): map real server endpoints in memory to anonymous local tags (#1, #2, #3...)
+    // so zero real game server IPs or ports are ever saved or sent to GitHub!
+    private val serverAliases = LinkedHashMap<String, String>()
+    private val usedServerAliasNums = HashSet<Int>()
+    private var nextServerAliasNum = 1
 
     private var prevStats: EngineStats? = null
     private var prevTimestampMs: Long = 0L
@@ -301,7 +323,32 @@ class QaSessionRecorder(
     init {
         initialRecords.forEach { records[it.presetId] = it }
         initialTimeline.takeLast(MAX_TIMELINE_EVENTS).forEach { timeline.addLast(it) }
-        initialForensics.takeLast(MAX_FORENSIC_ENTRIES).forEach { forensics.addLast(it) }
+        val loadedForensics = initialForensics.takeLast(MAX_FORENSIC_ENTRIES)
+        loadedForensics.forEach { entry ->
+            val ep = entry.serverEndpoint.trim()
+            if (ep.startsWith("#") && ep.length > 1) {
+                ep.substring(1).toIntOrNull()?.let { usedServerAliasNums.add(it) }
+            }
+        }
+        loadedForensics.forEach { entry ->
+            forensics.addLast(entry.copy(serverEndpoint = anonymizeServerLocked(entry.serverEndpoint)))
+        }
+    }
+
+    private fun anonymizeServerLocked(raw: String): String {
+        val cleaned = raw.trim()
+        if (cleaned.isBlank()) return ""
+        if (cleaned.startsWith("#") && cleaned.length > 1 && cleaned.substring(1).all { it.isDigit() }) {
+            cleaned.substring(1).toIntOrNull()?.let { usedServerAliasNums.add(it) }
+            return cleaned
+        }
+        return serverAliases.getOrPut(cleaned) {
+            while (usedServerAliasNums.contains(nextServerAliasNum)) nextServerAliasNum++
+            val tag = "#$nextServerAliasNum"
+            usedServerAliasNums.add(nextServerAliasNum)
+            nextServerAliasNum++
+            tag
+        }
     }
 
     fun onStatsSample(
@@ -329,6 +376,9 @@ class QaSessionRecorder(
             val dDown = if (prev != null && stats.packetsDown >= prev.packetsDown) stats.packetsDown - prev.packetsDown else 0L
             val dDropUp = if (prev != null && stats.packetsDroppedUp >= prev.packetsDroppedUp) stats.packetsDroppedUp - prev.packetsDroppedUp else 0L
             val dDropDown = if (prev != null && stats.packetsDroppedDown >= prev.packetsDroppedDown) stats.packetsDroppedDown - prev.packetsDroppedDown else 0L
+            val dMicro = if (prev != null && stats.udpSizeMicro >= prev.udpSizeMicro) stats.udpSizeMicro - prev.udpSizeMicro else 0L
+            val dSub52 = if (prev != null && stats.udpSizeSub52 >= prev.udpSizeSub52) stats.udpSizeSub52 - prev.udpSizeSub52 else 0L
+            val dSub60 = if (prev != null && stats.udpSizeSub60 >= prev.udpSizeSub60) stats.udpSizeSub60 - prev.udpSizeSub60 else 0L
             val dTiny = if (prev != null && stats.udpSizeTiny >= prev.udpSizeTiny) stats.udpSizeTiny - prev.udpSizeTiny else 0L
             val dSmall = if (prev != null && stats.udpSizeSmall >= prev.udpSizeSmall) stats.udpSizeSmall - prev.udpSizeSmall else 0L
             val dMed = if (prev != null && stats.udpSizeMed >= prev.udpSizeMed) stats.udpSizeMed - prev.udpSizeMed else 0L
@@ -358,11 +408,14 @@ class QaSessionRecorder(
                 packetsDown = existing.packetsDown + dDown,
                 droppedUp = existing.droppedUp + dDropUp,
                 droppedDown = existing.droppedDown + dDropDown,
+                udpSizeMicro = existing.udpSizeMicro + dMicro,
+                udpSizeSub52 = existing.udpSizeSub52 + dSub52,
+                udpSizeSub60 = existing.udpSizeSub60 + dSub60,
                 udpSizeTiny = existing.udpSizeTiny + dTiny,
                 udpSizeSmall = existing.udpSizeSmall + dSmall,
                 udpSizeMed = existing.udpSizeMed + dMed,
                 udpSizeLarge = existing.udpSizeLarge + dLarge,
-                topUdpPort = if (stats.topUdpPort > 0) stats.topUdpPort else existing.topUdpPort,
+                topUdpPort = 0,
                 lastUpdatedMs = nowMs
             )
             records[key] = updated
@@ -421,7 +474,8 @@ class QaSessionRecorder(
                 if (stats.impairmentActive || avgUp >= 15) {
                     val elapsedSec = max(1.0, sliceElapsedMs / 1000.0)
                     val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
-                    val srv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+                    val rawSrv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+                    val srv = anonymizeServerLocked(rawSrv)
                     addForensicEntryLocked(
                         ForensicEntry(
                             timeMs = nowMs,
@@ -470,7 +524,8 @@ class QaSessionRecorder(
             val elapsedSec = if (sliceStartMs > 0L && nowMs > sliceStartMs) max(1.0, (nowMs - sliceStartMs) / 1000.0) else 1.0
             val dropRate = if (sliceDropsUp > 0L) (sliceDropsUp / elapsedSec * 10.0).roundToInt() / 10.0 else 0.0
             val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
-            val srv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+            val rawSrv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
+            val srv = anonymizeServerLocked(rawSrv)
             addForensicEntryLocked(
                 ForensicEntry(
                     timeMs = nowMs,
@@ -539,6 +594,9 @@ class QaSessionRecorder(
             records.clear()
             timeline.clear()
             forensics.clear()
+            serverAliases.clear()
+            usedServerAliasNums.clear()
+            nextServerAliasNum = 1
             resetTrackingLocked()
             return emptyList()
         }
@@ -637,20 +695,30 @@ class QaSessionRecorder(
                 return sb.toString().trim()
             }
 
-            // Overall X-Ray Packet Size & Port Summary across the whole session
+            // Overall X-Ray Packet Size Summary across the whole session (blind byte counts only — zero ports/IPs!)
+            val sumMicro = records.sumOf { it.udpSizeMicro }
+            val sumSub52 = records.sumOf { it.udpSizeSub52 }
+            val sumSub60 = records.sumOf { it.udpSizeSub60 }
             val sumTiny = records.sumOf { it.udpSizeTiny }
             val sumSmall = records.sumOf { it.udpSizeSmall }
             val sumMed = records.sumOf { it.udpSizeMed }
             val sumLarge = records.sumOf { it.udpSizeLarge }
             val sumTot = sumTiny + sumSmall + sumMed + sumLarge
-            val topPort = records.lastOrNull { it.topUdpPort > 0 }?.topUdpPort ?: 0
             if (sumTot > 0L) {
                 val pT = ((sumTiny * 100.0) / sumTot).roundToInt()
                 val pS = ((sumSmall * 100.0) / sumTot).roundToInt()
                 val pM = ((sumMed * 100.0) / sumTot).roundToInt()
                 val pL = ((sumLarge * 100.0) / sumTot).roundToInt()
-                val portStr = if (topPort > 0) " | Top UDP Port: $topPort" else ""
-                sb.appendLine("Traffic X-Ray: <60B $pT% ($sumTiny) | 60-84B $pS% ($sumSmall) | 85-130B $pM% ($sumMed) | >130B $pL% ($sumLarge)$portStr")
+                val subTot = sumMicro + sumSub52 + sumSub60
+                val subStr = if (subTot > 0L) {
+                    val pMic = ((sumMicro * 100.0) / sumTot).roundToInt()
+                    val p51 = ((sumSub52 * 100.0) / sumTot).roundToInt()
+                    val p59 = ((sumSub60 * 100.0) / sumTot).roundToInt()
+                    " [<42B $pMic% / 42-51B $p51% / 52-59B $p59%]"
+                } else {
+                    ""
+                }
+                sb.appendLine("Traffic X-Ray: <60B $pT% ($sumTiny)$subStr | 60-84B $pS% ($sumSmall) | 85-130B $pM% ($sumMed) | >130B $pL% ($sumLarge)")
             }
 
             if (records.isNotEmpty()) {
@@ -674,10 +742,33 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Server)
+            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Anon Server Tag)
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Server) ---")
+                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Srv Tag) ---")
+                val reportAliases = LinkedHashMap<String, String>()
+                val usedNums = HashSet<Int>()
+                forensics.forEach { f ->
+                    val ep = f.serverEndpoint.trim()
+                    if (ep.startsWith("#") && ep.length > 1) {
+                        ep.substring(1).toIntOrNull()?.let { usedNums.add(it) }
+                    }
+                }
+                var nextAliasNum = 1
+                fun sanitizeServerTag(raw: String): String {
+                    val cleaned = raw.trim()
+                    if (cleaned.isBlank()) return ""
+                    if (cleaned.startsWith("#") && cleaned.length > 1 && cleaned.substring(1).all { it.isDigit() }) {
+                        return cleaned
+                    }
+                    return reportAliases.getOrPut(cleaned) {
+                        while (usedNums.contains(nextAliasNum)) nextAliasNum++
+                        val tag = "#$nextAliasNum"
+                        usedNums.add(nextAliasNum)
+                        nextAliasNum++
+                        tag
+                    }
+                }
                 forensics.takeLast(55).forEach { f ->
                     val clock = if (f.timeMs > 0L) clockFmt.format(Date(f.timeMs)) else "--:--:--"
                     val tag = when (f.kind) {
@@ -705,7 +796,8 @@ class QaSessionRecorder(
                     val thPart = if (f.thermalStatus >= 0) "/Th${f.thermalStatus}" else ""
                     val lagPart = " | Lag ${f.schedLagPeakMs}ms"
                     val ramPart = if (f.availRamMb >= 0) " | RAM ${f.availRamMb}M" else ""
-                    val srvPart = if (f.serverEndpoint.isNotBlank()) " | Srv ${f.serverEndpoint}" else ""
+                    val safeSrv = sanitizeServerTag(f.serverEndpoint)
+                    val srvPart = if (safeSrv.isNotBlank()) " | Srv $safeSrv" else ""
                     sb.appendLine(
                         "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$srvPart"
                     )

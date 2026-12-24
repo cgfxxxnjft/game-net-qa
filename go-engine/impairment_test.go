@@ -1866,6 +1866,392 @@ func TestSimulateRestoredClassicSlots8And9Real60Pps(t *testing.T) {
 	}
 }
 
+func TestSplitTickReverseFlushTimingAndOrder(t *testing.T) {
+	type emittedRec struct {
+		seq byte
+		at  time.Time
+	}
+	var mu sync.Mutex
+	var got []emittedRec
+
+	pipe := NewShaperPipe(true, func(pkt []byte) {
+		mu.Lock()
+		got = append(got, emittedRec{seq: pkt[28], at: time.Now()})
+		mu.Unlock()
+	})
+	defer pipe.Stop()
+
+	cfg := Config{
+		Enabled:          true,
+		BufferStall:      true,
+		FlushReverse:     true,
+		FlushTailDelayMs: 40,
+		UdpOnly:          true,
+		Direction:        "upload",
+		PreserveOrder:    false,
+	}
+
+	// Submit 4 packets during ON stall (seq 1..4)
+	for seq := byte(1); seq <= 4; seq++ {
+		pkt := makeFakeIPv4Packet(17, 50000, 10687, 76) // 104B
+		pkt[28] = seq
+		pipe.Submit(pkt, cfg, true)
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	flushAt := time.Now()
+	pipe.FlushHeld(0, true, 40)
+
+	// Newest (seq 4) must arrive IMMEDIATELY on Tick 1 (<15ms after flush); older (3, 2, 1) must arrive ~40ms later on Tick 2!
+	time.Sleep(85 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 4 {
+		t.Fatalf("expected 4 packets emitted (0%% loss!), got %d", len(got))
+	}
+	if got[0].seq != 4 {
+		t.Fatalf("expected newest packet seq=4 first, got seq=%d", got[0].seq)
+	}
+	firstLag := got[0].at.Sub(flushAt)
+	if firstLag > 15*time.Millisecond {
+		t.Fatalf("expected newest packet emitted immediately (<15ms), got %v", firstLag)
+	}
+	tailGap := got[1].at.Sub(got[0].at)
+	if tailGap < 30*time.Millisecond {
+		t.Fatalf("expected >=30ms Split-Tick gap between newest and older packets (prevent same-tick server re-sort!), got %v", tailGap)
+	}
+	if got[1].seq != 3 || got[2].seq != 2 || got[3].seq != 1 {
+		t.Fatalf("expected reversed tail order [3,2,1], got [%d,%d,%d]", got[1].seq, got[2].seq, got[3].seq)
+	}
+}
+
+func TestSplitSizeShieldProtectsBulletsAndCountsSub60Buckets(t *testing.T) {
+	var emittedTiny, emittedMed, emittedLarge atomic.Int64
+	ctrl := NewImpairmentController(
+		func(pkt []byte) {
+			switch {
+			case len(pkt) < 60:
+				emittedTiny.Add(1)
+			case len(pkt) >= 85 && len(pkt) <= 130:
+				emittedMed.Add(1)
+			case len(pkt) > 130:
+				emittedLarge.Add(1)
+			}
+		},
+		func(pkt []byte) {},
+		nil,
+	)
+	defer ctrl.Stop()
+
+	cfg := Config{
+		Enabled:           true,
+		Blackout:          true,
+		FlushReverse:      true,
+		FlushTailDelayMs:  34,
+		SplitHoldMinBytes: 85,
+		UdpOnly:           true,
+		MaxPacketBytes:    130,
+		Direction:         "upload",
+		PreserveOrder:     false,
+		PulseOnMs:         500, // long pulse so unit test controls flush deterministically
+		PulseOffMs:        500,
+	}
+	ctrl.ApplyConfig(cfg)
+
+	pktMicro := makeFakeIPv4Packet(17, 50000, 10687, 10)  // 38B (<42B)
+	pktSub52 := makeFakeIPv4Packet(17, 50000, 10687, 20)  // 48B (42..51B)
+	pktSub60 := makeFakeIPv4Packet(17, 50000, 10687, 28)  // 56B (52..59B)
+	pktMed := makeFakeIPv4Packet(17, 50000, 10687, 76)    // 104B (85..130B)
+	pktLarge := makeFakeIPv4Packet(17, 50000, 10687, 124) // 152B (>130B)
+
+	// Submit during pulsePhaseOn = true
+	ctrl.Upload.Submit(pktMicro, cfg, true)
+	ctrl.Upload.Submit(pktSub52, cfg, true)
+	ctrl.Upload.Submit(pktSub60, cfg, true)
+	ctrl.Upload.Submit(pktMed, cfg, true)
+	ctrl.Upload.Submit(pktMed, cfg, true)
+	ctrl.Upload.Submit(pktLarge, cfg, true)
+
+	// Immediately: >130B passed, <85B dropped, 85-130B held (not dropped!)
+	if emittedLarge.Load() != 1 {
+		t.Fatalf("expected >130B instant pass=1, got %d", emittedLarge.Load())
+	}
+	if emittedTiny.Load() != 0 {
+		t.Fatalf("expected <85B dropped during ON pulse, got emitted=%d", emittedTiny.Load())
+	}
+	if emittedMed.Load() != 0 {
+		t.Fatalf("expected 85-130B held until pulse end, got emitted=%d", emittedMed.Load())
+	}
+
+	// End ON pulse -> Split-Tick Reverse-Flush releases ALL held 85-130B packets (0% bullet loss!)
+	ctrl.Upload.FlushHeld(0, true, 34)
+	time.Sleep(75 * time.Millisecond)
+
+	if emittedMed.Load() != 2 {
+		t.Fatalf("expected 100%% of held 85-130B packets emitted after Split-Tick flush (2/2), got %d", emittedMed.Load())
+	}
+
+	st := ctrl.SnapshotStats(true)
+	if st.UdpSizeMicro != 1 || st.UdpSizeSub52 != 1 || st.UdpSizeSub60 != 1 || st.UdpSizeTiny != 3 {
+		t.Fatalf("unexpected sub-60B counts: micro=%d sub52=%d sub60=%d tiny=%d",
+			st.UdpSizeMicro, st.UdpSizeSub52, st.UdpSizeSub60, st.UdpSizeTiny)
+	}
+	if st.PacketsDroppedUp != 3 {
+		t.Fatalf("expected only the 3 <85B packets dropped (0%% bullet loss!), got %d", st.PacketsDroppedUp)
+	}
+}
+
+func TestSimulatePackV18AllSevenPresetsReal60Pps(t *testing.T) {
+	// Realistic Samsung A15 NA->EU packet mix from 63 live reports:
+	// 55% <60B (split across 38B/48B/56B), 11% 60-84B (74B), 27% 85-130B (104B), 7% >130B (152B)
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108) // 136B
+
+	makeTaggedPkt := func(i int) []byte {
+		r := (i * 37) % 100
+		var payloadLen int
+		switch {
+		case r < 18:
+			payloadLen = 10 // 38B (<42B)
+		case r < 37:
+			payloadLen = 20 // 48B (42..51B)
+		case r < 55:
+			payloadLen = 28 // 56B (52..59B)
+		case r < 66:
+			payloadLen = 46 // 74B (60..84B)
+		case r < 93:
+			payloadLen = 76 // 104B (85..130B)
+		default:
+			payloadLen = 124 // 152B (>130B)
+		}
+		pkt := makeFakeIPv4Packet(17, 50000, 10687, payloadLen)
+		// Tag packet index in payload[0..1] to measure exact per-packet <60B ping-probe delay!
+		pkt[28] = byte((i >> 8) & 0xff)
+		pkt[29] = byte(i & 0xff)
+		return pkt
+	}
+
+	type presetSim struct {
+		rank            string
+		cfg             Config
+		expectMinL      float64
+		expectMaxL      float64
+		expectMaxTinyMs int // Strict <60B ping-probe avg delay ceiling!
+		expectMaxAllMs  int // Overall passed packet avg delay ceiling
+		protect130      bool
+		protect85       bool
+	}
+
+	// Pack v18: 100% FIXED (ServerAdaptive=false on ALL 7!), Split-Size Shield + Split-Tick Reverse-Flush + Fixed Pure-0ms Heavy Morph!
+	presets := []presetSim{
+		{
+			rank: "#7 STRONGEST: Split-Size Morph Shield ★ (0% Bullet Loss, <60B +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34, SplitHoldMinBytes: 85,
+				UdpOnly: true, MaxPacketBytes: 130, Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "all_traffic_195", PresetName: "Split Morph ★",
+			},
+			expectMinL: 22.0, expectMaxL: 34.0, expectMaxTinyMs: 1, expectMaxAllMs: 18, protect130: true, protect85: true,
+		},
+		{
+			rank: "#6 2ND: Split-Size Zero-Gap 92/125+5% ★ (0% Bullet Loss)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34, SplitHoldMinBytes: 85,
+				UdpOnly: true, MaxPacketBytes: 130, LossPercent: 5.0, BurstCorrelation: 25.0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 92, PulseOffMs: 125, PulseJitterMs: 18, LayerPulseOnBase: true,
+				PresetId: "strong_ooo_0loss", PresetName: "Split ZeroGap ★",
+			},
+			expectMinL: 23.0, expectMaxL: 35.0, expectMaxTinyMs: 1, expectMaxAllMs: 20, protect130: true, protect85: true,
+		},
+		{
+			rank: "#5 3RD: Fixed Pure-0ms Heavy Morph ★ (<=130B, Strict +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms_fixed", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "jiggle_clump", PresetName: "Fixed Pure0 Morph ★",
+			},
+			expectMinL: 24.0, expectMaxL: 34.5, expectMaxTinyMs: 1, expectMaxAllMs: 1, protect130: true,
+		},
+		{
+			rank: "#4 4TH: Split-Size Double-Tap (74/48/84/155, 0% Bullet Loss)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34, SplitHoldMinBytes: 85,
+				UdpOnly: true, MaxPacketBytes: 130, Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 74, DoubleTapGapMs: 48, DoubleTapOn2Ms: 84, PulseOffMs: 155, PulseJitterMs: 16,
+				PresetId: "fast_micro_hitch", PresetName: "Split Double-Tap",
+			},
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxTinyMs: 1, expectMaxAllMs: 18, protect130: true, protect85: true,
+		},
+		{
+			rank: "#3 5TH: Fast Split-Size 82/110 (0% Bullet Loss, <60B +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34, SplitHoldMinBytes: 85,
+				UdpOnly: true, MaxPacketBytes: 130, Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 82, PulseOffMs: 110, PulseJitterMs: 14,
+				PresetId: "smooth_desync_med", PresetName: "Fast Split 82/110",
+			},
+			expectMinL: 21.0, expectMaxL: 34.0, expectMaxTinyMs: 1, expectMaxAllMs: 18, protect130: true, protect85: true,
+		},
+		{
+			rank: "#2 6TH: Benchmark Exact Pack v14 #4 Morph (<=130B, Fixed)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "classic",
+				PresetId: "smooth_desync_light", PresetName: "Ref Pack v14 #4",
+			},
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxTinyMs: 5, expectMaxAllMs: 5, protect130: true,
+		},
+		{
+			rank: "#1 MILDEST: Zero-Loss Split-Rev 60-130B ★ (0% Loss, <60B +0ms)",
+			cfg: Config{
+				Enabled: true, BufferStall: true, FlushReverse: true, FlushTailDelayMs: 34,
+				UdpOnly: true, MinPacketBytes: 60, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 88, PulseOffMs: 105, PulseJitterMs: 14,
+				PresetId: "safe_shield_dtap", PresetName: "ZeroLoss SplitRev",
+			},
+			expectMinL: 0.0, expectMaxL: 0.1, expectMaxTinyMs: 1, expectMaxAllMs: 20, protect130: true, protect85: true,
+		},
+	}
+
+	for _, srv := range []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{label: "Fast42/s", downMod: 10, downLimit: 7},
+		{label: "Slow28/s", downMod: 15, downLimit: 7},
+	} {
+		for _, ps := range presets {
+			const totalPkts = 240 // 4.0s @ 60pps
+			var sendTimes [totalPkts]time.Time
+			var tsMu sync.Mutex
+			var tinyDelaySumUs, tinyDelayCount, tinyDelayPeakUs int64
+			var largeSent, largePass, medSent, medPass atomic.Int64
+
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					now := time.Now()
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					} else if len(pkt) >= 85 {
+						medPass.Add(1)
+					} else if len(pkt) < 60 && len(pkt) >= 30 {
+						idx := (int(pkt[28]) << 8) | int(pkt[29])
+						if idx >= 0 && idx < totalPkts {
+							tsMu.Lock()
+							sentAt := sendTimes[idx]
+							if !sentAt.IsZero() {
+								dUs := now.Sub(sentAt).Microseconds()
+								if dUs < 0 {
+									dUs = 0
+								}
+								tinyDelaySumUs += dUs
+								tinyDelayCount++
+								if dUs > tinyDelayPeakUs {
+									tinyDelayPeakUs = dUs
+								}
+							}
+							tsMu.Unlock()
+						}
+					}
+				},
+				func(pkt []byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
+
+			var avgDelaySum, avgDelaySamples, peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
+				if ps.cfg.MorphMode && (i == 80 || i == 160) {
+					ctrl.mu.Lock()
+					prevStall := ctrl.cfg.BufferStall || ctrl.cfg.SplitHoldMinBytes > 0
+					prevRev := ctrl.cfg.FlushReverse
+					prevTail := ctrl.cfg.FlushTailDelayMs
+					nextP := (ctrl.morphPhase + 1) % 3
+					ctrl.morphPhase = nextP
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, nextP)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 1)
+					ctrl.mu.Unlock()
+					if prevStall {
+						ctrl.Upload.FlushHeld(0, prevRev, prevTail)
+					}
+				}
+				cfg, pulse := ctrl.GetConfigAndPulse()
+				pkt := makeTaggedPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				} else if len(pkt) >= 85 {
+					medSent.Add(1)
+				}
+				tsMu.Lock()
+				sendTimes[i] = time.Now()
+				tsMu.Unlock()
+				ctrl.Upload.Submit(pkt, cfg, pulse)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.Submit(pktDown, cfg, pulse)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
+			}
+			// Wait long enough for any final ON pulse + 38ms Split-Tick tail to flush cleanly!
+			time.Sleep(180 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			tsMu.Lock()
+			tinyAvgMs := 0
+			if tinyDelayCount > 0 {
+				tinyAvgMs = int((tinyDelaySumUs / tinyDelayCount) / 1000)
+			}
+			tinyPeakMs := int(tinyDelayPeakUs / 1000)
+			tsMu.Unlock()
+
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM PACK v18 %s] %-62s | loss=%.1f%% (%d/%d) | <60B Ping=+%dms(pk +%dms) | All=+%dms(pk +%dms) | Scale=%d%% | 85-130B=%d/%d | >130B=%d/%d",
+				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, tinyAvgMs, tinyPeakMs, avgDelay, peakDelayMax, st.ServerScalePct,
+				medPass.Load(), medSent.Load(), largePass.Load(), largeSent.Load())
+
+			if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+				t.Errorf("[%s] %s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", srv.label, ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+			}
+			if tinyAvgMs > ps.expectMaxTinyMs {
+				t.Errorf("[%s] %s: <60B ping-probe avg delay +%dms exceeds +%dms!", srv.label, ps.rank, tinyAvgMs, ps.expectMaxTinyMs)
+			}
+			if avgDelay > ps.expectMaxAllMs {
+				t.Errorf("[%s] %s: overall avg delay +%dms exceeds +%dms", srv.label, ps.rank, avgDelay, ps.expectMaxAllMs)
+			}
+			if ps.protect130 && largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B bullet fast-lane leaked! passed %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load())
+			}
+			if ps.protect85 && medPass.Load() != medSent.Load() {
+				t.Errorf("[%s] %s: 85-130B bullet shield leaked! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
+			}
+			if st.ServerScalePct != 100 {
+				t.Errorf("[%s] %s: expected FIXED ServerScalePct == 100%%, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
+		}
+	}
+}
+
 
 
 
