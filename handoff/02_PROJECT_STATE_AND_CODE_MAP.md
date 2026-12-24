@@ -26,7 +26,7 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
 * **1-Tap Cloud AI Presets Pack (currently Pack v18 — cache-busted 1-second sync, zero APK rebuild needed!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`63` live reports uploaded so far!):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`65` live reports uploaded — including first live `v1.3.7` Pack v18 reports `#64` & `#65`!):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes

@@ -563,4 +563,14 @@
   6. **`#2` (`smooth_desync_light`) — 6TH (BENCHMARK):** `Exact Pack v14 #4 Morph (Fixed)` — `27.9–29.6%` loss | `<60B Ping = +2ms` | `All = +2ms` | `>130B = 17/17`!
   7. **`#1` (`safe_shield_dtap`) — MILDEST (0% LOSS!):** `Zero-Loss Split-Rev 60-130B ★` — **`0.0%` loss (`0/240`)** | **`<60B Ping = +0ms (pk +0ms)`** | `All = +10ms` | **`85–130B = 65/65`, `>130B = 17/17`**!
 * **Live Release Published (`releases` `d7b1129`, `v1.3.7` build 12 + Pack v18):** Signed with our NEW permanent project-attached keystore (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**, saved privately at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` and auto-restored by `app/build.gradle.kts`). One-time fresh install over `v1.3.6`; every future update (`v1.3.8+`, `v1.4+`) across ALL future chats is 1-tap In-App Auto-Update with ZERO uninstall!
+* **FIRST LIVE `v1.3.7` + Pack v18 Reports Verified (`Comments #64` & `#65`, `23:01–23:17`, `SM-A156U`, 47,140 real packets!):**
+  1. **Privacy Lock Verified 100% Live:** Zero real server IPs or UDP ports leaked — all slices cleanly logged anonymous **`Srv #1` .. `Srv #6`** tags!
+  2. **NEW Blind Sub-60B X-Ray Discovery (`47,140` real packets!):** **`<42B` = `0%`**, **`42–51B` = `53%`** (nearly ALL `<60B` gameplay packets sit inside `42–51B`!), **`52–59B` = `3%`**, `60–84B` = `11%`, `85–130B` = `26%`, `>130B` = `8%`!
+  3. **Exact Telemetry Recorded Across 4 Tested Pack v18 Presets (Awaiting User's Verbal Feel Feedback in Next Chat!):**
+     * **`#7 Split Morph ★` (`390s` across `Srv #2` & `Srv #3`, `Down 29–36/s`):** `L30/L60 = 26–33%`, `+9ms avg (pk +157ms)`, `33.3–33.6°C / Th0`, `Lag 0–2ms`, `RAM 503–629M`, `Scale = 100%` FIXED!
+     * **`#6 Split ZeroGap ★` (`140s` across `Srv #3` & `Srv #5`, `Down 28–37/s`):** `L30/L60 = 26–31%`, `+10ms avg (pk +265ms)`, `Scale = 100%` FIXED!
+     * **`#5 Fixed Pure0 Morph ★` (`153s` on `Srv #5`, `Down 29–35/s`):** `L30/L60 = 30–33%`, **`+0ms avg / +0ms pk`**, `Scale = 100%` FIXED!
+     * **`#4 Split Double-Tap` (`58s` on `Srv #5`, `Down 30–31/s`):** `L30/L60 = 26–31%`, `+9ms avg (pk +134ms)`, `Scale = 100%` FIXED!
+     * *(Not tested yet: `#1 ZeroLoss SplitRev 60-130B`, `#2 Ref Pack v14 #4`, `#3 Fast Split 82/110`.)*
+
 
