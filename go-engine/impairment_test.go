@@ -2695,6 +2695,264 @@ func TestSimulatePackV19AllSevenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSimulatePackV20AllSevenPresetsReal60Pps(t *testing.T) {
+	// Live Samsung A15 NA->EU packet mix from Comments #64-#75 (~200,000+ real packets, combat >130B = 9%):
+	// <42B 0%, 42-51B 52%, 52-59B 3% (<60B = 55%), 60-84B 10%, 85-130B 26%, >130B 9%
+	pktDown := makeFakeIPv4Packet(17, 10687, 50000, 108) // 136B
+
+	makeTaggedPkt := func(i int) []byte {
+		r := (i * 37) % 100
+		var payloadLen int
+		switch {
+		case r < 52:
+			payloadLen = 20 // 48B (42..51B)
+		case r < 55:
+			payloadLen = 28 // 56B (52..59B)
+		case r < 65:
+			payloadLen = 46 // 74B (60..84B)
+		case r < 91:
+			payloadLen = 76 // 104B (85..130B)
+		default:
+			payloadLen = 124 // 152B (>130B)
+		}
+		pkt := makeFakeIPv4Packet(17, 50000, 10687, payloadLen)
+		pkt[28] = byte((i >> 8) & 0xff)
+		pkt[29] = byte(i & 0xff)
+		return pkt
+	}
+
+	type presetSim struct {
+		rank            string
+		cfg             Config
+		expectMinL      float64
+		expectMaxL      float64
+		expectMaxTinyMs int
+		expectMaxAllMs  int
+		expectMaxPeakMs int
+	}
+
+	// Pack v20: 100% FIXED (ServerAdaptive=false on ALL 7!), 0.0% bullet loss on BOTH 85-130B & >130B across ALL 7!
+	// Ranked STRONGEST -> MILDEST!
+	presets := []presetSim{
+		{
+			rank: "#7 STRONGEST: Full-Shield Heavy Morph ★ (No >130B Leak, 34ms Tail)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphOnScalePct: 122, MorphOffScalePct: 104,
+				MorphMinSec: 5, MorphMaxSec: 9,
+				PresetId: "all_traffic_195", PresetName: "FullShield Morph ★",
+			},
+			expectMinL: 24.0, expectMaxL: 35.5, expectMaxTinyMs: 1, expectMaxAllMs: 24, expectMaxPeakMs: 215,
+		},
+		{
+			rank: "#6 2ND: Heavy Full-Shield 125/135 ★ (4-Tick Punch, 0% Bullet Drop)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 125, PulseOffMs: 135, PulseJitterMs: 20,
+				PresetId: "strong_ooo_0loss", PresetName: "Heavy Shield 125 ★",
+			},
+			expectMinL: 24.0, expectMaxL: 36.0, expectMaxTinyMs: 1, expectMaxAllMs: 26, expectMaxPeakMs: 215,
+		},
+		{
+			rank: "#5 3RD: Ultra-Short-Gap Full-Shield 102/102 ★ (Max 102ms Gap)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 102, PulseOffMs: 102, PulseJitterMs: 14,
+				PresetId: "jiggle_clump", PresetName: "ShortGap 102/102 ★",
+			},
+			expectMinL: 25.0, expectMaxL: 37.0, expectMaxTinyMs: 1, expectMaxAllMs: 24, expectMaxPeakMs: 195,
+		},
+		{
+			rank: "#4 4TH: Full-Shield Double-Tap (85/50/98/145, 24ms Tail)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 24,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 85, DoubleTapGapMs: 50, DoubleTapOn2Ms: 98, PulseOffMs: 145, PulseJitterMs: 16,
+				PresetId: "fast_micro_hitch", PresetName: "FullShield DTap",
+			},
+			expectMinL: 25.0, expectMaxL: 36.5, expectMaxTinyMs: 1, expectMaxAllMs: 22, expectMaxPeakMs: 185,
+		},
+		{
+			rank: "#3 5TH: Heavy Split 115/130 <=130B (>130B Fast-Lane A/B Test)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 115, PulseOffMs: 130, PulseJitterMs: 18,
+				PresetId: "smooth_desync_med", PresetName: "Split 115 <=130B",
+			},
+			expectMinL: 24.0, expectMaxL: 36.0, expectMaxTinyMs: 1, expectMaxAllMs: 20, expectMaxPeakMs: 205,
+		},
+		{
+			rank: "#2 6TH: Benchmark Pack v18 #7 Split Morph (Bug-Fixed)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "smooth_desync_light", PresetName: "Ref v18 #7 Fix",
+			},
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxTinyMs: 1, expectMaxAllMs: 18, expectMaxPeakMs: 185,
+		},
+		{
+			rank: "#1 MILDEST: Light Full-Shield 95/140 (0% Bullet Drop, 34ms Tail)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 95, PulseOffMs: 140, PulseJitterMs: 16,
+				PresetId: "safe_shield_dtap", PresetName: "Light Shield 95",
+			},
+			expectMinL: 20.0, expectMaxL: 31.5, expectMaxTinyMs: 1, expectMaxAllMs: 18, expectMaxPeakMs: 185,
+		},
+	}
+
+	for _, srv := range []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{label: "Fast40/s", downMod: 3, downLimit: 2},
+		{label: "Slow30/s", downMod: 2, downLimit: 1},
+	} {
+		for _, ps := range presets {
+			const totalPkts = 240 // 4.0s @ 60pps
+			var sendTimes [totalPkts]time.Time
+			var tsMu sync.Mutex
+			var tinyDelaySumUs, tinyDelayCount, tinyDelayPeakUs int64
+			var largeSent, largePass, medSent, medPass atomic.Int64
+
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					now := time.Now()
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					} else if len(pkt) >= 85 {
+						medPass.Add(1)
+					} else if len(pkt) < 60 && len(pkt) >= 30 {
+						idx := (int(pkt[28]) << 8) | int(pkt[29])
+						if idx >= 0 && idx < totalPkts {
+							tsMu.Lock()
+							sentAt := sendTimes[idx]
+							if !sentAt.IsZero() {
+								dUs := now.Sub(sentAt).Microseconds()
+								if dUs < 0 {
+									dUs = 0
+								}
+								tinyDelaySumUs += dUs
+								tinyDelayCount++
+								if dUs > tinyDelayPeakUs {
+									tinyDelayPeakUs = dUs
+								}
+							}
+							tsMu.Unlock()
+						}
+					}
+				},
+				func(pkt []byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
+
+			var avgDelaySum, avgDelaySamples, peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
+				if ps.cfg.MorphMode && (i == 80 || i == 160) {
+					ctrl.mu.Lock()
+					prevStall := ctrl.cfg.BufferStall || ctrl.cfg.SplitHoldMinBytes > 0
+					prevRev := ctrl.cfg.FlushReverse
+					prevTail := ctrl.cfg.FlushTailDelayMs
+					flushEpoch := ctrl.pulseEpoch
+					nextP := (ctrl.morphPhase + 1) % 3
+					ctrl.morphPhase = nextP
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, nextP)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 1)
+					ctrl.mu.Unlock()
+					if prevStall {
+						ctrl.Upload.FlushHeldEpoch(0, prevRev, prevTail, flushEpoch)
+					}
+				}
+				cfg, pulse, epoch := ctrl.GetConfigAndPulseEpoch()
+				pkt := makeTaggedPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				} else if len(pkt) >= 85 {
+					medSent.Add(1)
+				}
+				tsMu.Lock()
+				sendTimes[i] = time.Now()
+				tsMu.Unlock()
+				ctrl.Upload.SubmitWithEpoch(pkt, cfg, pulse, epoch)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.SubmitWithEpoch(pktDown, cfg, pulse, epoch)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
+			}
+			time.Sleep(220 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			tsMu.Lock()
+			tinyAvgMs := 0
+			if tinyDelayCount > 0 {
+				tinyAvgMs = int(((tinyDelaySumUs / tinyDelayCount) + 500) / 1000)
+			}
+			tinyPeakMs := int((tinyDelayPeakUs + 500) / 1000)
+			tsMu.Unlock()
+
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM PACK v20 %s] %-66s | loss=%.1f%% (%d/%d) | <60B=+%dms(pk +%dms) | All=+%dms(pk +%dms) | Scale=%d%% | 85-130B=%d/%d | >130B=%d/%d",
+				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, tinyAvgMs, tinyPeakMs, avgDelay, peakDelayMax, st.ServerScalePct,
+				medPass.Load(), medSent.Load(), largePass.Load(), largeSent.Load())
+
+			if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+				t.Errorf("[%s] %s: loss %.1f%% outside expected [%.1f%%, %.1f%%]", srv.label, ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+			}
+			if tinyAvgMs > ps.expectMaxTinyMs {
+				t.Errorf("[%s] %s: <60B avg delay +%dms exceeds +%dms!", srv.label, ps.rank, tinyAvgMs, ps.expectMaxTinyMs)
+			}
+			if avgDelay > ps.expectMaxAllMs {
+				t.Errorf("[%s] %s: overall avg delay +%dms exceeds +%dms", srv.label, ps.rank, avgDelay, ps.expectMaxAllMs)
+			}
+			if peakDelayMax > ps.expectMaxPeakMs {
+				t.Errorf("[%s] %s: peak delay +%dms exceeds +%dms", srv.label, ps.rank, peakDelayMax, ps.expectMaxPeakMs)
+			}
+			// ALL 7 Pack v20 presets MUST have 0.0% bullet loss on BOTH 85-130B AND >130B!
+			if largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B bullets dropped! passed %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load())
+			}
+			if medPass.Load() != medSent.Load() {
+				t.Errorf("[%s] %s: 85-130B bullets dropped! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
+			}
+			if st.ServerScalePct != 100 {
+				t.Errorf("[%s] %s: expected FIXED ServerScalePct == 100%%, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
+		}
+	}
+}
+
+
 
 
 
