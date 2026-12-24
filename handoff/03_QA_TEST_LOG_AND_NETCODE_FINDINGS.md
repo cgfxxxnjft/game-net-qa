@@ -639,6 +639,37 @@
   6. **`#2` (`smooth_desync_light`) — 6TH (BENCHMARK):** `2. Benchmark: Pack v18 #7 Split Morph (Bug-Fixed)` — `27.1–28.3%` loss | `<60B = +0ms` | `All = +9ms (pk +125–127ms)` | `0%` bullet loss.
   7. **`#1` (`safe_shield_dtap`) — MILDEST:** `1. Light Full-Shield 95/140 (0% Bullet Drop, 34ms Tail)` — `26.2–27.1%` loss | `<60B = +0ms` | `All = +12–14ms (pk +131–143ms)` | `0%` bullet loss.
 
+---
+
+## 19. Comment `#78` Pack v20 Catastrophic Failure Audit, Exact Git Proof of Why Restored Old Winners Felt Weaker, Always-Keep-Winners Law & Approved `v1.3.9` Spec (2026-12-24)
+
+* **Pack v20 LIVE FAILURE POST-MORTEM (`Comment #78`, `16:49`–`16:59`, `v1.3.8`, Slow `26–32/s` Servers `Srv #10` & `Srv #12` — User Verdict: "BY FAR THE SHITTIEST UPDATE SO FAR — COMPLETELY WORKING AGAINST TEAM B!"):**
+  * **Exact Telemetry Proof (`Comment #78`):**
+    * `FullShield Morph ★` (`#7`, `91s + 19s`): **`+19ms avg / +182ms peak`** (`10s` slices hit `+23–24ms` avg; drops only `12.6–18.9/s`).
+    * `Heavy Shield 125 ★` (`#6`, `25s + 69s`): **`+28ms avg / +184ms peak`** (`16:53:01` slice hit **`+39ms` avg** with `<60B 42%` and ONLY `15.0/s` dropped!).
+    * `ShortGap 102/102 ★` (`#5`, `34s`): **`+19ms avg / +148ms peak`**, `FullShield DTap` (`#4`, `49s`): **`+14–16ms avg / +140ms peak`**.
+    * `Split 115 <=130B` (`#3`, `47s`): `+11ms avg / +158ms peak`, `Ref v18 #7 Fix` (`#2`, `140s`): `+11ms avg / +149ms peak`.
+  * **EXACT 3 ROOT CAUSES THAT MADE PACK v20 SABOTAGE TEAM B (PERMANENTLY BANNED!):**
+    1. **Holding & Reverse-Flushing `>130B` Broke Reload & Simple Buttons!** Reload, weapon swap, and action commands travel inside `85–130B` and `>130B`. Jailing `>130B` for `+148–184ms` AND flushing them **backwards** (`reverse` + `34ms` tail) caused the server to drop/reject button taps so Team B had to click Reload several times!
+    2. **`~330ms` Effective Self-Sabotage Lag:** Adding `+148–184ms` of hold delay onto Team B's shooting packets on top of `140–155ms` real EU ping handed Flagship Team A instant 1ms kills face-to-face!
+    3. **Backwards Gunfight Collapse:** Out of combat `<60B` is `56–59%`. The **second a gunfight starts** (`16:50:41`, `16:53:01`, `16:53:31`), `<60B` drops to **`42–46%`** (`50–58%` of fight packets are `>=85B`!). Because Pack v20 refused to drop `>=85B`, **drops collapsed to `24–25%` (`13.3–15.0/s`) right in the middle of gunfights** while jailing Team B's own shots and reloads!
+    4. **PERMANENT LAW:** **NEVER hold or reverse-flush `>130B` packets ever again!**
+
+* **EXACT GIT CODE-HISTORY & REPORT PROOF OF WHY RESTORED OLD WINNERS FELT WEAKER THAN THEIR ORIGINAL VERSIONS:**
+  1. **`Pack v8 #7` (`MAX Timed 75ms ALL`, Comment `#8` Match 2 — "INCREDIBLE RESULTS", `+0ms` ping, ZERO reload jail!):**
+     * **ACTUALLY CHANGED IN TWO WAYS!**
+       * **Setting changed:** Original `Pack v8 #7` (`7430704`) was **`75/165 ± 30ms` ALL UDP (`maxPacketBytes = 0`)**. Later `Pack v14 #2` (`True Wild 75 ALL`) stretched `PulseOffMs` from **`165ms` → `180ms`**!
+       * **Go engine math changed in `v1.3.3`!** Original `v1.3.0`/`v1.3.1` (`dd74b4c`) used symmetric `nextPulseDurLocked(75, 30)` = **`45..105ms`** ON (avg `75ms`, `31.2%` loss). Starting in `v1.3.3` (`b35e45e`), `nextPulseOnDurLocked` chopped off the bottom half to asymmetric **`60..105ms`** (avg `82.5ms`, pushing closer to `35%` bullet-eating cliff and losing `45–59ms` wild stutters!).
+  2. **`Pack v15 #6` (`Adapt Pure-0ms ★`, longest-lasting `310s` run) & `Pack v14 #4` (`Classic Morph <=130B`) restored in `Pack v17+` (`Comments #61`–`#63`):**
+     * Code/JSON actually matched `v1.3.5`/`v1.3.4`, **BUT Comment `#63` (`19:30`–`19:33`) ran on a `39–47/s` FAST server!** `Auto-Boost` (`serverAdaptive = true`) turned **OFF (`1.00×`) for `159s` straight**, shrinking ON holes from their winning `93–139ms` (`1.20×–1.25×` on `28–33/s` servers) down to `50–80ms`!
+
+* **NEW PERMANENT LAWS & APPROVED `v1.3.9` BLUEPRINT (USER APPROVED DIRECTION — AWAITING FINAL GO / CHAT 2 EXECUTION!):**
+  1. **PERMANENT "ALWAYS KEEP THE PROVEN WINNERS + NO 7-PRESET LIMIT" LAW:** Always keep the exact proven winners clearly labeled in EVERY pack (`TRUE Original Pack v8 #7` via `symmetricOnJitter: true`, `Locked 1.22× Pack v15 #6` Fixed, `Exact Pack v14 #4`, and `Pack v18 #7`) — and packs are **NOT limited to 7 presets** (8–12+ presets allowed!).
+  2. **Built-In Privacy-Safe Exact Byte-Size Fingerprinter (`v1.3.9`):** Logs exact top UDP byte sizes + pps (zero IPs/ports/payloads!) + 1-second fight snapshots around `Worked`/`Melted` marks so we stop guessing which byte sizes carry Movement vs. Shooting vs. Reload!
+  3. **Overlay UX Upgrades (`v1.3.9`):** (a) Live Overlay Size Adjuster (`70%–140%`) right inside the floating overlay itself (isolated from presets), AND (b) Clear Preset Number (`#1..#N`) right on the active pill/header (`#7 • ...` and `NORMAL • Next #7`)!
+  4. **Real Testing Ground Reminder:** Private room tests exist too, AND **chaotic unpredictable TDM matches** remain the main real-world proving ground (never lecture about it!).
+
+
 
 
 
