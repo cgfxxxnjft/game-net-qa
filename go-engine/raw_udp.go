@@ -35,18 +35,24 @@ func (f *rawUdpFlow) close() {
 type RawUdpRelay struct {
 	ctx             context.Context
 	protectSockPath string
+	mtu             int
 	onDownload      func([]byte)
 	activeUdp       *atomic.Int64
 
 	mu      sync.RWMutex
 	flows   map[udpFlowKey]*rawUdpFlow
 	stopped bool
+	wg      sync.WaitGroup
 }
 
-func NewRawUdpRelay(ctx context.Context, protectSockPath string, onDownload func([]byte), activeUdp *atomic.Int64) *RawUdpRelay {
+func NewRawUdpRelay(ctx context.Context, protectSockPath string, mtu int, onDownload func([]byte), activeUdp *atomic.Int64) *RawUdpRelay {
+	if mtu < 576 {
+		mtu = 1500
+	}
 	return &RawUdpRelay{
 		ctx:             ctx,
 		protectSockPath: protectSockPath,
+		mtu:             mtu,
 		onDownload:      onDownload,
 		activeUdp:       activeUdp,
 		flows:           make(map[udpFlowKey]*rawUdpFlow, 32),
@@ -62,6 +68,7 @@ func (r *RawUdpRelay) Stop() {
 	for _, f := range old {
 		f.close()
 	}
+	r.wg.Wait()
 }
 
 // HandleUpload tries to forward an IPv4 non-fragmented UDP packet directly over a protected OS UDP socket.
@@ -154,6 +161,7 @@ func (r *RawUdpRelay) getOrCreateFlow(key udpFlowKey) (*rawUdpFlow, error) {
 		return existing, nil
 	}
 	r.flows[key] = flow
+	r.wg.Add(1)
 	r.mu.Unlock()
 
 	if r.activeUdp != nil {
@@ -178,6 +186,7 @@ func (r *RawUdpRelay) readLoop(flow *rawUdpFlow) {
 		if r.activeUdp != nil {
 			r.activeUdp.Add(-1)
 		}
+		r.wg.Done()
 	}()
 
 	idleTimeout := 60 * time.Second
@@ -220,7 +229,41 @@ func (r *RawUdpRelay) readLoop(flow *rawUdpFlow) {
 			flow.key.srcPort,
 			ipID,
 		)
-		r.onDownload(buf[:totalLen])
+		if totalLen <= r.mtu {
+			r.onDownload(buf[:totalLen])
+			continue
+		}
+		// Fragment oversized >MTU UDP replies cleanly into IPv4 fragments so Android TUN never drops them!
+		maxFragPayload := ((r.mtu - 20) / 8) * 8
+		if maxFragPayload < 8 {
+			r.onDownload(buf[:totalLen])
+			continue
+		}
+		udpSeg := buf[20:totalLen]
+		fragBuf := make([]byte, 20+maxFragPayload)
+		for off := 0; off < len(udpSeg); off += maxFragPayload {
+			end := off + maxFragPayload
+			more := true
+			if end >= len(udpSeg) {
+				end = len(udpSeg)
+				more = false
+			}
+			chunk := udpSeg[off:end]
+			fragLen := 20 + len(chunk)
+			frag := fragBuf[:fragLen]
+			copy(frag[0:20], buf[0:20])
+			binary.BigEndian.PutUint16(frag[2:4], uint16(fragLen))
+			flagsOff := uint16(off / 8)
+			if more {
+				flagsOff |= 0x2000 // More Fragments (MF), DF cleared
+			}
+			binary.BigEndian.PutUint16(frag[6:8], flagsOff)
+			frag[10] = 0
+			frag[11] = 0
+			binary.BigEndian.PutUint16(frag[10:12], ipv4Checksum(frag[0:20]))
+			copy(frag[20:], chunk)
+			r.onDownload(frag)
+		}
 	}
 }
 

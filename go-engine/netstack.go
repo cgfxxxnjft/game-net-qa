@@ -103,9 +103,10 @@ func StartNetStackEngine(tunFd int, mtu uint32, protectSockPath string, onStateC
 	eng.rawUdp = NewRawUdpRelay(
 		ctx,
 		protectSockPath,
+		int(mtu),
 		func(replyPkt []byte) {
-			cfg, pulseOn := eng.ctrl.GetConfigAndPulse()
-			eng.ctrl.Download.Submit(replyPkt, cfg, pulseOn)
+			cfg, pulseOn, epoch := eng.ctrl.GetConfigAndPulseEpoch()
+			eng.ctrl.Download.SubmitWithEpoch(replyPkt, cfg, pulseOn, epoch)
 		},
 		&eng.ctrl.activeUdp,
 	)
@@ -195,9 +196,9 @@ func (e *NetStackEngine) tunReadLoop(ctx context.Context) {
 		if n <= 0 {
 			continue
 		}
-		cfg, pulseOn := e.ctrl.GetConfigAndPulse()
-		// Fast path can pass slice directly; delayed path copies inside Submit.
-		e.ctrl.Upload.Submit(buf[:n], cfg, pulseOn)
+		cfg, pulseOn, epoch := e.ctrl.GetConfigAndPulseEpoch()
+		// Fast path can pass slice directly; delayed/held paths copy inside SubmitWithEpoch.
+		e.ctrl.Upload.SubmitWithEpoch(buf[:n], cfg, pulseOn, epoch)
 	}
 }
 
@@ -210,8 +211,8 @@ func (e *NetStackEngine) netstackReadLoop(ctx context.Context) {
 		}
 		view := pkt.ToView()
 		data := view.AsSlice()
-		cfg, pulseOn := e.ctrl.GetConfigAndPulse()
-		e.ctrl.Download.Submit(data, cfg, pulseOn)
+		cfg, pulseOn, epoch := e.ctrl.GetConfigAndPulseEpoch()
+		e.ctrl.Download.SubmitWithEpoch(data, cfg, pulseOn, epoch)
 		view.Release()
 		pkt.DecRef()
 	}

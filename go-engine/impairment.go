@@ -19,6 +19,7 @@ type Config struct {
 	FlushReverse      bool    `json:"flushReverse"`      // When true, BufferStall dumps newest-first (0% loss, prevents server smooth oldest-first replay)
 	FlushTailDelayMs  int     `json:"flushTailDelayMs"`  // >0 with FlushReverse: emit newest immediately on Tick N, delay older held packets by X ms to Tick N+1 (prevents same-tick server re-sort!)
 	SplitHoldMinBytes int     `json:"splitHoldMinBytes"` // >0 with Blackout: drop <SplitHoldMinBytes, HOLD+ReverseFlush SplitHoldMinBytes..MaxPacketBytes (0% loss on shooting packets!)
+	SplitFirstFast    bool    `json:"splitFirstFast"`    // With SplitHoldMinBytes > 0: fast-pass the VERY FIRST >=SplitHoldMinBytes packet in each ON pulse at +0ms (first-bullet protection!), then hold+reverse follow-up packets
 	UdpOnly           bool    `json:"udpOnly"`           // Only impair UDP gameplay traffic (keeps TCP heartbeats & DNS clean)
 	MinPacketBytes    int     `json:"minPacketBytes"`    // >0: bypass impairment at +0ms for IP packets smaller than this (keeps tiny ping/ACKs fast)
 	MaxPacketBytes    int     `json:"maxPacketBytes"`    // >0: bypass impairment at +0ms for IP packets larger than this (keeps big gunfire bursts fast)
@@ -50,7 +51,7 @@ type Config struct {
 	CruiseOffMs            int64   `json:"cruiseOffMs"`            // Gear 1 (walking) spaced gap in ms (default 430ms -> ~15% stealth loss, never 0% naked!)
 	SurgeHoldMs            int64   `json:"surgeHoldMs"`            // Gear 2 hold duration after a combat trigger in ms (default 3200ms)
 	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes (zero 0% cooling!)
-	MorphStyle             string  `json:"morphStyle"`             // "split_morph" (v1.3.7 Split-Size Shield), "pure0ms_fixed" (v1.3.7 fixed heavy +0ms), "pure0ms_max", "pure0ms", "hybrid", or "classic"
+	MorphStyle             string  `json:"morphStyle"`             // "anti_fade_morph", "anti_fade_pulse", "split_morph", "pure0ms_fixed", "pure0ms_max", "pure0ms", "hybrid", or "classic"
 	MorphOnScalePct        int     `json:"morphOnScalePct"`        // 0/100 = default; 60..150 = cloud-tunable ON clump % scale for Morph presets (zero APK rebuild!)
 	MorphOffScalePct       int     `json:"morphOffScalePct"`       // 0/100 = default; 60..150 = cloud-tunable OFF gap % scale for Morph presets
 	MorphMinSec            int     `json:"morphMinSec"`            // 0 = default (8s, or 12s classic); 3..30 = min seconds before random morph switch
@@ -126,6 +127,7 @@ type heldPacket struct {
 	data       []byte
 	enqueuedAt time.Time
 	isDup      bool
+	epoch      uint64
 }
 
 type packetHeap []scheduledPacket
@@ -182,6 +184,10 @@ func parseGameUdpEndpoint(pkt []byte) (udpEndpointKey, bool) {
 			return udpEndpointKey{}, false
 		}
 		if pkt[9] != 17 { // IPPROTO_UDP
+			return udpEndpointKey{}, false
+		}
+		// Non-first IPv4 fragments do not carry a UDP port header at pkt[ihl:ihl+4].
+		if (binary.BigEndian.Uint16(pkt[6:8]) & 0x1fff) != 0 {
 			return udpEndpointKey{}, false
 		}
 		srcPort := binary.BigEndian.Uint16(pkt[ihl : ihl+2])
@@ -243,21 +249,29 @@ type ShaperPipe struct {
 	isUpload bool
 	emit     func([]byte)
 
-	mu            sync.Mutex
-	heap          packetHeap
-	heldPackets   []heldPacket // Packets buffered during Hold-and-Dump / Keep-Latest stall phase
-	seq           uint64
-	nextWireFree  time.Time
-	lastReleaseAt time.Time
-	waveAnchor    time.Time
-	waveCycleIdx  int64
-	waveCycleFuzz float64
-	inBurstLoss   bool
-	rng           *rand.Rand
-	wakeCh        chan struct{}
-	stopCh        chan struct{}
-	stopped       bool
+	mu              sync.Mutex
+	heap            packetHeap
+	heldPackets     []heldPacket // Packets buffered during Hold-and-Dump / Keep-Latest / Split-Size Shield stall phase
+	heldKeepLatest  int
+	heldReverse     bool
+	heldTailMs      int
+	flushedEpoch    uint64       // Highest pulseEpoch already flushed; prevents TOCTOU trapping of late-entering packets
+	firstShotEpoch  uint64       // Pulse epoch in which SplitFirstFast already passed the first >=SplitHoldMinBytes packet
+	firstShotPassed bool         // Legacy epoch==0 fallback flag for SplitFirstFast
+	seq             uint64
+	nextWireFree    time.Time
+	lastReleaseAt   time.Time
+	waveAnchor      time.Time
+	waveCycleIdx    int64
+	waveCycleFuzz   float64
+	inBurstLoss     bool
+	rng             *rand.Rand
+	wakeCh          chan struct{}
+	stopCh          chan struct{}
+	stopped         bool
 
+	hasHeld        atomic.Bool
+	pulseOnStartNs atomic.Int64
 	packetsPassed  atomic.Uint64
 	packetsDropped atomic.Uint64
 	bytesPassed    atomic.Uint64
@@ -385,20 +399,44 @@ func (p *ShaperPipe) recordEmitDelay(enqueuedAt time.Time) {
 }
 
 // FlushHeld releases packets held in Hold-and-Dump / Keep-Latest / Reverse-Flush / Split-Size Shield mode.
-// When keepLatest > 0, stale middle steps are dropped and only the newest keepLatest packets fire immediately!
-// When reverse == true, packets fire newest-first (0% loss, prevents server smooth oldest-first replay).
-// When reverse == true AND tailDelayMs > 0 (v1.3.7 Split-Tick Reverse-Flush):
-//   - The NEWEST packet fires IMMEDIATELY on Tick N (snapping position forward to break aim assist!),
-//   - Older held packets are scheduled tailDelayMs (e.g. 35-42ms) later onto Tick N+1 so the server CANNOT
-//     re-sort them back into smooth motion inside the same tick, while 0% of reliable combat packets are lost!
 func (p *ShaperPipe) FlushHeld(keepLatest int, reverse bool, tailDelayMs int) {
+	p.FlushHeldEpoch(keepLatest, reverse, tailDelayMs, 0)
+}
+
+// FlushHeldEpoch releases held packets belonging to pulse epochs <= maxEpoch (or all held packets when maxEpoch == 0),
+// and advances flushedEpoch so late-entering packets from an already-ended ON pulse can NEVER be trapped across cycles!
+func (p *ShaperPipe) FlushHeldEpoch(keepLatest int, reverse bool, tailDelayMs int, maxEpoch uint64) {
 	p.mu.Lock()
+	if maxEpoch > p.flushedEpoch {
+		p.flushedEpoch = maxEpoch
+	}
+	p.firstShotPassed = false
 	if len(p.heldPackets) == 0 {
+		p.hasHeld.Store(false)
 		p.mu.Unlock()
 		return
 	}
-	flushed := p.heldPackets
-	p.heldPackets = nil
+
+	var flushed []heldPacket
+	if maxEpoch == 0 {
+		flushed = p.heldPackets
+		p.heldPackets = nil
+	} else {
+		var remaining []heldPacket
+		for _, hp := range p.heldPackets {
+			if hp.epoch == 0 || hp.epoch <= maxEpoch {
+				flushed = append(flushed, hp)
+			} else {
+				remaining = append(remaining, hp)
+			}
+		}
+		p.heldPackets = remaining
+	}
+	p.hasHeld.Store(len(p.heldPackets) > 0)
+	if len(flushed) == 0 {
+		p.mu.Unlock()
+		return
+	}
 
 	if keepLatest > 0 && len(flushed) > keepLatest {
 		dropped := uint64(len(flushed) - keepLatest)
@@ -412,7 +450,7 @@ func (p *ShaperPipe) FlushHeld(keepLatest int, reverse bool, tailDelayMs int) {
 		}
 	}
 
-	// v1.3.7 Split-Tick Reverse-Flush: emit newest immediately outside lock; schedule older packets onto next server tick!
+	// Split-Tick Reverse-Flush: emit newest immediately outside lock; optionally schedule older packets onto next server tick!
 	var immediate []heldPacket
 	wakeHeap := false
 	if reverse && tailDelayMs > 0 && len(flushed) > 1 {
@@ -452,10 +490,31 @@ func (p *ShaperPipe) FlushHeld(keepLatest int, reverse bool, tailDelayMs int) {
 	}
 }
 
+// FlushHeldOrphanEpoch releases any orphaned held packets from epochs <= maxEpoch using the flush flags
+// saved by the phase that held them (so morph-phase switches never lose reverse/tail flags during a race!).
+func (p *ShaperPipe) FlushHeldOrphanEpoch(maxEpoch uint64) {
+	p.mu.Lock()
+	keepLatest := p.heldKeepLatest
+	reverse := p.heldReverse
+	tailDelayMs := p.heldTailMs
+	p.mu.Unlock()
+	p.FlushHeldEpoch(keepLatest, reverse, tailDelayMs, maxEpoch)
+}
+
 // FlushNow releases all held and queued packets immediately and resets virtual wire timers
 // so recovering back to NORMAL or switching presets feels instant with zero lingering backlog.
 func (p *ShaperPipe) FlushNow() {
+	p.FlushNowEpoch(0)
+}
+
+// FlushNowEpoch flushes held packets (epoch <= maxEpoch, or all if maxEpoch == 0) and queued heap packets,
+// and advances flushedEpoch so an in-flight Submit from the previous preset can NEVER get permanently trapped!
+func (p *ShaperPipe) FlushNowEpoch(maxEpoch uint64) {
 	p.mu.Lock()
+	if maxEpoch > p.flushedEpoch {
+		p.flushedEpoch = maxEpoch
+	}
+	p.firstShotPassed = false
 	p.nextWireFree = time.Time{}
 	p.lastReleaseAt = time.Time{}
 	p.waveAnchor = time.Now()
@@ -465,9 +524,22 @@ func (p *ShaperPipe) FlushNow() {
 
 	var flushed []heldPacket
 	if len(p.heldPackets) > 0 {
-		flushed = append(flushed, p.heldPackets...)
-		p.heldPackets = nil
+		if maxEpoch == 0 {
+			flushed = append(flushed, p.heldPackets...)
+			p.heldPackets = nil
+		} else {
+			var remaining []heldPacket
+			for _, hp := range p.heldPackets {
+				if hp.epoch == 0 || hp.epoch <= maxEpoch {
+					flushed = append(flushed, hp)
+				} else {
+					remaining = append(remaining, hp)
+				}
+			}
+			p.heldPackets = remaining
+		}
 	}
+	p.hasHeld.Store(len(p.heldPackets) > 0)
 	for len(p.heap) > 0 {
 		item := heap.Pop(&p.heap).(scheduledPacket)
 		flushed = append(flushed, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt})
@@ -482,9 +554,24 @@ func (p *ShaperPipe) FlushNow() {
 }
 
 func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
+	p.SubmitWithEpoch(pkt, cfg, pulsePhaseOn, 0)
+}
+
+func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, epoch uint64) {
 	pktLen := len(pkt)
 	if pktLen == 0 {
 		return
+	}
+
+	// Zero-cost orphan safety net: if a pulse just ended (or impairment turned OFF) and any held packet
+	// from an earlier epoch still sits in heldPackets, drain ONLY those earlier-epoch held packets safely
+	// (never clobbering a newly active preset's heap or overriding the held phase's reverse/tail settings!).
+	if p.hasHeld.Load() {
+		if !cfg.Enabled && epoch > 0 {
+			p.FlushHeldEpoch(0, false, 0, epoch)
+		} else if !pulsePhaseOn && epoch > 1 {
+			p.FlushHeldOrphanEpoch(epoch - 1)
+		}
 	}
 
 	// Lightweight protocol, packet-size X-Ray & destination server/port telemetry.
@@ -553,25 +640,18 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 	// Stage 1A: Hold-and-Dump / Keep-Latest / Reverse-Flush Stall (only active during pulsePhaseOn).
 	if cfg.BufferStall && pulsePhaseOn {
 		p.mu.Lock()
-		if len(p.heldPackets) >= maxQueuedPackets {
+		// Epoch guard (v1.3.8): if this pulse ALREADY ended & flushed, NEVER trap this packet!
+		if epoch > 0 && epoch <= p.flushedEpoch {
 			p.mu.Unlock()
-			p.packetsDropped.Add(1)
-			return
-		}
-		pktCopy := make([]byte, pktLen)
-		copy(pktCopy, pkt)
-		p.heldPackets = append(p.heldPackets, heldPacket{data: pktCopy, enqueuedAt: now})
-		p.mu.Unlock()
-		return
-	}
-
-	// Stage 1B: Silent Blackout OR v1.3.7 Split-Size Shield (only active during pulsePhaseOn).
-	// When SplitHoldMinBytes > 0 (and pulsing is enabled so held packets always flush!):
-	//   - < SplitHoldMinBytes (e.g. <85B movement) -> DROPPED (+0ms ping on passed packets!)
-	//   - SplitHoldMinBytes..MaxPacketBytes (e.g. 85..130B shooting+movement) -> HELD & Split-Tick Reverse-Flushed (0% loss!)
-	if cfg.Blackout && pulsePhaseOn {
-		if cfg.SplitHoldMinBytes > 0 && cfg.PulseOnMs > 0 && cfg.PulseOffMs > 0 && pktLen >= cfg.SplitHoldMinBytes {
-			p.mu.Lock()
+			if !cfg.LayerPulseOnBase {
+				p.packetsPassed.Add(1)
+				p.bytesPassed.Add(uint64(pktLen))
+				p.delayCount.Add(1)
+				p.emit(pkt)
+				return
+			}
+			pulsePhaseOn = false
+		} else {
 			if len(p.heldPackets) >= maxQueuedPackets {
 				p.mu.Unlock()
 				p.packetsDropped.Add(1)
@@ -579,7 +659,57 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 			}
 			pktCopy := make([]byte, pktLen)
 			copy(pktCopy, pkt)
-			p.heldPackets = append(p.heldPackets, heldPacket{data: pktCopy, enqueuedAt: now})
+			p.heldKeepLatest = cfg.StallKeepLatest
+			p.heldReverse = cfg.FlushReverse
+			p.heldTailMs = cfg.FlushTailDelayMs
+			p.heldPackets = append(p.heldPackets, heldPacket{data: pktCopy, enqueuedAt: now, epoch: epoch})
+			p.hasHeld.Store(true)
+			p.mu.Unlock()
+			return
+		}
+	}
+
+	// Stage 1B: Silent Blackout OR Split-Size Shield (only active during pulsePhaseOn).
+	// When SplitHoldMinBytes > 0 (and pulsing is enabled so held packets always flush!):
+	//   - < SplitHoldMinBytes (e.g. <85B movement) -> DROPPED (+0ms ping on passed packets!)
+	//   - SplitHoldMinBytes..MaxPacketBytes (e.g. 85..130B shooting+movement):
+	//       * If SplitFirstFast == true: VERY FIRST shooting packet in this ON pulse passes IMMEDIATELY at +0ms!
+	//       * Follow-up shooting packets in this ON pulse -> HELD & Reverse-Flushed (0% bullet loss!)
+	if cfg.Blackout && pulsePhaseOn {
+		if cfg.SplitHoldMinBytes > 0 && cfg.PulseOnMs > 0 && cfg.PulseOffMs > 0 && pktLen >= cfg.SplitHoldMinBytes {
+			p.mu.Lock()
+			// Epoch guard (v1.3.8): if ON pulse ALREADY ended & flushed, pass immediately at +0ms (kills +265ms trap bug!).
+			if epoch > 0 && epoch <= p.flushedEpoch {
+				p.mu.Unlock()
+				p.packetsPassed.Add(1)
+				p.bytesPassed.Add(uint64(pktLen))
+				p.delayCount.Add(1)
+				p.emit(pkt)
+				return
+			}
+			// v1.3.8 First-Shot Fast-Pass: let the trigger-pull 85-130B bullet fly immediately at +0ms!
+			if cfg.SplitFirstFast && ((epoch > 0 && p.firstShotEpoch != epoch) || (epoch == 0 && !p.firstShotPassed)) {
+				p.firstShotEpoch = epoch
+				p.firstShotPassed = true
+				p.mu.Unlock()
+				p.packetsPassed.Add(1)
+				p.bytesPassed.Add(uint64(pktLen))
+				p.delayCount.Add(1)
+				p.emit(pkt)
+				return
+			}
+			if len(p.heldPackets) >= maxQueuedPackets {
+				p.mu.Unlock()
+				p.packetsDropped.Add(1)
+				return
+			}
+			pktCopy := make([]byte, pktLen)
+			copy(pktCopy, pkt)
+			p.heldKeepLatest = 0
+			p.heldReverse = cfg.FlushReverse
+			p.heldTailMs = cfg.FlushTailDelayMs
+			p.heldPackets = append(p.heldPackets, heldPacket{data: pktCopy, enqueuedAt: now, epoch: epoch})
+			p.hasHeld.Store(true)
 			p.mu.Unlock()
 			return
 		}
@@ -587,7 +717,7 @@ func (p *ShaperPipe) Submit(pkt []byte, cfg Config, pulsePhaseOn bool) {
 		return
 	}
 
-	// v1.3.7 Split-Size Shield OFF-gap protection: during OFF gaps with LayerPulseOnBase,
+	// Split-Size Shield OFF-gap protection: during OFF gaps with LayerPulseOnBase,
 	// NEVER drop >= SplitHoldMinBytes shooting packets (0% loss on 85-130B even in layered gaps!).
 	if !pulsePhaseOn && cfg.Blackout && cfg.SplitHoldMinBytes > 0 && pktLen >= cfg.SplitHoldMinBytes {
 		p.packetsPassed.Add(1)
@@ -930,6 +1060,7 @@ type ImpairmentController struct {
 	pulsePhaseOn       bool
 	pulseStep          int // 0..1 (standard) or 0..3 (Double-Tap: ON1 -> Glimpse -> ON2 -> Gap)
 	pulseGen           uint64
+	pulseEpoch         uint64 // Monotonically incremented on every pulse/preset transition to guarantee zero trapped packets!
 	lastPulseOnEndedAt time.Time
 	morphTimer         *time.Timer
 	morphPhase         int
@@ -1021,6 +1152,7 @@ func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()
 			PresetName:    "Normal",
 		},
 		pulsePhaseOn:  true,
+		pulseEpoch:    1,
 		pulseRng:      rand.New(rand.NewSource(now.UnixNano() ^ 0x7f4a7c15)),
 		onStateChange: onStateChange,
 		lastSampleAt:  now,
@@ -1067,7 +1199,6 @@ func (c *ImpairmentController) resetDelayWindow() {
 	c.rateMu.Lock()
 	c.addedDelayAvgMs = 0
 	c.addedDelayPeakMs = 0
-	c.lastDiagAt = time.Now()
 	c.rateMu.Unlock()
 }
 
@@ -1169,6 +1300,7 @@ func combatGearConfig(base Config, gear int) Config {
 	eff.FlushReverse = false
 	eff.FlushTailDelayMs = 0
 	eff.SplitHoldMinBytes = 0
+	eff.SplitFirstFast = false
 	eff.StallKeepLatest = 0
 	eff.PulseOnMs = cruiseOn
 	eff.PulseOffMs = cruiseOff
@@ -1188,14 +1320,16 @@ func combatGearConfig(base Config, gear int) Config {
 	return eff
 }
 
-// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.7).
-// Supports 6 styles:
-//   - "split_morph": v1.3.7 Split-Size Shield Morph (<85B dropped, 85-130B Split-Tick Reverse-Held, >130B +0ms, 0% bullet loss!)
-//   - "pure0ms_fixed": v1.3.7 Fixed Heavy Pure-0ms Morph (strict +0ms, zero weak M3, zero 330ms gap, zero Auto-Boost!)
-//   - "pure0ms_max": v1.3.6 High-Power Pure-0ms Morph (ALL 3 phases hit hard 76-128ms at strict +0.0ms / +0ms pk — ZERO weak 50ms M3!)
-//   - "pure0ms": v1.3.5 Pure-0ms Morph control (75/48/85 -> 82/202 -> 62/142, +0ms)
-//   - "hybrid": Evolved Pack v14 #4 (Double-Tap +0ms -> Wild +0ms -> Tight 22ms Micro-OOO +4ms)
-//   - "classic": Untouched Pack v14 #4 control benchmark (fixed 12-18s rotation, M1->M2->M3)
+// morphPhaseConfig builds one of 3 sharp, bug-free continuous low-MS anti-adaptation regimes (v1.3.8).
+// Supports 8 styles:
+//   - "anti_fade_morph": v1.3.8 3-Signature Anti-Fade Morph (Fast-First Split Shield <-> Strict +0ms/0ms Zero-Jitter Reset <-> Fast-First Split Double-Tap)
+//   - "anti_fade_pulse": v1.3.8 Varying-Density Anti-Fade Morph (Heavy Split ~30% <-> Light Sharp Breaker ~19% <-> Strict +0ms Wild ~30%)
+//   - "split_morph": Split-Size Shield Morph (honors SplitFirstFast & explicit FlushTailDelayMs including 0ms!)
+//   - "pure0ms_fixed": Fixed Heavy Pure-0ms Morph (strict +0ms, zero weak M3, zero 330ms gap, zero Auto-Boost!)
+//   - "pure0ms_max": v1.3.6 High-Power Pure-0ms Morph
+//   - "pure0ms": v1.3.5 Pure-0ms Morph control
+//   - "hybrid": Evolved Pack v14 #4
+//   - "classic": Untouched Pack v14 #4 control benchmark
 func morphPhaseConfig(base Config, phase int) Config {
 	eff := base
 	eff.MorphMode = true
@@ -1214,6 +1348,7 @@ func morphPhaseConfig(base Config, phase int) Config {
 	eff.FlushReverse = false
 	eff.FlushTailDelayMs = 0
 	eff.SplitHoldMinBytes = 0
+	eff.SplitFirstFast = false
 	eff.Blackout = true
 	eff.LossPercent = 0
 	eff.BurstCorrelation = 0
@@ -1225,23 +1360,145 @@ func morphPhaseConfig(base Config, phase int) Config {
 	}
 
 	switch style {
-	case "split_morph":
-		// v1.3.7 Split-Size Shield 3-Phase Morph (100% FIXED, 0% bullet loss on 85-130B & >130B, +0ms on <60B ping probes!):
-		// Drops <85B movement, HOLDS & Split-Tick Reverse-Flushes 85-130B shooting+movement (34ms tail), passes >130B at +0ms!
+	case "anti_fade_morph":
+		// v1.3.8 True 3-Signature Anti-Fade Morph (100% FIXED, attacks jitter-buffer adaptation directly!):
+		// Rotates randomly every 5-9s across:
+		//   M1: Solid Split Shield (92/118ms +/-16ms, <85B drop, 85-130B 0ms-tail instant reverse, 0% bullet loss!)
+		//   M2: Strict +0ms/0ms Zero-Jitter Reset (90/165ms +/-24ms, <=130B pure drop, ZERO held packets so server jitter buffer shrinks!)
+		//   M3: Solid Split Double-Tap (76/52/86/155ms +/-14ms, 0ms-tail reverse, zero glimpse collision!)
 		splitMin := base.SplitHoldMinBytes
 		if splitMin <= 0 {
 			splitMin = 85
 		}
 		tailMs := base.FlushTailDelayMs
-		if tailMs <= 0 {
-			tailMs = 34
+		if tailMs < 0 {
+			tailMs = 0
+		}
+		switch phase % 3 {
+		case 0:
+			// M1: Split Shield (short 118ms gap, 0% bullet drop, honors base.SplitFirstFast!)
+			eff.SplitHoldMinBytes = splitMin
+			eff.SplitFirstFast = base.SplitFirstFast
+			eff.FlushReverse = true
+			eff.FlushTailDelayMs = tailMs
+			eff.PulseOnMs = 92
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 118
+			eff.PulseJitterMs = 16
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			// M2: Pure-0ms Zero-Jitter Knockout (STRICT +0ms avg / +0ms pk — shrinks server jitter buffer while breaking aim!)
+			eff.SplitHoldMinBytes = 0
+			eff.SplitFirstFast = false
+			eff.FlushReverse = false
+			eff.FlushTailDelayMs = 0
+			eff.PulseOnMs = 90
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 165
+			eff.PulseJitterMs = 24
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			// M3: Split Double-Tap (76/52/86/155ms — 1-2 stutter, 0% bullet drop, honors base.SplitFirstFast!)
+			eff.SplitHoldMinBytes = splitMin
+			eff.SplitFirstFast = base.SplitFirstFast
+			eff.FlushReverse = true
+			if tailMs > 24 {
+				eff.FlushTailDelayMs = 24 // guarantee zero collision with 52ms (+/-20% -> 42ms min) glimpse!
+			} else {
+				eff.FlushTailDelayMs = tailMs
+			}
+			eff.PulseOnMs = 76
+			eff.DoubleTapGapMs = 52
+			eff.DoubleTapOn2Ms = 86
+			eff.PulseOffMs = 155
+			eff.PulseJitterMs = 14
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		}
+	case "anti_fade_pulse":
+		// v1.3.8 Varying-Density Anti-Fade Morph (shifts BOTH rolling loss 19%<->30% AND jitter +0ms<->+5ms so server never sees flat 28%!)
+		splitMin := base.SplitHoldMinBytes
+		if splitMin <= 0 {
+			splitMin = 85
+		}
+		tailMs := base.FlushTailDelayMs
+		if tailMs < 0 {
+			tailMs = 0
+		}
+		switch phase % 3 {
+		case 0:
+			// M1: Heavy Solid Split Punch (96/125ms +/-18ms -> ~29-30% loss, 0% bullet loss!)
+			eff.SplitHoldMinBytes = splitMin
+			eff.SplitFirstFast = base.SplitFirstFast
+			eff.FlushReverse = true
+			eff.FlushTailDelayMs = tailMs
+			eff.PulseOnMs = 96
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 125
+			eff.PulseJitterMs = 18
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		case 1:
+			// M2: Light Sharp Breaker (82/215ms +/-18ms -> ~19% loss pulls L30/L60 down cleanly WITHOUT ever going 0% naked!)
+			eff.SplitHoldMinBytes = splitMin
+			eff.SplitFirstFast = base.SplitFirstFast
+			eff.FlushReverse = true
+			eff.FlushTailDelayMs = tailMs
+			eff.PulseOnMs = 82
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 215
+			eff.PulseJitterMs = 18
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		default:
+			// M3: Pure-0ms Tight Wild (84/160ms +/-22ms, STRICT +0ms / +0ms pk -> resets jitter buffer at ~30% loss!)
+			eff.SplitHoldMinBytes = 0
+			eff.SplitFirstFast = false
+			eff.FlushReverse = false
+			eff.FlushTailDelayMs = 0
+			eff.PulseOnMs = 84
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 160
+			eff.PulseJitterMs = 22
+			eff.LayerPulseOnBase = false
+			eff.BimodalJitter = false
+			eff.JitterMs = 0
+			eff.MaxAddedDelayMs = 0
+		}
+	case "split_morph":
+		// Split-Size Shield 3-Phase Morph (v1.3.8: honors SplitFirstFast & explicit FlushTailDelayMs including 0ms!).
+		splitMin := base.SplitHoldMinBytes
+		if splitMin <= 0 {
+			splitMin = 85
+		}
+		tailMs := base.FlushTailDelayMs
+		if tailMs < 0 {
+			tailMs = 0
 		}
 		eff.SplitHoldMinBytes = splitMin
+		eff.SplitFirstFast = base.SplitFirstFast
 		eff.FlushReverse = true
 		eff.FlushTailDelayMs = tailMs
 		switch phase % 3 {
 		case 0:
-			// Split M1: Short-Gap Punch (90/120ms +/-18ms -> cuts 300ms spray gap in half, ~26% total loss, 0% bullet loss!)
+			// Split M1: Short-Gap Punch (90/120ms +/-18ms)
 			eff.PulseOnMs = 90
 			eff.DoubleTapGapMs = 0
 			eff.DoubleTapOn2Ms = 0
@@ -1252,9 +1509,12 @@ func morphPhaseConfig(base Config, phase int) Config {
 			eff.JitterMs = 0
 			eff.MaxAddedDelayMs = 0
 		case 1:
-			// Split M2: Tight Double-Tap 1-2 (74/48/84/155ms +/-16ms -> min glimpse 39ms > 34ms tail so zero ON#2 overlap!)
+			// Split M2: Tight Double-Tap 1-2 (74/50/84/155ms +/-16ms; cap tail <=24ms to prevent ON#2 overlap!)
+			if eff.FlushTailDelayMs > 24 {
+				eff.FlushTailDelayMs = 24
+			}
 			eff.PulseOnMs = 74
-			eff.DoubleTapGapMs = 48
+			eff.DoubleTapGapMs = 50
 			eff.DoubleTapOn2Ms = 84
 			eff.PulseOffMs = 155
 			eff.PulseJitterMs = 16
@@ -1263,7 +1523,7 @@ func morphPhaseConfig(base Config, phase int) Config {
 			eff.JitterMs = 0
 			eff.MaxAddedDelayMs = 0
 		default:
-			// Split M3: Heavy Wild Knockout (96/145ms +/-26ms -> 77..122ms wild top, Pack v8 #7 raw punch with 0% bullet loss!)
+			// Split M3: Heavy Wild Knockout (96/145ms +/-26ms)
 			eff.PulseOnMs = 96
 			eff.DoubleTapGapMs = 0
 			eff.DoubleTapOn2Ms = 0
@@ -1545,6 +1805,7 @@ func (c *ImpairmentController) startPulseLoopLocked(gen uint64, startStep int) {
 		c.pulseTimer = nil
 	}
 	c.pulseGen++
+	c.pulseEpoch++
 	pGen := c.pulseGen
 
 	if !c.cfg.Enabled || c.cfg.PulseOnMs <= 0 || c.cfg.PulseOffMs <= 0 {
@@ -1623,6 +1884,7 @@ func (c *ImpairmentController) Stop() {
 	c.mu.Lock()
 	c.timerGen++
 	c.pulseGen++
+	c.pulseEpoch++
 	if c.recoverTimer != nil {
 		c.recoverTimer.Stop()
 		c.recoverTimer = nil
@@ -1651,14 +1913,20 @@ func (c *ImpairmentController) GetConfig() Config {
 }
 
 func (c *ImpairmentController) GetConfigAndPulse() (Config, bool) {
+	cfg, pulseOn, _ := c.GetConfigAndPulseEpoch()
+	return cfg, pulseOn
+}
+
+func (c *ImpairmentController) GetConfigAndPulseEpoch() (Config, bool, uint64) {
 	c.mu.RLock()
 	cfg := c.cfg
 	pulseOn := c.pulsePhaseOn
+	epoch := c.pulseEpoch
 	c.mu.RUnlock()
 	if cfg.Enabled && cfg.AutoGuardMaxLoss60s > 0 && c.autoGuardCooling.Load() {
 		cfg.Enabled = false
 	}
-	return cfg, pulseOn
+	return cfg, pulseOn, epoch
 }
 
 // ApplyConfig updates active impairment parameters immediately and arms/cancels
@@ -1784,6 +2052,7 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	prevMorph := c.baseCfg.MorphMode
 	prevMorphStyle := c.baseCfg.MorphStyle
 	prevCombat := c.baseCfg.CombatSurgeMode
+	flushEpoch := c.pulseEpoch
 
 	c.baseCfg = cfg
 	c.morphPhase = 0
@@ -1854,12 +2123,12 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 		(effectiveCfg.SplitHoldMinBytes != prevSplitHold) ||
 		(cfg.MorphMode != prevMorph) || (cfg.MorphStyle != prevMorphStyle) || (cfg.CombatSurgeMode != prevCombat)
 
-	// Flush held & queued packets on turning OFF, switching presets/modes, or re-applying a holding mode!
+	// Flush held & queued packets from the previous epoch on turning OFF, switching presets/modes, or re-applying a holding mode!
 	if wasEnabled && (presetChanged || prevBufferStall || prevSplitHold > 0) {
-		c.Upload.FlushNow()
-		c.Download.FlushNow()
+		c.Upload.FlushNowEpoch(flushEpoch)
+		c.Download.FlushNowEpoch(flushEpoch)
 	}
-	// Fix v1.3.0: immediately clear stale 450ms delay stats so old peaks never bleed into Normal or the next preset!
+	// Immediately clear stale delay stats so old peaks never bleed into Normal or the next preset!
 	if presetChanged {
 		c.resetDelayWindow()
 	}
@@ -2017,8 +2286,11 @@ func (c *ImpairmentController) evalCombatSurge(gen uint64) {
 
 	gearChanged := false
 	flushGearHeld := false
+	flushKeep := c.cfg.StallKeepLatest
 	flushRev := c.cfg.FlushReverse
 	flushTail := c.cfg.FlushTailDelayMs
+	wasOn := c.pulsePhaseOn
+	flushEpoch := c.pulseEpoch
 	if c.combatGear == 1 {
 		canSurge := !c.combatSoftCapCool && (c.combatRestUntil.IsZero() || !now.Before(c.combatRestUntil))
 		if combatEnter && canSurge {
@@ -2028,11 +2300,16 @@ func (c *ImpairmentController) evalCombatSurge(gen uint64) {
 			c.combatSurgeUntil = now.Add(holdDur)
 			c.cfg = combatGearConfig(c.baseCfg, 2)
 			// INSTANT-SNAP ON COMBAT ENTRY: cancel Gear 1's long wait and fire ON #1 immediately (<1ms)
-			// unless a drop JUST ended <150ms ago (in which case start with the short glimpse -> ON #2 to avoid gluing a 180ms freeze!).
+			// unless a drop JUST ended <150ms ago (in which case start with the full OFF step to avoid gluing a freeze!).
 			if !c.pulsePhaseOn && (c.lastPulseOnEndedAt.IsZero() || now.Sub(c.lastPulseOnEndedAt) >= 150*time.Millisecond) {
 				c.startPulseLoopLocked(gen, 0)
+			} else if c.cfg.DoubleTapOn2Ms > 0 && c.cfg.DoubleTapGapMs > 0 {
+				c.startPulseLoopLocked(gen, 3)
 			} else {
 				c.startPulseLoopLocked(gen, 1)
+			}
+			if wasOn && !c.pulsePhaseOn {
+				c.lastPulseOnEndedAt = now
 			}
 			gearChanged = true
 		}
@@ -2051,6 +2328,9 @@ func (c *ImpairmentController) evalCombatSurge(gen uint64) {
 			}
 			// Return cleanly to Gear 1 starting with OFF gap so exiting Gear 2 doesn't glue another drop immediately.
 			c.startPulseLoopLocked(gen, 1)
+			if wasOn && !c.pulsePhaseOn {
+				c.lastPulseOnEndedAt = now
+			}
 			gearChanged = true
 		}
 	}
@@ -2059,8 +2339,8 @@ func (c *ImpairmentController) evalCombatSurge(gen uint64) {
 	c.mu.Unlock()
 
 	if flushGearHeld {
-		c.Upload.FlushHeld(0, flushRev, flushTail)
-		c.Download.FlushHeld(0, flushRev, flushTail)
+		c.Upload.FlushHeldEpoch(flushKeep, flushRev, flushTail, flushEpoch)
+		c.Download.FlushHeldEpoch(flushKeep, flushRev, flushTail, flushEpoch)
 	}
 	if gearChanged && cb != nil {
 		cb()
@@ -2077,19 +2357,20 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	prevReverse := c.cfg.FlushReverse
 	prevTailDelay := c.cfg.FlushTailDelayMs
 	wasOn := c.pulsePhaseOn
+	flushEpoch := c.pulseEpoch
 	recentDrop := !c.lastPulseOnEndedAt.IsZero() && time.Since(c.lastPulseOnEndedAt) < 120*time.Millisecond
 
 	if c.baseCfg.MorphStyle == "classic" {
 		c.morphPhase = (c.morphPhase + 1) % 3
 	} else {
-		// v1.3.5 Random non-repeating phase selection: always switches to a DIFFERENT regime,
+		// Random non-repeating phase selection: always switches to a DIFFERENT regime,
 		// never cycling in a predictable 1->2->3->1->2->3 pattern!
 		c.morphPhase = (c.morphPhase + 1 + c.pulseRng.Intn(2)) % 3
 	}
 	nextCfg := morphPhaseConfig(c.baseCfg, c.morphPhase)
 	c.cfg = nextCfg
 
-	// v1.3.5 Double-Drop Glue Guard: if the previous phase was JUST dropping (or ended <120ms ago),
+	// Double-Drop Glue Guard: if the previous phase was JUST dropping (or ended <120ms ago),
 	// start the new phase on its OFF gap so morph transitions NEVER glue two drops into a 170ms freeze!
 	startStep := 0
 	if wasOn || recentDrop {
@@ -2100,8 +2381,6 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 		}
 	}
 
-	// v1.3.4 CRITICAL FIX preserved: startPulseLoopLocked increments c.pulseGen++,
-	// making overlapping zombie togglePulse timers (which caused 61% drop explosions in v1.3.3) IMPOSSIBLE!
 	c.startPulseLoopLocked(gen, startStep)
 	if wasOn && !c.pulsePhaseOn {
 		c.lastPulseOnEndedAt = time.Now()
@@ -2115,8 +2394,8 @@ func (c *ImpairmentController) rotateMorphPhase(gen uint64) {
 	c.mu.Unlock()
 
 	if prevWasStall {
-		c.Upload.FlushHeld(0, prevReverse, prevTailDelay)
-		c.Download.FlushHeld(0, prevReverse, prevTailDelay)
+		c.Upload.FlushHeldEpoch(0, prevReverse, prevTailDelay, flushEpoch)
+		c.Download.FlushHeldEpoch(0, prevReverse, prevTailDelay, flushEpoch)
 	}
 	if cb != nil {
 		cb()
@@ -2130,6 +2409,7 @@ func (c *ImpairmentController) togglePulse(gen, pGen uint64) {
 		return
 	}
 	wasOn := c.pulsePhaseOn
+	flushEpoch := c.pulseEpoch
 	keepLatest := c.cfg.StallKeepLatest
 	flushReverse := c.cfg.FlushReverse
 	flushTailDelay := c.cfg.FlushTailDelayMs
@@ -2148,12 +2428,9 @@ func (c *ImpairmentController) togglePulse(gen, pGen uint64) {
 
 	// When exiting a Hold-and-Dump / Keep-Latest / Reverse-Flush / Split-Size Shield pulse, release held packets!
 	if wasOn && !nowOn {
-		c.Upload.FlushHeld(keepLatest, flushReverse, flushTailDelay)
-		c.Download.FlushHeld(keepLatest, flushReverse, flushTailDelay)
+		c.Upload.FlushHeldEpoch(keepLatest, flushReverse, flushTailDelay, flushEpoch)
+		c.Download.FlushHeldEpoch(keepLatest, flushReverse, flushTailDelay, flushEpoch)
 	}
-	// v1.3.5 Performance Fix: Do NOT spam onStateChange/BroadcastStatsNow on routine 6-10Hz pulse flips!
-	// The 250ms stats ticker + state-change hooks (ApplyConfig / Morph / Gear / AutoRecover) already update UI cleanly
-	// without wasting 6-10x/sec JSON + SurfaceFlinger overlay redraws on mid-end Samsung A15!
 }
 
 func (c *ImpairmentController) autoRecover(gen uint64) {
@@ -2162,6 +2439,7 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 		c.mu.Unlock()
 		return
 	}
+	flushEpoch := c.pulseEpoch
 	c.baseCfg.Enabled = false
 	c.cfg.Enabled = false
 	c.cfg.Blackout = false
@@ -2169,6 +2447,7 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	c.pulsePhaseOn = true
 	c.pulseStep = 0
 	c.pulseGen++
+	c.pulseEpoch++
 	c.combatGear = 0
 	c.autoGuardCooling.Store(false)
 	c.recoverTimer = nil
@@ -2189,8 +2468,8 @@ func (c *ImpairmentController) autoRecover(gen uint64) {
 	cb := c.onStateChange
 	c.mu.Unlock()
 
-	c.Upload.FlushNow()
-	c.Download.FlushNow()
+	c.Upload.FlushNowEpoch(flushEpoch)
+	c.Download.FlushNowEpoch(flushEpoch)
 	c.resetDelayWindow()
 
 	if cb != nil {
@@ -2368,12 +2647,30 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 			c.topUdpServer = srv
 		}
 
-		dSumUs := c.Upload.delaySumUs.Swap(0)
-		dCount := c.Upload.delayCount.Swap(0)
-		dPeakUs := c.Upload.delayPeakUs.Swap(0)
+		uSumUs := c.Upload.delaySumUs.Swap(0)
+		uCount := c.Upload.delayCount.Swap(0)
+		uPeakUs := c.Upload.delayPeakUs.Swap(0)
+		dnSumUs := c.Download.delaySumUs.Swap(0)
+		dnCount := c.Download.delayCount.Swap(0)
+		dnPeakUs := c.Download.delayPeakUs.Swap(0)
+
+		var dSumUs, dCount, dPeakUs int64
+		switch {
+		case cfg.Enabled && !cfg.AsymmetricMode && cfg.Direction == "download":
+			dSumUs, dCount, dPeakUs = dnSumUs, dnCount, dnPeakUs
+		case cfg.Enabled && (cfg.AsymmetricMode || cfg.Direction == "" || cfg.Direction == "both"):
+			dSumUs = uSumUs + dnSumUs
+			dCount = uCount + dnCount
+			dPeakUs = uPeakUs
+			if dnPeakUs > dPeakUs {
+				dPeakUs = dnPeakUs
+			}
+		default:
+			dSumUs, dCount, dPeakUs = uSumUs, uCount, uPeakUs
+		}
 		if dCount > 0 {
-			c.addedDelayAvgMs = int((dSumUs / dCount) / 1000)
-			c.addedDelayPeakMs = int(dPeakUs / 1000)
+			c.addedDelayAvgMs = int(((dSumUs / dCount) + 500) / 1000)
+			c.addedDelayPeakMs = int((dPeakUs + 500) / 1000)
 		} else {
 			c.addedDelayAvgMs = 0
 			c.addedDelayPeakMs = 0

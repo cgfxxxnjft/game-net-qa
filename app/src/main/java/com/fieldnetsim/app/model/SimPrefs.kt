@@ -1,6 +1,7 @@
 package com.fieldnetsim.app.model
 
 import android.content.Context
+import com.fieldnetsim.app.BuildConfig
 import org.json.JSONObject
 
 class SimPrefs(context: Context) {
@@ -26,15 +27,27 @@ class SimPrefs(context: Context) {
 
     fun getCloudProfilePack(): AiProfilePack? {
         val raw = prefs.getString(KEY_CLOUD_PACK_JSON, null) ?: return null
+        val savedVer = prefs.getInt(KEY_CLOUD_PACK_VERSION_CODE, 0)
+        if (savedVer < BuildConfig.VERSION_CODE) {
+            // Auto-clear stale cloud packs pulled on an older APK so upgrading activates the new built-in pack immediately!
+            clearCloudProfilePack()
+            return null
+        }
         return runCatching { AiProfilePack.fromJson(raw) }.getOrNull()
     }
 
     fun saveCloudProfilePack(pack: AiProfilePack) {
-        prefs.edit().putString(KEY_CLOUD_PACK_JSON, pack.toJson().toString()).apply()
+        prefs.edit()
+            .putString(KEY_CLOUD_PACK_JSON, pack.toJson().toString())
+            .putInt(KEY_CLOUD_PACK_VERSION_CODE, BuildConfig.VERSION_CODE)
+            .apply()
     }
 
     fun clearCloudProfilePack() {
-        prefs.edit().remove(KEY_CLOUD_PACK_JSON).apply()
+        prefs.edit()
+            .remove(KEY_CLOUD_PACK_JSON)
+            .remove(KEY_CLOUD_PACK_VERSION_CODE)
+            .apply()
     }
 
     fun getOverlayStyle(): OverlayStyle =
@@ -164,6 +177,7 @@ class SimPrefs(context: Context) {
         private const val KEY_PRESET_ID = "selected_preset_id"
         private const val KEY_CUSTOM_CONFIG = "custom_config_json"
         private const val KEY_CLOUD_PACK_JSON = "cloud_ai_pack_json"
+        private const val KEY_CLOUD_PACK_VERSION_CODE = "cloud_ai_pack_version_code"
         private const val KEY_SESSION_RECORDS_JSON = "qa_session_records_json"
         private const val KEY_SESSION_TIMELINE_JSON = "qa_session_timeline_json"
         private const val KEY_FORENSIC_LOG_JSON = "qa_forensic_log_json"

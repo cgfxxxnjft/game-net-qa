@@ -40,6 +40,7 @@ data class ImpairmentConfig(
     val flushReverse: Boolean = false,
     val flushTailDelayMs: Int = 0,
     val splitHoldMinBytes: Int = 0,
+    val splitFirstFast: Boolean = false,
     val udpOnly: Boolean = false,
     val minPacketBytes: Int = 0,
     val maxPacketBytes: Int = 0,
@@ -95,6 +96,7 @@ data class ImpairmentConfig(
         put("flushReverse", flushReverse)
         put("flushTailDelayMs", flushTailDelayMs)
         put("splitHoldMinBytes", splitHoldMinBytes)
+        put("splitFirstFast", splitFirstFast)
         put("udpOnly", udpOnly)
         put("minPacketBytes", minPacketBytes)
         put("maxPacketBytes", maxPacketBytes)
@@ -145,13 +147,24 @@ data class ImpairmentConfig(
 
     fun compactSummary(): String {
         if (!enabled) return "Normal full-speed connection"
-        val sizeTag = if (maxPacketBytes > 0) " • <=${maxPacketBytes}B Bullet-Safe" else " • ALL UDP"
+        val sizeTag = when {
+            minPacketBytes > 0 && maxPacketBytes > 0 -> " • ${minPacketBytes}–${maxPacketBytes}B"
+            maxPacketBytes > 0 -> " • <=${maxPacketBytes}B Bullet-Safe"
+            minPacketBytes > 0 -> " • >=${minPacketBytes}B"
+            else -> " • ALL UDP"
+        }
         val adaptTag = if (serverAdaptive) " • Auto 28/s Boost" else ""
         if (combatSurgeMode) return "2-Gear Combat-Surge Double-Tap (G1 ~15% Stealth -> G2 Gunfight Surge$sizeTag • +0ms Ping)"
         if (morphMode) {
             val secTag = if (morphMinSec > 0 && morphMaxSec > 0) "${morphMinSec}-${morphMaxSec}s" else if (morphStyle == "classic") "12-18s" else "8-13s"
+            val splitLo = if (splitHoldMinBytes > 0) splitHoldMinBytes else 85
+            val splitHi = if (maxPacketBytes > 0) "${maxPacketBytes}B" else "∞"
+            val firstTag = if (splitFirstFast) " • 1st-Shot +0ms" else ""
+            val tailTag = if (flushTailDelayMs > 0) " • +${flushTailDelayMs}ms Tail" else " • 0ms Tail"
             return when (morphStyle) {
-                "split_morph" -> "Split-Size Morph Shield (Random $secTag • Drop <${if (splitHoldMinBytes > 0) splitHoldMinBytes else 85}B + Split-Rev 85–130B • 0% Bullet Loss)"
+                "anti_fade_morph" -> "Anti-Fade 3-Sig Morph (Random $secTag • Fast-First Split <-> Pure-0ms Reset <-> Split DT • $splitLo–$splitHi Shield)"
+                "anti_fade_pulse" -> "Wave-Loss Anti-Fade Morph (Random $secTag • 19%–30% Shift • Heavy Split <-> Light Breaker <-> Pure-0ms)"
+                "split_morph" -> "Split-Size Morph Shield (Random $secTag • Drop <${splitLo}B + Rev $splitLo–$splitHi$firstTag$tailTag)"
                 "pure0ms_fixed" -> "Fixed Pure-0ms Heavy Morph (Random $secTag • Tight DT/Wild/Heavy$sizeTag • +0ms Ping)"
                 "pure0ms_max" -> "MAX Pure-0ms Morph (Random $secTag Heavy DT/Wild/Tight$adaptTag$sizeTag • +0ms Ping)"
                 "pure0ms" -> "Adaptive Pure-0ms Morph (Random $secTag DT/Wild/Rapid$adaptTag$sizeTag • +0ms Ping)"
@@ -174,7 +187,9 @@ data class ImpairmentConfig(
                 " • Loop ${formatMs(pulseOnMs)}/${formatMs(pulseOffMs)}$randTag"
             else -> ""
         }
-        val layerTag = if (layerPulseOnBase) " • Layered Gap" else ""
+        val layerTag = if (layerPulseOnBase) {
+            if (lossPercent > 0.0) " • Layered ${lossPercent.toInt()}% Gap" else " • Layered Gap"
+        } else ""
         val guardTag = if (autoGuardMaxLoss60s > 0.0) " • Auto-Guard ${autoGuardMaxLoss60s.toInt()}%→${autoGuardResumeLoss60s.toInt()}%" else ""
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
 
@@ -182,13 +197,14 @@ data class ImpairmentConfig(
             val mode = when {
                 stallKeepLatest > 0 -> "Keep-Latest ($stallKeepLatest)"
                 flushReverse && flushTailDelayMs > 0 -> "Split-Tick Reverse (+${flushTailDelayMs}ms tail)"
-                flushReverse -> "Reverse Hold & Dump"
+                flushReverse -> "Instant Reverse Hold"
                 else -> "Hold & Dump"
             }
-            return "$mode ($dirTag • $scope)$loopTag$adaptTag$layerTag$guardTag$timerTag"
+            return "$mode ($dirTag • $scope$sizeTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
         }
         if (blackout) {
-            val splitTag = if (splitHoldMinBytes > 0) " • Split-Shield (<${splitHoldMinBytes}B Drop + Split-Rev)" else ""
+            val firstTag = if (splitFirstFast) " + 1st-Shot 0ms" else ""
+            val splitTag = if (splitHoldMinBytes > 0) " • Split-Shield (<${splitHoldMinBytes}B Drop$firstTag)" else ""
             return "Drop Stall ($dirTag • $scope$sizeTag$splitTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
         }
 
@@ -247,6 +263,7 @@ data class ImpairmentConfig(
             flushReverse = obj.optBoolean("flushReverse", false),
             flushTailDelayMs = obj.optInt("flushTailDelayMs", 0),
             splitHoldMinBytes = obj.optInt("splitHoldMinBytes", 0),
+            splitFirstFast = obj.optBoolean("splitFirstFast", false),
             udpOnly = obj.optBoolean("udpOnly", false),
             minPacketBytes = obj.optInt("minPacketBytes", 0),
             maxPacketBytes = obj.optInt("maxPacketBytes", 0),
@@ -380,164 +397,46 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v18 built directly into v1.3.7 (100% FIXED No-Boost, ranked #1 MILDEST -> #7 STRONGEST; Quick Dock IDs preserved!)
+    // Go-simulated & verified Pack v19 built directly into v1.3.8 (100% FIXED No-Boost, ranked #1 MILDEST -> #7 STRONGEST; Quick Dock IDs preserved!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "safe_shield_dtap",
-            name = "1. Zero-Loss Split-Rev 60-130B ★ (0% Loss, <60B +0ms)",
-            shortTag = "REV 0% ★",
+            name = "1. Zero-Loss Full-Move Reverse (<=130B, 0% Drop)",
+            shortTag = "REV 0% ALL",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "MILDEST / 0% PACKET LOSS EVERYWHERE (0.0% bullets dropped, <60B ping probes & >130B bursts strict +0ms, 100% FIXED): Snaps 60-130B packets newest-first on Tick 1 and delays old packets 38ms to Tick 2 so the server can't re-sort them!",
+            plainEnglishDesc = "MILDEST / 0.0% PACKET LOSS EVERYWHERE (>130B gunfire +0ms, 100% FIXED): Holds <=130B movement for just 58ms and instant-reverses every 130ms (0ms tail) so ZERO bullets or reloads drop. Honest note: adds ~12-16ms avg ping since small packets are included.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = false,
                 bufferStall = true,
                 flushReverse = true,
-                flushTailDelayMs = 34,
+                flushTailDelayMs = 0,
                 udpOnly = true,
-                minPacketBytes = 60,
+                minPacketBytes = 0,
                 maxPacketBytes = 130,
                 direction = TrafficDirection.UPLOAD,
                 preserveOrder = false,
                 serverAdaptive = false,
-                pulseOnMs = 88L,
-                pulseOffMs = 105L,
-                pulseJitterMs = 14L,
+                pulseOnMs = 58L,
+                pulseOffMs = 130L,
+                pulseJitterMs = 12L,
                 presetId = "safe_shield_dtap",
-                presetName = "ZeroLoss SplitRev"
+                presetName = "ZeroLoss FullRev"
             )
         ),
         SimPreset(
             id = "smooth_desync_light",
-            name = "2. Benchmark: Exact Pack v14 #4 Morph (<=130B, Fixed)",
-            shortTag = "v14 #4 REF",
+            name = "2. Benchmark: Pack v18 #7 Split Morph (Bug-Fixed)",
+            shortTag = "v18 #7 FIX",
             badgeColorHex = 0xFF38BDF8,
-            plainEnglishDesc = "6TH / PROVEN CONTROL BENCHMARK (~29% loss, >130B bullets clean, 100% FIXED No-Boost): Your proven consistent Pack v14 #4 kept untouched for honest side-by-side comparison!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                morphMode = true,
-                morphStyle = "classic",
-                serverAdaptive = false,
-                presetId = "smooth_desync_light",
-                presetName = "Ref Pack v14 #4"
-            )
-        ),
-        SimPreset(
-            id = "smooth_desync_med",
-            name = "3. Fast Split-Size 82/110 (0% Bullet Loss, <60B +0ms)",
-            shortTag = "SPLIT 82",
-            badgeColorHex = 0xFF06B6D4,
-            plainEnglishDesc = "5TH / LIGHTER SPLIT-SIZE SHIELD (~27% total loss, 0% bullet loss on 85-130B & >130B, <60B ping +0ms, 100% FIXED): Faster 5x/sec rhythm with tiny 110ms gap and lighter hold on 85-130B shots!",
+            plainEnglishDesc = "6TH / CLEAN BENCHMARK OF PACK v18 #7 (~28% loss, 0% bullet loss, 100% FIXED): Exact Pack v18 #7 timings running on v1.3.8 with the +262ms trapped-packet race bug fixed and Double-Tap tail capped at 24ms for fair side-by-side testing.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
                 flushReverse = true,
                 flushTailDelayMs = 34,
                 splitHoldMinBytes = 85,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = false,
-                pulseOnMs = 82L,
-                pulseOffMs = 110L,
-                pulseJitterMs = 14L,
-                presetId = "smooth_desync_med",
-                presetName = "Fast Split 82/110"
-            )
-        ),
-        SimPreset(
-            id = "fast_micro_hitch",
-            name = "4. Split-Size Double-Tap (0% Bullet Loss, Short 155ms Gap)",
-            shortTag = "SPLIT DT",
-            badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "4TH / 1-2 DOUBLE-TAP SPLIT-SIZE SHIELD (~28% total loss, 0% bullet loss, <60B ping +0ms, 100% FIXED): Breaks aim assist TWICE per spray (74/48/84ms) with a short 155ms gap and zero 85-130B leak!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                flushReverse = true,
-                flushTailDelayMs = 34,
-                splitHoldMinBytes = 85,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = false,
-                pulseOnMs = 74L,
-                doubleTapGapMs = 48L,
-                doubleTapOn2Ms = 84L,
-                pulseOffMs = 155L,
-                pulseJitterMs = 16L,
-                presetId = "fast_micro_hitch",
-                presetName = "Split Double-Tap"
-            )
-        ),
-        SimPreset(
-            id = "jiggle_clump",
-            name = "5. Fixed Pure-0ms Heavy Morph ★ (<=130B, Strict +0ms)",
-            shortTag = "PURE0 FIX ★",
-            badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "3RD / STRICT +0ms PING UPGRADE OF PACK v15 #6 (+0ms avg / +0ms pk, ~30% loss, >130B clean, 100% FIXED No-Boost): Random 6-10s Heavy Morph with NO weak 62ms M3, NO 330ms gap, and NO Auto-Boost bouncing!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                morphMode = true,
-                morphStyle = "pure0ms_fixed",
-                morphMinSec = 6,
-                morphMaxSec = 10,
-                serverAdaptive = false,
-                presetId = "jiggle_clump",
-                presetName = "Fixed Pure0 Morph ★"
-            )
-        ),
-        SimPreset(
-            id = "strong_ooo_0loss",
-            name = "6. Split-Size Zero-Gap 92/125+5% ★ (0% Bullet Loss)",
-            shortTag = "SPLIT GAP ★",
-            badgeColorHex = 0xFFA855F7,
-            plainEnglishDesc = "2ND / ZERO CLEAN SPRAY WINDOW (~29% total loss, 0% bullet loss on 85-130B & >130B, <60B ping +0ms, 100% FIXED): Heavy 92ms Split-Size drops + tiny 125ms gap filled with 5% <85B micro-drops so Flagship NEVER gets a smooth spray!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                flushReverse = true,
-                flushTailDelayMs = 34,
-                splitHoldMinBytes = 85,
-                udpOnly = true,
-                maxPacketBytes = 130,
-                lossPercent = 5.0,
-                burstCorrelation = 25.0,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = false,
-                pulseOnMs = 92L,
-                pulseOffMs = 125L,
-                pulseJitterMs = 18L,
-                layerPulseOnBase = true,
-                presetId = "strong_ooo_0loss",
-                presetName = "Split ZeroGap ★"
-            )
-        ),
-        SimPreset(
-            id = "all_traffic_195",
-            name = "7. Split-Size Morph Shield ★ (0% Bullet Loss, <60B +0ms)",
-            shortTag = "SPLIT MORPH ★",
-            badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "STRONGEST / ANTI-ADAPT SPLIT-SIZE MORPH (~26-29% total loss, 0.0% bullet loss on 85-130B & >130B, <60B ping +0ms, 100% FIXED No-Boost): Randomly morphs every 6-10s across Short-Gap 90/120, Double-Tap 74/84, & Heavy Wild 96/145 — drops <85B movement while Split-Tick Reverse-Holding 85-130B shots so ZERO bullets are deleted & ZERO position leaks!",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                flushReverse = true,
-                flushTailDelayMs = 34,
-                splitHoldMinBytes = 85,
+                splitFirstFast = false,
                 udpOnly = true,
                 maxPacketBytes = 130,
                 direction = TrafficDirection.UPLOAD,
@@ -547,8 +446,135 @@ object SimPresets {
                 morphMinSec = 6,
                 morphMaxSec = 10,
                 serverAdaptive = false,
+                presetId = "smooth_desync_light",
+                presetName = "Ref v18 #7 Fix"
+            )
+        ),
+        SimPreset(
+            id = "smooth_desync_med",
+            name = "3. Tight Pure-0ms Morph (<=130B, Strict +0ms/0ms)",
+            shortTag = "PURE0 TIGHT",
+            badgeColorHex = 0xFF06B6D4,
+            plainEnglishDesc = "5TH / STRICT +0ms ZERO-JITTER SHORT-GAP MORPH (+0ms avg / +0ms pk, ~31-33% loss, >130B bullets clean, 100% FIXED): 10% tighter clean gaps than Pack v18 #5 with random 5-9s shifts while staying safely below the 35% bullet-eating cliff.",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                udpOnly = true,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "pure0ms_fixed",
+                morphOnScalePct = 100,
+                morphOffScalePct = 90,
+                morphMinSec = 5,
+                morphMaxSec = 9,
+                serverAdaptive = false,
+                presetId = "smooth_desync_med",
+                presetName = "Tight Pure0 Morph"
+            )
+        ),
+        SimPreset(
+            id = "fast_micro_hitch",
+            name = "4. Heavy Solid Split 96/120 (0% Bullet Drop, 0ms Tail)",
+            shortTag = "SPLIT 96 ★",
+            badgeColorHex = 0xFFF59E0B,
+            plainEnglishDesc = "4TH / CONSTANT MAX-PUNCH SOLID HOLES (~29% loss, 0% bullet loss on 85-130B & >130B, 0ms tail, 100% FIXED): Heavy 77-116ms solid movement holes with tiny 120ms gaps and instant reverse flush (no +34ms tail).",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                flushReverse = true,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = false,
+                udpOnly = true,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                serverAdaptive = false,
+                pulseOnMs = 96L,
+                pulseOffMs = 120L,
+                pulseJitterMs = 20L,
+                presetId = "fast_micro_hitch",
+                presetName = "Heavy Split 96/120"
+            )
+        ),
+        SimPreset(
+            id = "jiggle_clump",
+            name = "5. First-Shot Fast Split Morph ★ (1st +0ms A/B Test)",
+            shortTag = "1ST-SHOT ★",
+            badgeColorHex = 0xFFF97316,
+            plainEnglishDesc = "3RD / FIRST-SHOT +0ms A/B TEST (~28% loss, 0% bullet loss, +0-1ms avg delay, 100% FIXED): Lets your very first 85-130B bullet in every drop fly out instantly at +0ms (softer movement hole, faster trigger pull vs #7/#6).",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                flushReverse = true,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = true,
+                udpOnly = true,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "split_morph",
+                morphMinSec = 5,
+                morphMaxSec = 9,
+                serverAdaptive = false,
+                presetId = "jiggle_clump",
+                presetName = "1st-Shot Split ★"
+            )
+        ),
+        SimPreset(
+            id = "strong_ooo_0loss",
+            name = "6. Wave-Loss Anti-Fade Morph ★ (19–30% Shift)",
+            shortTag = "WAVE FADE ★",
+            badgeColorHex = 0xFFA855F7,
+            plainEnglishDesc = "2ND / VARYING-LOSS + ZERO-JITTER ANTI-FADE MORPH (Random 5-9s, solid 0ms-tail holes, 100% FIXED): Shifts BOTH loss rate (19% Light Breaker <-> 30% Heavy Split) AND arrival jitter (+0ms Pure reset <-> Split) so the server never sees a flat 28% line!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                flushReverse = true,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = false,
+                udpOnly = true,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "anti_fade_pulse",
+                morphMinSec = 5,
+                morphMaxSec = 9,
+                serverAdaptive = false,
+                presetId = "strong_ooo_0loss",
+                presetName = "Wave Anti-Fade ★"
+            )
+        ),
+        SimPreset(
+            id = "all_traffic_195",
+            name = "7. Anti-Fade 3-Sig Morph ★ (Solid 0ms-Tail)",
+            shortTag = "ANTI-FADE ★",
+            badgeColorHex = 0xFFEF4444,
+            plainEnglishDesc = "STRONGEST / ANTI-FADE 3-SIGNATURE MORPH (Random 5-9s, solid 0ms-tail holes, 100% FIXED): Rotates Solid Split Shield (92/118, 0% bullet loss, 0ms tail), Strict +0ms/0ms Pure Knockout (90/165 — shrinks server jitter buffer!), and Solid Split Double-Tap (76/52/86/155) with ZERO +262ms trap spikes!",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = true,
+                flushReverse = true,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = false,
+                udpOnly = true,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                morphMode = true,
+                morphStyle = "anti_fade_morph",
+                morphMinSec = 5,
+                morphMaxSec = 9,
+                serverAdaptive = false,
                 presetId = "all_traffic_195",
-                presetName = "Split Morph ★"
+                presetName = "Anti-Fade Morph ★"
             )
         )
     )

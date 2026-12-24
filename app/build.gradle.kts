@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +15,8 @@ android {
         applicationId = "com.gamenetqa.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.3.7"
+        versionCode = 13
+        versionName = "1.3.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -30,10 +33,10 @@ android {
     signingConfigs {
         create("release") {
             val localKeystore = rootProject.file("signing/gamenetqa-release.jks")
-            val projectB64 = file("/home/antigravity/upload/gamenetqa-release-jks.b64.txt")
+            val projectB64 = File("/home/antigravity/upload/gamenetqa-release-jks.b64.txt")
             if (!localKeystore.exists() && projectB64.exists()) {
                 localKeystore.parentFile?.mkdirs()
-                localKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(projectB64.readText().trim()))
+                localKeystore.writeBytes(Base64.getMimeDecoder().decode(projectB64.readText().trim()))
             }
             if (localKeystore.exists()) {
                 storeFile = localKeystore
@@ -54,7 +57,7 @@ android {
             )
             signingConfig = if (
                 rootProject.file("signing/gamenetqa-release.jks").exists() ||
-                file("/home/antigravity/upload/gamenetqa-release-jks.b64.txt").exists()
+                File("/home/antigravity/upload/gamenetqa-release-jks.b64.txt").exists()
             ) {
                 signingConfigs.getByName("release")
             } else {

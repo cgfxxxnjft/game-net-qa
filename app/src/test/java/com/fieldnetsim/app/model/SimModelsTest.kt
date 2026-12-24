@@ -18,6 +18,7 @@ class SimModelsTest {
             flushReverse = true,
             flushTailDelayMs = 38,
             splitHoldMinBytes = 85,
+            splitFirstFast = true,
             udpOnly = true,
             minPacketBytes = 60,
             maxPacketBytes = 130,
@@ -49,7 +50,7 @@ class SimModelsTest {
             cruiseOffMs = 430L,
             surgeHoldMs = 3200L,
             morphMode = true,
-            morphStyle = "split_morph",
+            morphStyle = "anti_fade_morph",
             morphOnScalePct = 90,
             morphOffScalePct = 86,
             morphMinSec = 6,
@@ -69,6 +70,7 @@ class SimModelsTest {
         assertTrue(json.getBoolean("flushReverse"))
         assertEquals(38, json.getInt("flushTailDelayMs"))
         assertEquals(85, json.getInt("splitHoldMinBytes"))
+        assertTrue(json.getBoolean("splitFirstFast"))
         assertEquals(60, json.getInt("minPacketBytes"))
         assertEquals(130, json.getInt("maxPacketBytes"))
         assertEquals(310, json.getInt("wavePeriodMs"))
@@ -82,7 +84,7 @@ class SimModelsTest {
         assertEquals(430L, json.getLong("cruiseOffMs"))
         assertEquals(3200L, json.getLong("surgeHoldMs"))
         assertTrue(json.getBoolean("morphMode"))
-        assertEquals("split_morph", json.getString("morphStyle"))
+        assertEquals("anti_fade_morph", json.getString("morphStyle"))
         assertEquals(90, json.getInt("morphOnScalePct"))
         assertEquals(86, json.getInt("morphOffScalePct"))
         assertEquals(6, json.getInt("morphMinSec"))
@@ -107,7 +109,7 @@ class SimModelsTest {
               "serverScalePct": 100,
               "schedLagPeakMs": 14,
               "presetId": "all_traffic_195",
-              "presetName": "Split Morph ★",
+              "presetName": "Anti-Fade Morph ★",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -161,60 +163,116 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInPackV18PresetsAreValidFixedAndPreserveQuickDockIds() {
+    fun builtInPackV19PresetsAreValidFixedAndPreserveQuickDockIds() {
         SimPresets.setCloudPresets(null)
         assertEquals(7, SimPresets.ALL.size)
-        // Permanent law: ZERO presets in Pack v18 turn serverAdaptive ON!
+        // Permanent law: ZERO presets turn serverAdaptive ON!
         assertTrue(SimPresets.ALL.all { !it.config.serverAdaptive })
 
-        val splitMorph = SimPresets.byId("all_traffic_195")!!
-        assertEquals(TrafficDirection.UPLOAD, splitMorph.config.direction)
-        assertTrue(splitMorph.config.udpOnly)
-        assertTrue(splitMorph.config.morphMode)
-        assertEquals("split_morph", splitMorph.config.morphStyle)
-        assertEquals(85, splitMorph.config.splitHoldMinBytes)
-        assertEquals(34, splitMorph.config.flushTailDelayMs)
-        assertEquals(130, splitMorph.config.maxPacketBytes)
+        val antiFade = SimPresets.byId("all_traffic_195")!!
+        assertEquals(TrafficDirection.UPLOAD, antiFade.config.direction)
+        assertTrue(antiFade.config.udpOnly)
+        assertTrue(antiFade.config.morphMode)
+        assertEquals("anti_fade_morph", antiFade.config.morphStyle)
+        assertEquals(85, antiFade.config.splitHoldMinBytes)
+        assertFalse(antiFade.config.splitFirstFast)
+        assertEquals(0, antiFade.config.flushTailDelayMs)
+        assertEquals(130, antiFade.config.maxPacketBytes)
 
-        val splitGap = SimPresets.byId("strong_ooo_0loss")!!
-        assertTrue(splitGap.config.blackout)
-        assertTrue(splitGap.config.layerPulseOnBase)
-        assertEquals(85, splitGap.config.splitHoldMinBytes)
-        assertEquals(34, splitGap.config.flushTailDelayMs)
-        assertEquals(130, splitGap.config.maxPacketBytes)
+        val waveFade = SimPresets.byId("strong_ooo_0loss")!!
+        assertTrue(waveFade.config.morphMode)
+        assertEquals("anti_fade_pulse", waveFade.config.morphStyle)
+        assertEquals(85, waveFade.config.splitHoldMinBytes)
+        assertFalse(waveFade.config.splitFirstFast)
+        assertEquals(0, waveFade.config.flushTailDelayMs)
+        assertEquals(130, waveFade.config.maxPacketBytes)
 
-        val pureFixed = SimPresets.byId("jiggle_clump")!!
-        assertTrue(pureFixed.config.morphMode)
-        assertEquals("pure0ms_fixed", pureFixed.config.morphStyle)
-        assertEquals(130, pureFixed.config.maxPacketBytes)
-        assertEquals(0, pureFixed.config.splitHoldMinBytes)
+        val splitPro = SimPresets.byId("jiggle_clump")!!
+        assertTrue(splitPro.config.morphMode)
+        assertEquals("split_morph", splitPro.config.morphStyle)
+        assertEquals(85, splitPro.config.splitHoldMinBytes)
+        assertTrue(splitPro.config.splitFirstFast)
+        assertEquals(0, splitPro.config.flushTailDelayMs)
+        assertEquals(130, splitPro.config.maxPacketBytes)
 
-        val splitDtap = SimPresets.byId("fast_micro_hitch")!!
-        assertTrue(splitDtap.config.blackout)
-        assertEquals(85, splitDtap.config.splitHoldMinBytes)
-        assertEquals(34, splitDtap.config.flushTailDelayMs)
-        assertEquals(74L, splitDtap.config.pulseOnMs)
-        assertEquals(48L, splitDtap.config.doubleTapGapMs)
-        assertEquals(84L, splitDtap.config.doubleTapOn2Ms)
-        assertEquals(155L, splitDtap.config.pulseOffMs)
+        val split96 = SimPresets.byId("fast_micro_hitch")!!
+        assertTrue(split96.config.blackout)
+        assertEquals(85, split96.config.splitHoldMinBytes)
+        assertFalse(split96.config.splitFirstFast)
+        assertEquals(0, split96.config.flushTailDelayMs)
+        assertEquals(96L, split96.config.pulseOnMs)
+        assertEquals(120L, split96.config.pulseOffMs)
 
-        val fastSplit = SimPresets.byId("smooth_desync_med")!!
-        assertTrue(fastSplit.config.blackout)
-        assertEquals(85, fastSplit.config.splitHoldMinBytes)
-        assertEquals(82L, fastSplit.config.pulseOnMs)
-        assertEquals(110L, fastSplit.config.pulseOffMs)
+        val tightPure = SimPresets.byId("smooth_desync_med")!!
+        assertTrue(tightPure.config.morphMode)
+        assertEquals("pure0ms_fixed", tightPure.config.morphStyle)
+        assertEquals(90, tightPure.config.morphOffScalePct)
+        assertEquals(0, tightPure.config.splitHoldMinBytes)
 
-        val v14Ref = SimPresets.byId("smooth_desync_light")!!
-        assertTrue(v14Ref.config.morphMode)
-        assertEquals("classic", v14Ref.config.morphStyle)
-        assertEquals(130, v14Ref.config.maxPacketBytes)
+        val refV18 = SimPresets.byId("smooth_desync_light")!!
+        assertTrue(refV18.config.morphMode)
+        assertEquals("split_morph", refV18.config.morphStyle)
+        assertEquals(34, refV18.config.flushTailDelayMs)
+        assertFalse(refV18.config.splitFirstFast)
 
         val rev0 = SimPresets.byId("safe_shield_dtap")!!
         assertTrue(rev0.config.bufferStall)
         assertTrue(rev0.config.flushReverse)
-        assertEquals(34, rev0.config.flushTailDelayMs)
-        assertEquals(60, rev0.config.minPacketBytes)
+        assertEquals(0, rev0.config.flushTailDelayMs)
+        assertEquals(0, rev0.config.minPacketBytes)
         assertEquals(130, rev0.config.maxPacketBytes)
+    }
+
+    @Test
+    fun qaSessionRecorderPreventsNormalDropBleedOnQuickSwitch() {
+        val recorder = QaSessionRecorder()
+        val active1 = EngineStats(
+            vpnRunning = true,
+            impairmentActive = true,
+            presetId = "all_traffic_195",
+            presetName = "Anti-Fade Morph ★",
+            packetsUp = 100,
+            packetsDroppedUp = 30,
+            udpUpPps = 60.0,
+            rollingLoss30s = 28.0
+        )
+        val active2 = active1.copy(packetsUp = 160, packetsDroppedUp = 48)
+        // Immediate switch to Normal (120ms later) carrying 5 trailing drops from the prior active preset:
+        val normalSwitch = active2.copy(
+            impairmentActive = false,
+            presetId = "normal",
+            presetName = "Normal",
+            packetsUp = 167,
+            packetsDroppedUp = 53
+        )
+        recorder.onStatsSample(active1, 1000L)
+        recorder.onStatsSample(active2, 2000L)
+        val recs = recorder.onStatsSample(normalSwitch, 2120L)
+
+        val normalRec = recs.first { it.presetId == "normal" }
+        val activeRec = recs.first { it.presetId == "all_traffic_195" }
+        assertEquals("Normal must NEVER inherit trailing drops from prior preset!", 0L, normalRec.droppedUp)
+        assertEquals(23L, activeRec.droppedUp)
+
+        // Marker immediately after rollover (<3s) should use rollingLoss30s fallback instead of 0.0/s!
+        val marker = recorder.recordMarker("WORKED", active2, LiveDeviceHealth(), 2150L).last()
+        assertTrue("Expected positive marker dropPerSec fallback, got ${marker.dropPerSec}", marker.dropPerSec > 10.0)
+
+        // Switching to a 0%-drop preset for >=3s must report 0.0/s (NOT inherit stale rollingLoss30s from prior preset!).
+        val zeroDrop1 = normalSwitch.copy(
+            impairmentActive = true,
+            presetId = "safe_shield_dtap",
+            presetName = "ZeroLoss FullRev",
+            packetsUp = 220,
+            packetsDroppedUp = 53,
+            udpUpPps = 60.0,
+            rollingLoss30s = 18.0
+        )
+        val zeroDrop2 = zeroDrop1.copy(packetsUp = 460, packetsDroppedUp = 53)
+        recorder.onStatsSample(zeroDrop1, 3000L)
+        recorder.onStatsSample(zeroDrop2, 7000L)
+        val zeroDropMarker = recorder.recordMarker("WORKED", zeroDrop2, LiveDeviceHealth(), 7100L).last()
+        assertEquals("0%-drop preset after >=3s must report 0.0/s drop rate!", 0.0, zeroDropMarker.dropPerSec, 0.001)
     }
 
     @Test

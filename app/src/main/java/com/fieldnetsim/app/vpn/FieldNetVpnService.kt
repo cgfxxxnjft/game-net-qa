@@ -69,6 +69,16 @@ class FieldNetVpnService : VpnService() {
     private var overlayManager: FloatingOverlayManager? = null
 
     private val running = AtomicBoolean(false)
+    private val startGen = java.util.concurrent.atomic.AtomicLong(0L)
+    private val sockSeq = java.util.concurrent.atomic.AtomicLong(0L)
+    private val clearGen = java.util.concurrent.atomic.AtomicLong(0L)
+    private val lifecycleLock = Any()
+    @Volatile
+    private var lastAutoSendAtMs = 0L
+    @Volatile
+    private var activeTunSockPath: String? = null
+    @Volatile
+    private var activeCtrlSockPath: String? = null
     private var tunPfd: ParcelFileDescriptor? = null
     private var engineProcess: java.lang.Process? = null
     private var protectServer: LocalServerSocket? = null
@@ -133,6 +143,7 @@ class FieldNetVpnService : VpnService() {
                 recordForensicMarker(kind)
             }
             ACTION_CLEAR_REPORT -> {
+                clearGen.incrementAndGet()
                 val cleared = sessionRecorder.clearAll()
                 prefs.clearSessionRecords()
                 SimStateBus.updateSessionRecords(cleared, emptyList(), emptyList())
@@ -159,6 +170,7 @@ class FieldNetVpnService : VpnService() {
             refreshOverlay()
             return
         }
+        val myStartGen = startGen.incrementAndGet()
 
         SimStateBus.setError(null)
         prefs.getCloudProfilePack()?.let { SimPresets.setCloudPresets(it.presets) }
@@ -203,18 +215,32 @@ class FieldNetVpnService : VpnService() {
 
                 val pfd = builder.establish()
                     ?: throw IllegalStateException("VPN permission not granted or revoked by Android")
-                tunPfd = pfd
+                synchronized(lifecycleLock) {
+                    if (!running.get() || startGen.get() != myStartGen) {
+                        runCatching { pfd.close() }
+                        return@launch
+                    }
+                    tunPfd = pfd
+                }
 
                 // 2. Start VpnService.protect(fd) abstract LocalServerSocket
-                val suffix = "${Process.myPid()}_${System.currentTimeMillis()}"
+                val suffix = "${Process.myPid()}_${System.currentTimeMillis()}_${sockSeq.incrementAndGet()}"
                 val protectName = "gamenetqa_protect_$suffix"
                 val server = LocalServerSocket(protectName)
-                protectServer = server
+                synchronized(lifecycleLock) {
+                    if (!running.get() || startGen.get() != myStartGen) {
+                        runCatching { server.close() }
+                        return@launch
+                    }
+                    protectServer = server
+                }
                 protectJob = launch { runProtectServer(server) }
 
                 // 3. Prepare cache socket paths for TUN handoff & JSON control
                 val tunSockPath = File(cacheDir, "tun_$suffix.sock").absolutePath
                 val controlSockPath = File(cacheDir, "ctrl_$suffix.sock").absolutePath
+                activeTunSockPath = tunSockPath
+                activeCtrlSockPath = controlSockPath
                 File(tunSockPath).delete()
                 File(controlSockPath).delete()
 
@@ -228,7 +254,13 @@ class FieldNetVpnService : VpnService() {
                 )
                 pb.redirectErrorStream(false)
                 val proc = pb.start()
-                engineProcess = proc
+                synchronized(lifecycleLock) {
+                    if (!running.get() || startGen.get() != myStartGen) {
+                        runCatching { proc.destroy() }
+                        return@launch
+                    }
+                    engineProcess = proc
+                }
 
                 stderrJob = launch {
                     runCatching {
@@ -243,12 +275,15 @@ class FieldNetVpnService : VpnService() {
 
                 // 5. Wait for TUN_READY, send TUN fd via SCM_RIGHTS, wait for ENGINE_READY
                 val stdoutReader = BufferedReader(InputStreamReader(proc.inputStream))
-                waitForToken(stdoutReader, "TUN_READY", 6000L)
+                waitForToken(stdoutReader, "TUN_READY", 6000L, proc)
+                if (!running.get() || startGen.get() != myStartGen) return@launch
                 sendTunFdOverUnixSocket(tunSockPath, pfd)
-                waitForToken(stdoutReader, "ENGINE_READY", 6000L)
+                waitForToken(stdoutReader, "ENGINE_READY", 6000L, proc)
+                if (!running.get() || startGen.get() != myStartGen) return@launch
 
                 // 6. Connect JSON control channel
-                connectControlSocket(controlSockPath)
+                connectControlSocket(controlSockPath, myStartGen)
+                if (!running.get() || startGen.get() != myStartGen) return@launch
                 startDiagnosticProbeLoop()
 
                 // Ensure clean normal initial state
@@ -268,19 +303,48 @@ class FieldNetVpnService : VpnService() {
                 updateNotification(SimStateBus.stats.value)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start FieldNet VPN engine", e)
-                SimStateBus.setError(e.message ?: "Failed to start VPN engine")
-                stopVpnEngine()
+                if (running.get() && startGen.get() == myStartGen) {
+                    SimStateBus.setError(e.message ?: "Failed to start VPN engine")
+                    stopVpnEngine()
+                }
             }
         }
     }
 
-    private fun waitForToken(reader: BufferedReader, token: String, timeoutMs: Long) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val line = reader.readLine() ?: throw IllegalStateException("Engine exited before $token")
-            if (line.trim() == token) return
+    private fun waitForToken(
+        reader: BufferedReader,
+        token: String,
+        timeoutMs: Long,
+        proc: java.lang.Process
+    ) {
+        val result = java.util.concurrent.CompletableFuture<Boolean>()
+        val waiter = Thread({
+            try {
+                while (!result.isDone) {
+                    val line = reader.readLine()
+                    if (line == null) {
+                        result.completeExceptionally(IllegalStateException("Engine exited before $token"))
+                        return@Thread
+                    }
+                    if (line.trim() == token) {
+                        result.complete(true)
+                        return@Thread
+                    }
+                }
+            } catch (e: Exception) {
+                result.completeExceptionally(e)
+            }
+        }, "WaitToken-$token").apply { isDaemon = true }
+        waiter.start()
+        try {
+            result.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            result.cancel(true)
+            runCatching { proc.destroy() }
+            throw IllegalStateException("Timed out waiting for $token")
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw (e.cause as? Exception) ?: IllegalStateException("Engine failed before $token", e)
         }
-        throw IllegalStateException("Timed out waiting for $token")
     }
 
     private fun sendTunFdOverUnixSocket(sockPath: String, pfd: ParcelFileDescriptor) {
@@ -345,10 +409,14 @@ class FieldNetVpnService : VpnService() {
         }
     }
 
-    private fun connectControlSocket(sockPath: String) {
+    private fun connectControlSocket(sockPath: String, expectedGen: Long) {
         val sock = LocalSocket()
         var connected = false
         repeat(20) {
+            if (!running.get() || startGen.get() != expectedGen) {
+                runCatching { sock.close() }
+                return
+            }
             try {
                 sock.connect(LocalSocketAddress(sockPath, LocalSocketAddress.Namespace.FILESYSTEM))
                 connected = true
@@ -362,8 +430,16 @@ class FieldNetVpnService : VpnService() {
             throw IllegalStateException("Could not connect to engine control socket")
         }
 
-        controlSocket = sock
-        controlWriter = BufferedWriter(OutputStreamWriter(sock.outputStream))
+        synchronized(lifecycleLock) {
+            if (!running.get() || startGen.get() != expectedGen) {
+                runCatching { sock.close() }
+                return
+            }
+            controlSocket = sock
+            synchronized(controlWriteLock) {
+                controlWriter = BufferedWriter(OutputStreamWriter(sock.outputStream))
+            }
+        }
 
         controlReadJob = scope.launch {
             try {
@@ -373,11 +449,11 @@ class FieldNetVpnService : VpnService() {
                     var lastNotifBlackout: Boolean? = null
                     var activeMatchAccumMs = 0L
                     var lobbyIdleAccumMs = 0L
-                    var lastAutoSendAtMs = 0L
                     var lastLoopMs = System.currentTimeMillis()
                     while (running.get() && reader.readLine().also { line = it } != null) {
                         val raw = line ?: continue
                         runCatching {
+                            val genBefore = clearGen.get()
                             val stats = EngineStats.fromJson(JSONObject(raw))
                             SimStateBus.updateStats(stats)
                             val nowMs = System.currentTimeMillis()
@@ -408,12 +484,15 @@ class FieldNetVpnService : VpnService() {
                             val recs = sessionRecorder.onStatsSample(stats, nowMs, currentHealth)
                             val tl = sessionRecorder.timelineSnapshot()
                             val fl = sessionRecorder.forensicSnapshot()
-                            SimStateBus.updateSessionRecords(recs, tl, fl)
-                            if (nowMs - lastReportSaveMs >= 2000L) {
-                                lastReportSaveMs = nowMs
-                                prefs.saveSessionRecords(recs)
-                                prefs.saveSessionTimeline(tl)
-                                prefs.saveForensicLog(fl)
+                            // Never overwrite a fresh ACTION_CLEAR_REPORT with stale pre-clear snapshots!
+                            if (clearGen.get() == genBefore) {
+                                SimStateBus.updateSessionRecords(recs, tl, fl)
+                                if (nowMs - lastReportSaveMs >= 2000L) {
+                                    lastReportSaveMs = nowMs
+                                    prefs.saveSessionRecords(recs)
+                                    prefs.saveSessionTimeline(tl)
+                                    prefs.saveForensicLog(fl)
+                                }
                             }
                             overlayManager?.updateStats(stats)
                             if (lastNotifActive != stats.impairmentActive || lastNotifBlackout != stats.blackoutActive) {
@@ -583,7 +662,23 @@ class FieldNetVpnService : VpnService() {
     }
 
     private fun stopVpnEngine() {
-        running.set(false)
+        val sockToClose: LocalSocket?
+        val serverToClose: LocalServerSocket?
+        val procToDestroy: java.lang.Process?
+        val pfdToClose: ParcelFileDescriptor?
+        synchronized(lifecycleLock) {
+            running.set(false)
+            startGen.incrementAndGet()
+            sockToClose = controlSocket
+            controlSocket = null
+            serverToClose = protectServer
+            protectServer = null
+            procToDestroy = engineProcess
+            engineProcess = null
+            pfdToClose = tunPfd
+            tunPfd = null
+        }
+
         overlayManager?.hide()
         sessionRecorder.resetTrackingAnchor()
         val finalRecs = sessionRecorder.snapshot()
@@ -594,13 +689,16 @@ class FieldNetVpnService : VpnService() {
         prefs.saveForensicLog(finalForensics)
         SimStateBus.updateSessionRecords(finalRecs, finalTimeline, finalForensics)
 
-        // Optional Auto-Send when stopping engine after a match (uses an independent background thread so stopSelf won't kill upload).
-        if (finalRecs.isNotEmpty() && prefs.isAutoSendOnMatchEnd()) {
+        // Optional Auto-Send when stopping engine after a match (skip if lobby Auto-Send JUST uploaded <60s ago!).
+        val stopNowMs = System.currentTimeMillis()
+        if (finalRecs.isNotEmpty() && prefs.isAutoSendOnMatchEnd() && (stopNowMs - lastAutoSendAtMs >= 60_000L)) {
             val token = prefs.getAiUploadToken()
             if (token.isNotBlank()) {
+                lastAutoSendAtMs = stopNowMs
                 val reportText = QaSessionRecorder.formatShareableReport(
                     records = finalRecs,
-                    packLabel = prefs.getCloudProfilePack()?.packName,
+                    packLabel = prefs.getCloudProfilePack()?.packName
+                        ?: "Built-in Pack v19 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})",
                     timeline = finalTimeline,
                     forensics = finalForensics
                 )
@@ -625,22 +723,21 @@ class FieldNetVpnService : VpnService() {
             runCatching { controlWriter?.close() }
             controlWriter = null
         }
-        runCatching { controlSocket?.close() }
-        controlSocket = null
+        runCatching { sockToClose?.close() }
 
         controlReadJob?.cancel()
         protectJob?.cancel()
         stderrJob?.cancel()
         diagProbeJob?.cancel()
 
-        runCatching { protectServer?.close() }
-        protectServer = null
+        runCatching { serverToClose?.close() }
+        runCatching { procToDestroy?.destroy() }
+        runCatching { pfdToClose?.close() }
 
-        runCatching { engineProcess?.destroy() }
-        engineProcess = null
-
-        runCatching { tunPfd?.close() }
-        tunPfd = null
+        activeTunSockPath?.let { runCatching { File(it).delete() } }
+        activeCtrlSockPath?.let { runCatching { File(it).delete() } }
+        activeTunSockPath = null
+        activeCtrlSockPath = null
 
         SimStateBus.updateStats(
             EngineStats(
@@ -661,6 +758,7 @@ class FieldNetVpnService : VpnService() {
         prefs.saveSessionTimeline(tl)
         prefs.saveForensicLog(fl)
         val packLabel = prefs.getCloudProfilePack()?.packName
+            ?: "Built-in Pack v19 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
         val report = QaSessionRecorder.formatShareableReport(
             records = recs,
             packLabel = packLabel,

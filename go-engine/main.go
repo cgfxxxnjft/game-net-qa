@@ -76,14 +76,27 @@ func (cs *ControlServer) BroadcastStatsNow() {
 	line = append(line, '\n')
 
 	cs.clientsMu.Lock()
+	snapshot := make([]*net.UnixConn, 0, len(cs.clients))
 	for c := range cs.clients {
+		snapshot = append(snapshot, c)
+	}
+	cs.clientsMu.Unlock()
+
+	var dead []*net.UnixConn
+	for _, c := range snapshot {
 		_ = c.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 		if _, err := c.Write(line); err != nil {
 			_ = c.Close()
-			delete(cs.clients, c)
+			dead = append(dead, c)
 		}
 	}
-	cs.clientsMu.Unlock()
+	if len(dead) > 0 {
+		cs.clientsMu.Lock()
+		for _, c := range dead {
+			delete(cs.clients, c)
+		}
+		cs.clientsMu.Unlock()
+	}
 }
 
 func (cs *ControlServer) broadcastLoop() {

@@ -387,10 +387,68 @@ class QaSessionRecorder(
             prevStats = stats
             prevTimestampMs = nowMs
 
+            // Fix v1.3.8: Prevent cross-preset bleed (e.g. "Normal: Drop 5") when ApplyConfig fires an immediate
+            // switch broadcast (<=300ms) or switches to Normal (which has 0% drops). Credit those trailing deltas
+            // cleanly to the previous active preset & timeline segment before opening the new segment!
+            val prevKey = lastActiveKey
+            val switched = (prevKey != key || timeline.isEmpty())
+            val creditTrailingToPrev = switched && prevKey != null && prevKey != key &&
+                (dtMs <= 300L || (!stats.impairmentActive && (dDropUp > 0L || dDropDown > 0L)))
+
+            val curDtMs: Long
+            val curDUp: Long
+            val curDDown: Long
+            val curDDropUp: Long
+            val curDDropDown: Long
+            val curDMicro: Long
+            val curDSub52: Long
+            val curDSub60: Long
+            val curDTiny: Long
+            val curDSmall: Long
+            val curDMed: Long
+            val curDLarge: Long
+
+            if (creditTrailingToPrev) {
+                val trailingKey = prevKey!!
+                records[trailingKey]?.let { prevRec ->
+                    records[trailingKey] = prevRec.copy(
+                        durationMs = prevRec.durationMs + dtMs,
+                        packetsUp = prevRec.packetsUp + dUp,
+                        packetsDown = prevRec.packetsDown + dDown,
+                        droppedUp = prevRec.droppedUp + dDropUp,
+                        droppedDown = prevRec.droppedDown + dDropDown,
+                        udpSizeMicro = prevRec.udpSizeMicro + dMicro,
+                        udpSizeSub52 = prevRec.udpSizeSub52 + dSub52,
+                        udpSizeSub60 = prevRec.udpSizeSub60 + dSub60,
+                        udpSizeTiny = prevRec.udpSizeTiny + dTiny,
+                        udpSizeSmall = prevRec.udpSizeSmall + dSmall,
+                        udpSizeMed = prevRec.udpSizeMed + dMed,
+                        udpSizeLarge = prevRec.udpSizeLarge + dLarge,
+                        lastUpdatedMs = nowMs
+                    )
+                }
+                if (timeline.isNotEmpty()) {
+                    val prevSeg = timeline.removeLast()
+                    timeline.addLast(
+                        prevSeg.copy(
+                            durationMs = prevSeg.durationMs + dtMs,
+                            droppedUp = prevSeg.droppedUp + dDropUp
+                        )
+                    )
+                }
+                curDtMs = 0L; curDUp = 0L; curDDown = 0L; curDDropUp = 0L; curDDropDown = 0L
+                curDMicro = 0L; curDSub52 = 0L; curDSub60 = 0L
+                curDTiny = 0L; curDSmall = 0L; curDMed = 0L; curDLarge = 0L
+            } else {
+                curDtMs = dtMs; curDUp = dUp; curDDown = dDown; curDDropUp = dDropUp; curDDropDown = dDropDown
+                curDMicro = dMicro; curDSub52 = dSub52; curDSub60 = dSub60
+                curDTiny = dTiny; curDSmall = dSmall; curDMed = dMed; curDLarge = dLarge
+            }
+
             val existing = records[key] ?: PresetTelemetryRecord(presetId = key, presetName = label)
             val updated = existing.copy(
                 presetName = label,
-                durationMs = existing.durationMs + dtMs,
+                durationMs = existing.durationMs + curDtMs,
                 samples = existing.samples + 1,
                 udpPpsSum = existing.udpPpsSum + stats.udpUpPps,
                 udpPpsPeak = max(existing.udpPpsPeak, stats.udpUpPps),
@@ -404,24 +462,23 @@ class QaSessionRecorder(
                 downKbpsSum = existing.downKbpsSum + stats.downKbps,
                 addedDelayAvgSum = existing.addedDelayAvgSum + stats.addedDelayAvgMs.toLong(),
                 addedDelayPeakMax = max(existing.addedDelayPeakMax, stats.addedDelayPeakMs),
-                packetsUp = existing.packetsUp + dUp,
-                packetsDown = existing.packetsDown + dDown,
-                droppedUp = existing.droppedUp + dDropUp,
-                droppedDown = existing.droppedDown + dDropDown,
-                udpSizeMicro = existing.udpSizeMicro + dMicro,
-                udpSizeSub52 = existing.udpSizeSub52 + dSub52,
-                udpSizeSub60 = existing.udpSizeSub60 + dSub60,
-                udpSizeTiny = existing.udpSizeTiny + dTiny,
-                udpSizeSmall = existing.udpSizeSmall + dSmall,
-                udpSizeMed = existing.udpSizeMed + dMed,
-                udpSizeLarge = existing.udpSizeLarge + dLarge,
+                packetsUp = existing.packetsUp + curDUp,
+                packetsDown = existing.packetsDown + curDDown,
+                droppedUp = existing.droppedUp + curDDropUp,
+                droppedDown = existing.droppedDown + curDDropDown,
+                udpSizeMicro = existing.udpSizeMicro + curDMicro,
+                udpSizeSub52 = existing.udpSizeSub52 + curDSub52,
+                udpSizeSub60 = existing.udpSizeSub60 + curDSub60,
+                udpSizeTiny = existing.udpSizeTiny + curDTiny,
+                udpSizeSmall = existing.udpSizeSmall + curDSmall,
+                udpSizeMed = existing.udpSizeMed + curDMed,
+                udpSizeLarge = existing.udpSizeLarge + curDLarge,
                 topUdpPort = 0,
                 lastUpdatedMs = nowMs
             )
             records[key] = updated
 
             // Track exact chronological switch timeline (each switch gets its own segment!).
-            val switched = (lastActiveKey != key || timeline.isEmpty())
             if (switched) {
                 lastActiveKey = key
                 resetSliceLocked(nowMs)
@@ -430,12 +487,12 @@ class QaSessionRecorder(
                         startTimeMs = nowMs,
                         presetId = key,
                         presetName = label,
-                        durationMs = dtMs,
+                        durationMs = curDtMs,
                         samples = 1,
                         udpPpsSum = stats.udpUpPps,
                         addedDelayAvgSum = stats.addedDelayAvgMs.toLong(),
                         addedDelayPeakMax = stats.addedDelayPeakMs,
-                        droppedUp = dDropUp
+                        droppedUp = curDDropUp
                     )
                 )
                 while (timeline.size > MAX_TIMELINE_EVENTS) {
@@ -446,12 +503,12 @@ class QaSessionRecorder(
                 timeline.addLast(
                     last.copy(
                         presetName = label,
-                        durationMs = last.durationMs + dtMs,
+                        durationMs = last.durationMs + curDtMs,
                         samples = last.samples + 1,
                         udpPpsSum = last.udpPpsSum + stats.udpUpPps,
                         addedDelayAvgSum = last.addedDelayAvgSum + stats.addedDelayAvgMs.toLong(),
                         addedDelayPeakMax = max(last.addedDelayPeakMax, stats.addedDelayPeakMs),
-                        droppedUp = last.droppedUp + dDropUp
+                        droppedUp = last.droppedUp + curDDropUp
                     )
                 )
             }
@@ -463,9 +520,9 @@ class QaSessionRecorder(
             sliceDownPpsSum += stats.downUdpPps
             sliceDownKbpsSum += stats.downKbps
             sliceAddedMsSum += stats.addedDelayAvgMs.toLong()
-            sliceDropsUp += dDropUp
-            sliceTiny += dTiny
-            sliceTotalSized += (dTiny + dSmall + dMed + dLarge)
+            sliceDropsUp += curDDropUp
+            sliceTiny += curDTiny
+            sliceTotalSized += (curDTiny + curDSmall + curDMed + curDLarge)
             sliceSchedLagMax = max(sliceSchedLagMax, stats.schedLagPeakMs)
 
             val sliceElapsedMs = nowMs - sliceStartMs
@@ -521,9 +578,23 @@ class QaSessionRecorder(
     ): List<ForensicEntry> {
         synchronized(lock) {
             val label = if (stats.impairmentActive) stats.presetName.ifBlank { stats.presetId } else "Normal (Baseline)"
-            val elapsedSec = if (sliceStartMs > 0L && nowMs > sliceStartMs) max(1.0, (nowMs - sliceStartMs) / 1000.0) else 1.0
-            val dropRate = if (sliceDropsUp > 0L) (sliceDropsUp / elapsedSec * 10.0).roundToInt() / 10.0 else 0.0
-            val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
+            val sliceAgeMs = if (sliceStartMs > 0L && nowMs > sliceStartMs) nowMs - sliceStartMs else 0L
+            val dropRate = if (sliceAgeMs >= 3_000L) {
+                if (sliceDropsUp > 0L) (sliceDropsUp / (sliceAgeMs / 1000.0) * 10.0).roundToInt() / 10.0 else 0.0
+            } else if (sliceDropsUp > 0L && sliceAgeMs > 0L) {
+                (sliceDropsUp / max(1.0, sliceAgeMs / 1000.0) * 10.0).roundToInt() / 10.0
+            } else if (stats.impairmentActive && stats.udpUpPps > 0.0 && stats.rollingLoss30s > 0.0) {
+                // Fallback ONLY right after a 10s slice rollover (<3s) so markers never falsely show 0.0/s mid-drop!
+                ((stats.udpUpPps * stats.rollingLoss30s / 100.0) * 10.0).roundToInt() / 10.0
+            } else {
+                0.0
+            }
+            val tinyPct = if (sliceTotalSized >= 20L) {
+                ((sliceTiny * 100.0) / sliceTotalSized).roundToInt()
+            } else {
+                val totAll = stats.udpSizeTiny + stats.udpSizeSmall + stats.udpSizeMed + stats.udpSizeLarge
+                if (totAll > 0L) ((stats.udpSizeTiny * 100.0) / totAll).roundToInt() else 0
+            }
             val rawSrv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
             val srv = anonymizeServerLocked(rawSrv)
             addForensicEntryLocked(
