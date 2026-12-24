@@ -2952,8 +2952,340 @@ func TestSimulatePackV20AllSevenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSymmetricOnJitterMatchesV130(t *testing.T) {
+	ctrl := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrl.Stop()
 
+	ctrl.mu.Lock()
+	ctrl.cfg.SymmetricOnJitter = true
+	var sumMs int64
+	seenBelow60 := false
+	seenAbove95 := false
+	const n = 2000
+	for i := 0; i < n; i++ {
+		d := ctrl.nextPulseOnDurLocked(75, 30).Milliseconds()
+		if d < 45 || d > 105 {
+			ctrl.mu.Unlock()
+			t.Fatalf("symmetric 75+/-30 out of range [45,105]: got %dms", d)
+		}
+		if d < 60 {
+			seenBelow60 = true
+		}
+		if d > 95 {
+			seenAbove95 = true
+		}
+		sumMs += d
+	}
+	ctrl.mu.Unlock()
 
+	avg := float64(sumMs) / float64(n)
+	if !seenBelow60 || !seenAbove95 {
+		t.Fatalf("expected full symmetric spread [45..105ms], seenBelow60=%v seenAbove95=%v", seenBelow60, seenAbove95)
+	}
+	if avg < 72.0 || avg > 78.0 {
+		t.Fatalf("expected symmetric average near 75ms (v1.3.0), got %.2fms", avg)
+	}
+}
 
+func TestExactByteSizeXRayPrivacySafe(t *testing.T) {
+	ctrl := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrl.Stop()
 
+	mkPkt := func(totalLen int) []byte {
+		p := make([]byte, totalLen)
+		p[0] = 0x45
+		p[9] = 17
+		p[16], p[17], p[18], p[19] = 162, 62, 60, 25
+		binary.BigEndian.PutUint16(p[20:22], 51000)
+		binary.BigEndian.PutUint16(p[22:24], 10687)
+		return p
+	}
+	cfg := Config{Enabled: false}
+	for i := 0; i < 50; i++ {
+		ctrl.Upload.SubmitWithEpoch(mkPkt(46), cfg, false, 0)
+	}
+	for i := 0; i < 30; i++ {
+		ctrl.Upload.SubmitWithEpoch(mkPkt(96), cfg, false, 0)
+	}
+	for i := 0; i < 10; i++ {
+		ctrl.Upload.SubmitWithEpoch(mkPkt(148), cfg, false, 0)
+		ctrl.Upload.SubmitWithEpoch(mkPkt(300), cfg, false, 0)
+		ctrl.Download.SubmitWithEpoch(mkPkt(180), cfg, false, 0)
+	}
 
+	// Force a >=1s diag window refresh
+	ctrl.rateMu.Lock()
+	ctrl.lastDiagAt = time.Now().Add(-2 * time.Second)
+	ctrl.rateMu.Unlock()
+
+	st := ctrl.SnapshotStats(true)
+	t.Logf("Exact Up Byte X-Ray: %s | Down: %s", st.TopUpByteSizes, st.TopDownByteSizes)
+	if st.TopUpByteSizes != "46B:50% 96B:30% 148B:10% 256+B:10%" {
+		t.Fatalf("unexpected TopUpByteSizes: %q", st.TopUpByteSizes)
+	}
+	if st.TopDownByteSizes != "180B:100%" {
+		t.Fatalf("unexpected TopDownByteSizes: %q", st.TopDownByteSizes)
+	}
+}
+
+func TestSimulatePackV21AllNinePresetsReal60Pps(t *testing.T) {
+	// Real 60 pps TDM traffic mix from 78 live reports: 55% <60B, 11% 60-84B, 27% 85-130B, 7% >130B
+	pktSizes := []int{
+		46, 46, 48, 48, 50, 50, 51, 51, 51, 51, 52, // 11/20 = 55% (<60B)
+		68, 76,                                      //  2/20 = 10% (60-84B)
+		92, 98, 106, 114, 122,                       //  5/20 = 25% (85-130B)
+		148, 180,                                    //  2/20 = 10% (>130B)
+	}
+	makeTaggedPkt := func(seq int) []byte {
+		sz := pktSizes[seq%len(pktSizes)]
+		p := make([]byte, sz)
+		p[0] = 0x45
+		p[9] = 17
+		p[16], p[17], p[18], p[19] = 162, 62, 60, 25
+		binary.BigEndian.PutUint16(p[20:22], 51234)
+		binary.BigEndian.PutUint16(p[22:24], 10687)
+		binary.BigEndian.PutUint32(p[28:32], uint32(seq))
+		return p
+	}
+	pktDown := make([]byte, 180)
+	pktDown[0] = 0x45
+	pktDown[9] = 17
+	binary.BigEndian.PutUint16(pktDown[20:22], 10687)
+	binary.BigEndian.PutUint16(pktDown[22:24], 51234)
+
+	type presetSpec struct {
+		rank            string
+		cfg             Config
+		expectMinL      float64
+		expectMaxL      float64
+		expectMaxTinyMs int
+		expectMaxAllMs  int
+		expectMaxLrgMs  int // HARD CHECK: ZERO >130B reverse-jail delay!
+		protect130      bool
+		protect85       bool
+	}
+
+	presets := []presetSpec{
+		{
+			rank: "#9 STRONGEST: V8+V15 Fusion ★ (ALL UDP, +0ms, Morph)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				SymmetricOnJitter: true, MorphMode: true, MorphStyle: "v8_v15_fusion",
+				MorphMinSec: 6, MorphMaxSec: 10, PresetId: "all_traffic_195", PresetName: "V8+V15 Fusion ★",
+			},
+			expectMinL: 24.0, expectMaxL: 35.5, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1,
+		},
+		{
+			rank: "#8 2ND: ★ EXACT Pack v8 #7 (MAX Timed 75/165 ALL, +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				SymmetricOnJitter: true, PulseOnMs: 75, PulseOffMs: 165, PulseJitterMs: 30,
+				PresetId: "classic_v8_7_exact", PresetName: "Exact v8 #7 75/165",
+			},
+			expectMinL: 24.0, expectMaxL: 35.5, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1,
+		},
+		{
+			rank: "#7 3RD: ★ EXACT Pack v15 #6 Locked 1.22x (<=130B, +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms", MorphOnScalePct: 122, MorphOffScalePct: 122,
+				PresetId: "jiggle_clump", PresetName: "Exact v15 #6 1.22x",
+			},
+			expectMinL: 22.0, expectMaxL: 34.5, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1, protect130: true,
+		},
+		{
+			rank: "#6 4TH: Tight V8 Symmetric 70/154 ALL ★ (+0ms, Short Gap)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				SymmetricOnJitter: true, PulseOnMs: 70, PulseOffMs: 154, PulseJitterMs: 24,
+				PresetId: "strong_ooo_0loss", PresetName: "Tight V8 70/154 ★",
+			},
+			expectMinL: 24.0, expectMaxL: 35.5, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1,
+		},
+		{
+			rank: "#5 5TH: Tight Pure-0ms Heavy Morph (<=130B, +0ms, Short Gap)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms_fixed", MorphOnScalePct: 100, MorphOffScalePct: 100,
+				MorphMinSec: 6, MorphMaxSec: 10, PresetId: "fast_micro_hitch", PresetName: "Tight Pure0 Morph",
+			},
+			expectMinL: 23.0, expectMaxL: 35.5, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1, protect130: true,
+		},
+		{
+			rank: "#4 6TH: ★ EXACT Pack v18 #7 Split Morph (<=130B, 34ms Tail)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "smooth_desync_med", PresetName: "Exact v18 #7 Split",
+			},
+			expectMinL: 21.0, expectMaxL: 33.0, expectMaxTinyMs: 1, expectMaxAllMs: 14, expectMaxLrgMs: 1, protect130: true, protect85: true,
+		},
+		{
+			rank: "#3 7TH: ★ EXACT Pack v14 #4 Classic Morph (<=130B, +2ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "classic",
+				PresetId: "classic_v14_4_exact", PresetName: "Exact v14 #4 Morph",
+			},
+			expectMinL: 21.0, expectMaxL: 34.0, expectMaxTinyMs: 6, expectMaxAllMs: 8, expectMaxLrgMs: 1, protect130: true,
+		},
+		{
+			rank: "#2 8TH: Exact Pack v15 #6 Base 1.00x (<=130B, +0ms, Control)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms", MorphOnScalePct: 100, MorphOffScalePct: 100,
+				PresetId: "smooth_desync_light", PresetName: "Exact v15 #6 1.0x",
+			},
+			expectMinL: 21.0, expectMaxL: 34.0, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1, protect130: true,
+		},
+		{
+			rank: "#1 MILDEST: Safe <85B Double-Tap (0% Bullet/Reload Drop, +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 84,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				SymmetricOnJitter: true, PulseOnMs: 80, DoubleTapGapMs: 46, DoubleTapOn2Ms: 84,
+				PulseOffMs: 215, PulseJitterMs: 18,
+				PresetId: "safe_shield_dtap", PresetName: "Safe <85B DTap",
+			},
+			expectMinL: 18.0, expectMaxL: 29.0, expectMaxTinyMs: 0, expectMaxAllMs: 0, expectMaxLrgMs: 1, protect130: true, protect85: true,
+		},
+	}
+
+	servers := []struct {
+		label     string
+		downMod   int
+		downLimit int
+	}{
+		{"Fast 40/s", 3, 2},
+		{"Slow 30/s", 2, 1},
+	}
+
+	const totalPkts = 240 // 4.0 seconds @ 60 pps
+	for _, srv := range servers {
+		for _, ps := range presets {
+			var tsMu sync.Mutex
+			sendTimes := make([]time.Time, totalPkts)
+			var tinyDelaySumUs, tinyDelayCount, largeDelayPeakUs int64
+			var medSent, medPass, largeSent, largePass atomic.Int64
+
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					if len(pkt) >= 32 {
+						seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+						if seq >= 0 && seq < totalPkts {
+							tsMu.Lock()
+							sentAt := sendTimes[seq]
+							if !sentAt.IsZero() {
+								dUs := time.Since(sentAt).Microseconds()
+								if len(pkt) < 60 {
+									tinyDelaySumUs += dUs
+									tinyDelayCount++
+								}
+								if len(pkt) > 130 && dUs > largeDelayPeakUs {
+									largeDelayPeakUs = dUs
+								}
+							}
+							tsMu.Unlock()
+						}
+					}
+					if len(pkt) > 130 {
+						largePass.Add(1)
+					} else if len(pkt) >= 85 {
+						medPass.Add(1)
+					}
+				},
+				func([]byte) {},
+				nil,
+			)
+			ctrl.ApplyConfig(ps.cfg)
+
+			var avgDelaySum, avgDelaySamples, peakDelayMax int
+			for i := 0; i < totalPkts; i++ {
+				if ps.cfg.MorphMode && (i == 80 || i == 160) {
+					ctrl.mu.Lock()
+					ctrl.morphPhase = (ctrl.morphPhase + 1) % 3
+					ctrl.cfg = morphPhaseConfig(ctrl.baseCfg, ctrl.morphPhase)
+					ctrl.startPulseLoopLocked(ctrl.timerGen, 0)
+					ctrl.mu.Unlock()
+				}
+				cfg, pulse, epoch := ctrl.GetConfigAndPulseEpoch()
+				pkt := makeTaggedPkt(i)
+				if len(pkt) > 130 {
+					largeSent.Add(1)
+				} else if len(pkt) >= 85 {
+					medSent.Add(1)
+				}
+				tsMu.Lock()
+				sendTimes[i] = time.Now()
+				tsMu.Unlock()
+				ctrl.Upload.SubmitWithEpoch(pkt, cfg, pulse, epoch)
+				if i%srv.downMod < srv.downLimit {
+					ctrl.Download.SubmitWithEpoch(pktDown, cfg, pulse, epoch)
+				}
+				if i > 0 && i%30 == 0 {
+					s := ctrl.SnapshotStats(true)
+					avgDelaySum += s.AddedDelayAvgMs
+					avgDelaySamples++
+					if s.AddedDelayPeakMs > peakDelayMax {
+						peakDelayMax = s.AddedDelayPeakMs
+					}
+				}
+				time.Sleep(16666 * time.Microsecond)
+			}
+			time.Sleep(180 * time.Millisecond)
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+
+			avgDelay := st.AddedDelayAvgMs
+			if avgDelaySamples > 0 {
+				avgDelay = (avgDelaySum + avgDelaySamples/2) / avgDelaySamples
+			}
+			if st.AddedDelayPeakMs > peakDelayMax {
+				peakDelayMax = st.AddedDelayPeakMs
+			}
+			tsMu.Lock()
+			tinyAvgMs := 0
+			if tinyDelayCount > 0 {
+				tinyAvgMs = int(((tinyDelaySumUs / tinyDelayCount) + 500) / 1000)
+			}
+			largePeakMs := int((largeDelayPeakUs + 500) / 1000)
+			tsMu.Unlock()
+
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			t.Logf("[SIM PACK v21 %s] %-62s | loss=%.1f%% (%d/%d) | <60B=+%dms | >130B pk=+%dms | All=+%dms(pk +%dms) | Scale=%d%% | 85-130B=%d/%d | >130B=%d/%d",
+				srv.label, ps.rank, lossPct, st.PacketsDroppedUp, totalPkts, tinyAvgMs, largePeakMs, avgDelay, peakDelayMax, st.ServerScalePct,
+				medPass.Load(), medSent.Load(), largePass.Load(), largeSent.Load())
+
+			if lossPct < ps.expectMinL || lossPct > ps.expectMaxL {
+				t.Errorf("[%s] %s: loss %.1f%% outside [%.1f%%, %.1f%%]", srv.label, ps.rank, lossPct, ps.expectMinL, ps.expectMaxL)
+			}
+			if tinyAvgMs > ps.expectMaxTinyMs {
+				t.Errorf("[%s] %s: <60B avg +%dms > +%dms", srv.label, ps.rank, tinyAvgMs, ps.expectMaxTinyMs)
+			}
+			if avgDelay > ps.expectMaxAllMs {
+				t.Errorf("[%s] %s: overall avg +%dms > +%dms", srv.label, ps.rank, avgDelay, ps.expectMaxAllMs)
+			}
+			if largePeakMs > ps.expectMaxLrgMs {
+				t.Errorf("[%s] %s: >130B peak delay +%dms > +%dms (RELOAD JAIL VIOLATION!)", srv.label, ps.rank, largePeakMs, ps.expectMaxLrgMs)
+			}
+			if ps.protect130 && largePass.Load() != largeSent.Load() {
+				t.Errorf("[%s] %s: >130B dropped! passed %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load())
+			}
+			if ps.protect85 && medPass.Load() != medSent.Load() {
+				t.Errorf("[%s] %s: 85-130B dropped! passed %d/%d", srv.label, ps.rank, medPass.Load(), medSent.Load())
+			}
+			if st.ServerScalePct != 100 {
+				t.Errorf("[%s] %s: expected FIXED Scale=100%%, got %d%%", srv.label, ps.rank, st.ServerScalePct)
+			}
+		}
+	}
+}

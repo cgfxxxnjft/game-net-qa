@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-24 | Live App Version: **`GameNet QA v1.3.8` (`versionCode: 13`, LIVE on `releases`)** | Live Cloud Pack: **Pack v20 (`49767ca` — FAILED LIVE in Comment `#78`! DO NOT hold/reverse `>130B`! Ready for approved `v1.3.9` + Pack v21!)**
+> Updated: 2026-12-24 | Live App Version: **`GameNet QA v1.3.9` (`versionCode: 14`, LIVE on `releases`, 1-tap auto-update!)** | Live Cloud Pack: **Pack v21 (9 Presets — ALL 4 exact proven winners kept + TRUE v1.3.0 `SymmetricOnJitter` Pack v8 #7 + Locked `1.22x` v15 #6 + `+0ms` V8+V15 Fusion + ZERO `>130B` reverse jail + Built-In Exact Byte X-Ray + In-Overlay Size & `#1..#9` Badges!)**
 
 ---
 
@@ -20,13 +20,13 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`v1.3.8`, build 13 — LIVE on `releases`!):**
+* **Samsung A15 APK (`v1.3.9`, build 14 — LIVE on `releases`, 1-tap auto-update!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (currently Pack v20 `49767ca` — failed Comment `#78`, replacing in `v1.3.9` / Pack v21!):**
+* **1-Tap Cloud AI Presets Pack (LIVE: Pack v21 — 9 presets, all 4 exact winners kept permanently + ZERO `>130B` reverse jail!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`78` live reports uploaded — through `v1.3.8` Pack v20 Comment `#78`!):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`79` live reports uploaded — through `v1.3.8` Pack v20 Comment `#79`; `v1.3.9` Pack v21 reports start at `#80+`!):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes
@@ -42,37 +42,39 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit
 
 ## 3. Complete Code Map (`cgfxxxnjft/game-net-qa`)
 
-### A. Go Packet-Shaping Engine (`go-engine/`) — `v1.3.8` (All Go `-race` Unit + 60-pps Sims Passing!)
+### A. Go Packet-Shaping Engine (`go-engine/`) — `v1.3.9` (All Go `-race` Unit + 60-pps Sims Passing!)
 Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnetengine.so`.
 * `go-engine/raw_udp.go` — **Fast-Path Raw IPv4 UDP NAT Relay + MTU Fragmentation:** Bypasses `gVisor` for standard non-fragmented IPv4 UDP gameplay traffic (`256KB` OS socket buffers, RFC-exact IPv4 & UDP checksums, clean `>MTU` IPv4 reply fragmentation, and `wg.Wait()` clean shutdown). `Normal` baseline = `+0ms`.
 * `go-engine/main.go` — Control socket server (`250ms` stats tick, lock-free `BroadcastStatsNow` snapshot).
 * `go-engine/impairment.go` — Core packet shaper, controller & real-time telemetry:
-  * **`v1.3.8` Epoch-Guarded Flush (`SubmitWithEpoch`, `FlushHeldEpoch`, `FlushHeldOrphanEpoch`, `FlushNowEpoch`):** Permanently eliminated the `v1.3.7` `+262ms` trapped-packet bug (proven live in Comments `#75`–`#78`!).
-  * **CRITICAL `v1.3.3` vs `v1.3.0` JITTER DIFFERENCE (PROVEN VIA GIT AUDIT!):** Original `Pack v8 #7` (`v1.3.0`/`v1.3.1`) used symmetric `nextPulseDurLocked(75, 30)` = **`45..105ms`** ON (avg `75ms`). Starting in `v1.3.3`, `nextPulseOnDurLocked` changed to asymmetric **`60..105ms`** (avg `82.5ms`, chopping off `45..59ms`). Add `symmetricOnJitter: true` in `v1.3.9` to restore TRUE 1-to-1 `Pack v8 #7`!
+  * **`v1.3.9` `SymmetricOnJitter` (`Config.SymmetricOnJitter`):** Restores TRUE 1-to-1 original `v1.3.0` `Pack v8 #7` symmetric `45..105ms` ON jitter (`nextPulseOnDurLocked` routes to `nextPulseDurLocked` when true, avoiding `v1.3.3`'s asymmetric `60..105ms` chop!).
+  * **`v1.3.9` `v8_v15_fusion` MorphStyle:** Pure `+0ms avg / +0ms pk` 3-phase anti-fade morph (`6–10s`, ALL UDP, symmetric, zero hold/reverse): `M1` TRUE `v8 #7` (`75/165 ± 30ms`) <-> `M2` Tight V8 (`70/158 ± 24ms`) <-> `M3` Symmetric Double-Tap (`72/48/78/295 ± 20ms`).
+  * **`v1.3.9` Privacy-Safe Exact Byte X-Ray (`udpExactSizes [257]atomic.Uint64`, `formatTopExactSizes(8)`):** Lock-free exact byte-size histogram (0..255B + `256+B` overflow) reporting `TopUpByteSizes` & `TopDownByteSizes` with ZERO IPs, ZERO ports, and ZERO payloads!
+  * **`v1.3.8` Epoch-Guarded Flush (`SubmitWithEpoch`, `FlushHeldEpoch`, `FlushHeldOrphanEpoch`, `FlushNowEpoch`):** Permanently eliminated the `v1.3.7` `+262ms` trapped-packet bug (proven live in Comments `#75`–`#79`!).
   * **PERMANENT BAN ON HOLDING/REVERSING `>130B` (`Comment #78` PROOF!):** Holding `>130B` (`maxPacketBytes = 0` + `splitHoldMinBytes = 85` + `flushReverse = true`) jailed Team B's Reload/action/shooting packets for `+148–184ms` (`~330ms` effective lag!) and broke Reload taps while drops collapsed to `24–25%` during gunfights (`<60B` falls to `42–46%` in combat!). **NEVER hold/reverse `>130B` again!**
   * **`splitFirstFast` (PROVEN WEAK IN PACK v19 `#5` — DO NOT USE!)** and **`ServerAdaptive` (OFF! Keep `false`!)**.
-* `go-engine/impairment_test.go` — Full Go `-race` unit & 60-pps real traffic simulation suite.
+* `go-engine/impairment_test.go` — Full Go `-race` unit & 60-pps real traffic simulation suite (including `TestSymmetricOnJitterMatchesV130`, `TestExactByteSizeXRayPrivacySafe`, and `TestSimulatePackV21AllNinePresetsReal60Pps`!).
 
 ### B. Android App, Privacy-Safe Telemetry, Auto-Updater & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
 * `update/AppUpdater.kt` — Built-in **1-tap In-App APK Auto-Updater** (`releases/latest.json` → `GameNetQA-arm64.apk`) + **1-tap Cloud `Pull AI Profiles`** (`releases/ai_profiles.json`, cache-busted!).
-* `model/SimModels.kt` — `ImpairmentConfig`, `EngineStats`, and `SimPresets.BUILT_IN` (Quick Dock IDs preserved: `smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump` — NOT limited to 7 presets!).
-* `model/SimPrefs.kt` — Auto-clears stale cached cloud packs pulled on older APK `versionCode`s + stores `overlayScale` (`0.70f..1.40f`).
-* `overlay/FloatingOverlayManager.kt` — Floating Field Pill & Stream Deck overlay (`renderStats`, `buildFieldPillView`, `buildStreamDeckView`).
-* `model/QaSessionRecorder.kt` — Privacy-Locked 10s Forensic Slices (`Srv #1..#12`, zero real IPs/ports, fixed Normal drop-bleed & `0%`-drop marker bug).
-* `vpn/FieldNetVpnService.kt` — `lifecycleLock` + `startGen` + `sockSeq` + `waitForToken` timeout + 60s Auto-Send dedup.
-* `app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt` — Full Kotlin unit tests passing with zero warnings.
+* `model/SimModels.kt` — `ImpairmentConfig` (with `symmetricOnJitter`), `EngineStats` (with `topUpByteSizes` / `topDownByteSizes`), and `SimPresets.BUILT_IN` (**9-preset Pack v21**, Quick Dock IDs preserved: `smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump` — NOT limited to 7 presets!).
+* `model/SimPrefs.kt` — Auto-clears stale cached cloud packs pulled on older APK `versionCode`s + stores `overlayScale` (`0.85f..1.35f` slider inside overlay & app).
+* `overlay/FloatingOverlayManager.kt` — Floating Field Pill & Stream Deck overlay: **`v1.3.9` in-overlay Button Size adjuster** (SeekBar + `−`/`+` inside Field Pill dropdown with `keepDrawerOpen`, plus `A-`/`A+` on Stream Deck header, 100% isolated from presets!) AND **`#1..#9` preset number badges** (`#8 EXACT V8 #7` when ON, `NORMAL (#8)` when OFF!).
+* `model/QaSessionRecorder.kt` — Privacy-Locked 10s Forensic Slices (`Srv #1..#12`, zero real IPs/ports, fixed Normal drop-bleed & `0%`-drop marker bug) + **`v1.3.9` Exact Byte X-Ray line** (`Exact Byte X-Ray: Up [...] | Down [...]`).
+* `vpn/FieldNetVpnService.kt` — `lifecycleLock` + `startGen` + `sockSeq` + `waitForToken` timeout + 60s Auto-Send dedup + `Built-in Pack v21` fallback label.
+* `app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt` — Full Kotlin unit tests (9-preset Pack v21, `symmetricOnJitter`, Exact Byte X-Ray, and permanent `>130B` reverse-jail guard test!).
 
 ---
 
-## 4. Approved Next Build Blueprint (`v1.3.9`, build 14 + Pack v21 — Build ONLY After User Green Light!)
+## 4. Shipped in `v1.3.9` (build 14) + Pack v21 & Next Deferred Phase
 
-1. **Overlay Live Size Adjuster (Inside the Floating Overlay):** Add the exact same `0.70×–1.40×` scale adjuster right inside the floating overlay menu (reads/writes `prefs.setOverlayScale`, calls `show(currentStyle, lastStats)` + `onOverlayPrefsChanged()`, 100% isolated from preset configs!).
-2. **Clear Preset Number (`#1..#N`) Right on the Active Overlay Pill & Dock Header:** Show `#7 • ...` when ON and `NORMAL • Next #7` when OFF so testers always know at a glance which exact preset number is active!
-3. **Built-In Privacy-Safe Exact Byte-Size Fingerprinter + 1-Second Fight Snapshots:**
-   * Zero IPs, zero ports, zero payloads — logs exact top UDP upload/download byte sizes + pps (e.g. `46B: 28/s, 51B: 5/s, 96B: 12/s, 148B: 3/s`) AND captures 1-second rolling snapshots around every `Worked` / `Melted` mark!
-4. **TRUE Restored Old Winners + New `+0ms` Fusion (NO 7-Preset Cap — 8–10 Presets Allowed!):**
-   * Add `symmetricOnJitter: bool` in Go `Config` so **`TRUE Original Pack v8 #7`** (`75/165 ± 30ms` ALL UDP, symmetric `45..105ms`, `+0ms` ping) matches `v1.3.0` 1-to-1!
-   * Keep **`Locked 1.22× Pack v15 #6`** (`93–139ms` holes FIXED `serverAdaptive=false`, `<=130B`, `+0ms`), **`Exact Pack v14 #4`** (`Classic Morph <=130B`), and **`Pack v18 #7`** (`Split Morph <=130B`, `34ms` tail) permanently in the pack alongside new **`+0ms` `v8+v15` Fusion** & fresh ideas!
+* **SHIPPED & LIVE in `v1.3.9` + Pack v21:**
+  1. In-overlay Button Size adjuster (`85%–135%`) inside Field Pill dropdown & `A-`/`A+` on Stream Deck (zero impact on preset configs).
+  2. `#1..#9` preset number badges right on the active Field Pill, Stream Deck header, and `NORMAL (#N)` status.
+  3. Built-in Privacy-Safe Exact Byte X-Ray (`TopUpByteSizes` / `TopDownByteSizes` — zero IPs/ports/payloads!).
+  4. All 4 exact proven winners permanently restored & kept (`#8` TRUE `v1.3.0` symmetric `Pack v8 #7`, `#7` Locked `1.22×` `Pack v15 #6`, `#4` `Pack v18 #7` `34ms` tail `<=130B`, `#3` `Pack v14 #4` Classic Morph) + new `#9` `+0ms` `V8+V15 Fusion` + `#6` `Tight V8 70/154` + `#5` `Tight Pure-0ms` + `#2` `v15 1.00x Control` + `#1` `Safe <85B DTap`.
+* **NEXT (Wait for Live Comment `#80+` Reports Before Changing Presets!):**
+  * Use live `v1.3.9` **Exact Byte X-Ray** data (plus optional future 1-second fight snapshots / "unbroken benchmark" byte-size study deferred by user) to map exact Movement vs. Shooting vs. Reload packet sizes and hunt down any remaining fade/inconsistency!
 
 ---
 

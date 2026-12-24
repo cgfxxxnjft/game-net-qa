@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/rand"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,7 +44,8 @@ type Config struct {
 	PulseOnMs         int64   `json:"pulseOnMs"`         // >0 = repeating pulse ON duration in ms (hands-free mini-hitch loop)
 	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
 	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
-	LayerPulseOnBase       bool    `json:"layerPulseOnBase"`       // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
+	SymmetricOnJitter bool    `json:"symmetricOnJitter"` // When true, ON pulses use true original v1.3.0 symmetric +/-jitterMs (e.g. 75+/-30 = 45..105ms) instead of v1.3.3 asymmetric 80% floor
+	LayerPulseOnBase  bool    `json:"layerPulseOnBase"`  // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
 	DoubleTapOn2Ms         int64   `json:"doubleTapOn2Ms"`         // >0: fires a 2nd asymmetric drop clump right after DoubleTapGapMs (1-2 aim-assist break!)
 	DoubleTapGapMs         int64   `json:"doubleTapGapMs"`         // Tiny glimpse (e.g. 45-55ms) between 1st and 2nd drop clumps in Double-Tap mode
 	CombatSurgeMode        bool    `json:"combatSurgeMode"`        // 2-Gear Auto-Adaptive engine: stealth ~15% cruise walking -> instant full Double-Tap Surge in gunfights!
@@ -51,7 +53,7 @@ type Config struct {
 	CruiseOffMs            int64   `json:"cruiseOffMs"`            // Gear 1 (walking) spaced gap in ms (default 430ms -> ~15% stealth loss, never 0% naked!)
 	SurgeHoldMs            int64   `json:"surgeHoldMs"`            // Gear 2 hold duration after a combat trigger in ms (default 3200ms)
 	MorphMode              bool    `json:"morphMode"`              // Continuously morphs across 3 distinct low-MS anti-adapt regimes (zero 0% cooling!)
-	MorphStyle             string  `json:"morphStyle"`             // "anti_fade_morph", "anti_fade_pulse", "split_morph", "pure0ms_fixed", "pure0ms_max", "pure0ms", "hybrid", or "classic"
+	MorphStyle             string  `json:"morphStyle"`             // "v8_v15_fusion", "anti_fade_morph", "anti_fade_pulse", "split_morph", "pure0ms_fixed", "pure0ms_max", "pure0ms", "hybrid", or "classic"
 	MorphOnScalePct        int     `json:"morphOnScalePct"`        // 0/100 = default; 60..150 = cloud-tunable ON clump % scale for Morph presets (zero APK rebuild!)
 	MorphOffScalePct       int     `json:"morphOffScalePct"`       // 0/100 = default; 60..150 = cloud-tunable OFF gap % scale for Morph presets
 	MorphMinSec            int     `json:"morphMinSec"`            // 0 = default (8s, or 12s classic); 3..30 = min seconds before random morph switch
@@ -103,16 +105,18 @@ type Stats struct {
 	AddedDelayPeakMs   int     `json:"addedDelayPeakMs"`
 	RollingLoss30s     float64 `json:"rollingLoss30s"`
 	RollingLoss60s     float64 `json:"rollingLoss60s"`
-	UdpSizeMicro       uint64  `json:"udpSizeMicro"`   // <42B IP packets (blind count — helps spot ping/ACK sizes)
-	UdpSizeSub52       uint64  `json:"udpSizeSub52"`   // 42..51B IP packets
-	UdpSizeSub60       uint64  `json:"udpSizeSub60"`   // 52..59B IP packets
-	UdpSizeTiny        uint64  `json:"udpSizeTiny"`    // <60B IP packets (sum of Micro+Sub52+Sub60)
-	UdpSizeSmall       uint64  `json:"udpSizeSmall"`   // 60..84B IP packets
-	UdpSizeMed         uint64  `json:"udpSizeMed"`     // 85..130B IP packets
-	UdpSizeLarge       uint64  `json:"udpSizeLarge"`   // >130B IP packets
-	TopUdpPort         int     `json:"topUdpPort"`     // Most active outgoing game UDP dst port (live window)
-	TopUdpPortPkts     uint64  `json:"topUdpPortPkts"` // Packets seen on TopUdpPort
-	TopUdpServer       string  `json:"topUdpServer"`   // Most active live game UDP server ip:port
+	UdpSizeMicro       uint64  `json:"udpSizeMicro"`     // <42B IP packets (blind count — helps spot ping/ACK sizes)
+	UdpSizeSub52       uint64  `json:"udpSizeSub52"`     // 42..51B IP packets
+	UdpSizeSub60       uint64  `json:"udpSizeSub60"`     // 52..59B IP packets
+	UdpSizeTiny        uint64  `json:"udpSizeTiny"`      // <60B IP packets (sum of Micro+Sub52+Sub60)
+	UdpSizeSmall       uint64  `json:"udpSizeSmall"`     // 60..84B IP packets
+	UdpSizeMed         uint64  `json:"udpSizeMed"`       // 85..130B IP packets
+	UdpSizeLarge       uint64  `json:"udpSizeLarge"`     // >130B IP packets
+	TopUpByteSizes     string  `json:"topUpByteSizes"`   // Privacy-safe exact top upload UDP IP byte sizes (zero IPs/ports/payloads!)
+	TopDownByteSizes   string  `json:"topDownByteSizes"` // Privacy-safe exact top download UDP IP byte sizes (zero IPs/ports/payloads!)
+	TopUdpPort         int     `json:"topUdpPort"`       // Most active outgoing game UDP dst port (live window)
+	TopUdpPortPkts     uint64  `json:"topUdpPortPkts"`   // Packets seen on TopUdpPort
+	TopUdpServer       string  `json:"topUdpServer"`     // Most active live game UDP server ip:port
 }
 
 type scheduledPacket struct {
@@ -284,10 +288,11 @@ type ShaperPipe struct {
 	udpSizeMicro atomic.Uint64 // <42B IP
 	udpSizeSub52 atomic.Uint64 // 42..51B IP
 	udpSizeSub60 atomic.Uint64 // 52..59B IP
-	udpSizeTiny  atomic.Uint64 // <60B IP (sum of Micro+Sub52+Sub60)
-	udpSizeSmall atomic.Uint64 // 60..84B IP
-	udpSizeMed   atomic.Uint64 // 85..130B IP
-	udpSizeLarge atomic.Uint64 // >130B IP
+	udpSizeTiny   atomic.Uint64      // <60B IP (sum of Micro+Sub52+Sub60)
+	udpSizeSmall  atomic.Uint64      // 60..84B IP
+	udpSizeMed    atomic.Uint64      // 85..130B IP
+	udpSizeLarge  atomic.Uint64      // >130B IP
+	udpExactSizes [257]atomic.Uint64 // Privacy-safe exact UDP IP byte sizes (0..255B, index 256 = >=256B)
 
 	portMu            sync.Mutex
 	portCounts        map[uint16]uint64
@@ -595,6 +600,11 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 			p.udpSizeMed.Add(1)
 		default:
 			p.udpSizeLarge.Add(1)
+		}
+		if pktLen <= 255 {
+			p.udpExactSizes[pktLen].Add(1)
+		} else {
+			p.udpExactSizes[256].Add(1)
 		}
 		if p.isUpload && udpEp.port > 0 {
 			p.recordUdpEndpoint(udpEp)
@@ -1119,6 +1129,8 @@ type ImpairmentController struct {
 	topUdpPort        int
 	topUdpPortPkts    uint64
 	topUdpServer      string
+	topUpByteSizes    string
+	topDownByteSizes  string
 
 	// Real 30s/60s rolling upload loss tracker (1-second buckets, zero hot-path lock overhead)
 	ringSec           [60]int64
@@ -1233,10 +1245,55 @@ func (c *ImpairmentController) nextPulseDurLocked(baseMs, jitterMs int64) time.D
 	return time.Duration(durMs) * time.Millisecond
 }
 
-// nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3+):
-// Downward shrink is capped at -20% (never weak 25-45ms duds!), while upward punches get FULL +jitterMs
-// (e.g. 75ms +/-30ms swings wildly across 60..105ms — restores unpredictable aim-break punches!).
+// formatTopExactSizes builds a privacy-safe exact UDP IP byte-size fingerprint (e.g. "46B:51% 96B:18% 148B:6%").
+// Contains ZERO IPs, ZERO ports, and ZERO payloads — pure byte counts only.
+func (p *ShaperPipe) formatTopExactSizes(maxItems int) string {
+	var counts [257]uint64
+	var total uint64
+	for i := 0; i < 257; i++ {
+		c := p.udpExactSizes[i].Load()
+		counts[i] = c
+		total += c
+	}
+	if total == 0 || maxItems <= 0 {
+		return ""
+	}
+	var sb strings.Builder
+	for k := 0; k < maxItems; k++ {
+		bestIdx := -1
+		var bestCnt uint64
+		for i := 0; i < 257; i++ {
+			if counts[i] > bestCnt {
+				bestCnt = counts[i]
+				bestIdx = i
+			}
+		}
+		if bestIdx < 0 || bestCnt == 0 {
+			break
+		}
+		pct := (bestCnt*100 + total/2) / total
+		if pct == 0 && k > 0 {
+			break
+		}
+		if sb.Len() > 0 {
+			sb.WriteByte(' ')
+		}
+		if bestIdx == 256 {
+			fmt.Fprintf(&sb, "256+B:%d%%", pct)
+		} else {
+			fmt.Fprintf(&sb, "%dB:%d%%", bestIdx, pct)
+		}
+		counts[bestIdx] = 0
+	}
+	return sb.String()
+}
+
+// nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3+) by default, OR true original v1.3.0
+// SYMMETRIC +/-jitterMs when cfg.SymmetricOnJitter is true (exact 1-to-1 Pack v8 #7 math: 75+/-30 = 45..105ms!).
 func (c *ImpairmentController) nextPulseOnDurLocked(baseMs, jitterMs int64) time.Duration {
+	if c.cfg.SymmetricOnJitter {
+		return c.nextPulseDurLocked(baseMs, jitterMs)
+	}
 	if baseMs <= 0 {
 		return 25 * time.Millisecond
 	}
@@ -1360,6 +1417,41 @@ func morphPhaseConfig(base Config, phase int) Config {
 	}
 
 	switch style {
+	case "v8_v15_fusion":
+		// v1.3.9 V8+V15 Fusion (STRICT +0ms avg / +0ms pk, ZERO held/reversed packets, ZERO >130B reload jail!):
+		// Combines TRUE Pack v8 #7 symmetric ALL-UDP punches with fast 6-10s 3-phase anti-fade morph rotation:
+		//   M1: TRUE Pack v8 #7 (75/165 +/-30ms symmetric 45..105ms ON, ~31.2% ALL UDP, +0ms)
+		//   M2: Tight V8 Symmetric Punch (70/158 +/-24ms symmetric 46..94ms ON, ~30.7% ALL UDP, +0ms)
+		//   M3: Symmetric Double-Tap ALL UDP (72/48/78/295 +/-20ms, ~30.4% ALL UDP, +0ms)
+		eff.SymmetricOnJitter = true
+		eff.SplitHoldMinBytes = 0
+		eff.SplitFirstFast = false
+		eff.FlushReverse = false
+		eff.FlushTailDelayMs = 0
+		eff.LayerPulseOnBase = false
+		eff.BimodalJitter = false
+		eff.JitterMs = 0
+		eff.MaxAddedDelayMs = 0
+		switch phase % 3 {
+		case 0:
+			eff.PulseOnMs = 75
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 165
+			eff.PulseJitterMs = 30
+		case 1:
+			eff.PulseOnMs = 70
+			eff.DoubleTapGapMs = 0
+			eff.DoubleTapOn2Ms = 0
+			eff.PulseOffMs = 158
+			eff.PulseJitterMs = 24
+		default:
+			eff.PulseOnMs = 72
+			eff.DoubleTapGapMs = 48
+			eff.DoubleTapOn2Ms = 78
+			eff.PulseOffMs = 295
+			eff.PulseJitterMs = 20
+		}
 	case "anti_fade_morph":
 		// v1.3.8 True 3-Signature Anti-Fade Morph (100% FIXED, attacks jitter-buffer adaptation directly!):
 		// Rotates randomly every 5-9s across:
@@ -2646,6 +2738,8 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 			c.topUdpPortPkts = portPkts
 			c.topUdpServer = srv
 		}
+		c.topUpByteSizes = c.Upload.formatTopExactSizes(8)
+		c.topDownByteSizes = c.Download.formatTopExactSizes(8)
 
 		uSumUs := c.Upload.delaySumUs.Swap(0)
 		uCount := c.Upload.delayCount.Swap(0)
@@ -2708,6 +2802,8 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	topUdpPort := c.topUdpPort
 	topUdpPortPkts := c.topUdpPortPkts
 	topUdpServer := c.topUdpServer
+	topUpByteSizes := c.topUpByteSizes
+	topDownByteSizes := c.topDownByteSizes
 	rolling30 := c.rollingLoss30s
 	rolling60 := c.rollingLoss60s
 	schedLagMs := c.schedLagPeakMs
@@ -2756,6 +2852,8 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		UdpSizeSmall:       c.Upload.udpSizeSmall.Load(),
 		UdpSizeMed:         c.Upload.udpSizeMed.Load(),
 		UdpSizeLarge:       c.Upload.udpSizeLarge.Load(),
+		TopUpByteSizes:     topUpByteSizes,
+		TopDownByteSizes:   topDownByteSizes,
 		TopUdpPort:         topUdpPort,
 		TopUdpPortPkts:     topUdpPortPkts,
 		TopUdpServer:       topUdpServer,

@@ -53,6 +53,8 @@ data class PresetTelemetryRecord(
     val udpSizeSmall: Long = 0L,
     val udpSizeMed: Long = 0L,
     val udpSizeLarge: Long = 0L,
+    val exactUpByteSizes: String = "",
+    val exactDownByteSizes: String = "",
     val topUdpPort: Int = 0,
     val lastUpdatedMs: Long = 0L
 ) {
@@ -120,6 +122,8 @@ data class PresetTelemetryRecord(
         put("udpSizeSmall", udpSizeSmall)
         put("udpSizeMed", udpSizeMed)
         put("udpSizeLarge", udpSizeLarge)
+        put("exactUpByteSizes", exactUpByteSizes)
+        put("exactDownByteSizes", exactDownByteSizes)
         put("topUdpPort", 0)
         put("lastUpdatedMs", lastUpdatedMs)
     }
@@ -153,6 +157,8 @@ data class PresetTelemetryRecord(
             udpSizeSmall = obj.optLong("udpSizeSmall", 0L),
             udpSizeMed = obj.optLong("udpSizeMed", 0L),
             udpSizeLarge = obj.optLong("udpSizeLarge", 0L),
+            exactUpByteSizes = obj.optString("exactUpByteSizes", ""),
+            exactDownByteSizes = obj.optString("exactDownByteSizes", ""),
             topUdpPort = 0,
             lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
         )
@@ -473,6 +479,8 @@ class QaSessionRecorder(
                 udpSizeSmall = existing.udpSizeSmall + curDSmall,
                 udpSizeMed = existing.udpSizeMed + curDMed,
                 udpSizeLarge = existing.udpSizeLarge + curDLarge,
+                exactUpByteSizes = stats.topUpByteSizes.ifBlank { existing.exactUpByteSizes },
+                exactDownByteSizes = stats.topDownByteSizes.ifBlank { existing.exactDownByteSizes },
                 topUdpPort = 0,
                 lastUpdatedMs = nowMs
             )
@@ -790,6 +798,14 @@ class QaSessionRecorder(
                     ""
                 }
                 sb.appendLine("Traffic X-Ray: <60B $pT% ($sumTiny)$subStr | 60-84B $pS% ($sumSmall) | 85-130B $pM% ($sumMed) | >130B $pL% ($sumLarge)")
+            }
+            val latestUpBytes = records.filter { it.exactUpByteSizes.isNotBlank() }.maxByOrNull { it.lastUpdatedMs }?.exactUpByteSizes.orEmpty()
+            val latestDownBytes = records.filter { it.exactDownByteSizes.isNotBlank() }.maxByOrNull { it.lastUpdatedMs }?.exactDownByteSizes.orEmpty()
+            if (latestUpBytes.isNotBlank() || latestDownBytes.isNotBlank()) {
+                val upPart = if (latestUpBytes.isNotBlank()) "Up [$latestUpBytes]" else ""
+                val dnPart = if (latestDownBytes.isNotBlank()) "Down [$latestDownBytes]" else ""
+                val joined = listOf(upPart, dnPart).filter { it.isNotBlank() }.joinToString(" | ")
+                sb.appendLine("Exact Byte X-Ray: $joined")
             }
 
             if (records.isNotEmpty()) {

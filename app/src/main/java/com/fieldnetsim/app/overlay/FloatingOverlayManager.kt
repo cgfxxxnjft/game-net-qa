@@ -18,6 +18,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import com.fieldnetsim.app.model.EngineStats
@@ -28,6 +29,7 @@ import com.fieldnetsim.app.model.SimPresets
 import com.fieldnetsim.app.model.SimStateBus
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * High-speed Android WindowManager floating overlay supporting:
@@ -36,8 +38,8 @@ import kotlin.math.abs
  *    - Tap Toggle (0ms ACTION_DOWN when locked)
  *    - Push-to-Hold (finger ON = 0ms ON, finger OFF = 0ms Normal — never hijacked by Combo!)
  *    - Click-Through Combo (fires on ACTION_UP only when Accessibility helper is truly active)
- * 3) Lock / Unlock Position right inside the ▾ dropdown menu (and Stream Deck header)
- * 4) Adjustable Opacity & Scale
+ * 3) Lock / Unlock Position & Live Button Size adjuster right inside the ▾ dropdown menu (and Stream Deck header)
+ * 4) Adjustable Opacity & Scale + clear #1..#N preset number right on the active pill/header
  */
 class FloatingOverlayManager(
     private val context: Context,
@@ -65,6 +67,7 @@ class FloatingOverlayManager(
     private var pillDot: View? = null
     private var pillTitle: TextView? = null
     private var pillSub: TextView? = null
+    private var pillChevron: TextView? = null
     private var pillContainer: LinearLayout? = null
     private var presetDrawerContainer: LinearLayout? = null
     private var presetDrawerScroll: ScrollView? = null
@@ -83,7 +86,7 @@ class FloatingOverlayManager(
     private var deckBtnLowUp: TextView? = null
     private var deckBtnDrop: TextView? = null
 
-    fun show(style: OverlayStyle, stats: EngineStats) {
+    fun show(style: OverlayStyle, stats: EngineStats, keepDrawerOpen: Boolean = false) {
         mainHandler.post {
             if (!Settings.canDrawOverlays(context)) return@post
             lastStats = stats
@@ -103,7 +106,7 @@ class FloatingOverlayManager(
             currentScale = desiredScale
             currentPresetSignature = desiredPresetSig
             lastRenderSignature = ""
-            drawerOpen = false
+            drawerOpen = keepDrawerOpen && style == OverlayStyle.FIELD_PILL
             deckCollapsed = false
 
             val params = WindowManager.LayoutParams(
@@ -126,6 +129,10 @@ class FloatingOverlayManager(
             }
             view.alpha = desiredAlpha
             rootView = view
+            if (drawerOpen) {
+                presetDrawerContainer?.visibility = View.VISIBLE
+                pillChevron?.text = "▴"
+            }
             runCatching {
                 wm.addView(view, params)
                 SimStateBus.updateOverlayVisible(true)
@@ -158,6 +165,7 @@ class FloatingOverlayManager(
         pillDot = null
         pillTitle = null
         pillSub = null
+        pillChevron = null
         pillContainer = null
         presetDrawerContainer = null
         presetDrawerScroll = null
@@ -238,6 +246,7 @@ class FloatingOverlayManager(
                 refreshMenuButtons()
             }
         }
+        pillChevron = chevron
         pill.addView(chevron)
 
         attachFastTouchHoldAndDrag(
@@ -398,6 +407,89 @@ class FloatingOverlayManager(
         drawerComboBtn = comboBtn
         drawer.addView(comboBtn)
 
+        // 3b) Live Button Size Adjuster (exact same 85%–135% scale as the app — 100% isolated from presets!)
+        val sizeCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = roundedBg(0xFF1E293B.toInt(), 0xFF22C55E.toInt(), dp(10), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(5)
+            }
+        }
+        val sizePctNow = (currentScale * 100f).roundToInt().coerceIn(85, 135)
+        val sizeHeaderRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val sizeLabel = TextView(context).apply {
+            text = "Button Size: ${sizePctNow}%"
+            setTextColor(0xFF86EFAC.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        fun applyOverlayScalePct(targetPct: Int) {
+            val clamped = targetPct.coerceIn(85, 135)
+            val nextScale = clamped / 100f
+            prefs.setOverlayScale(nextScale)
+            onOverlayPrefsChanged()
+            show(currentStyle, lastStats, keepDrawerOpen = true)
+        }
+        val sizeMinusBtn = TextView(context).apply {
+            text = " − "
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = roundedBg(0xFF0F172A.toInt(), 0xFF475569.toInt(), dp(6), dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(4) }
+            setOnClickListener { applyOverlayScalePct(((prefs.getOverlayScale() * 100f).roundToInt() - 5)) }
+        }
+        val sizePlusBtn = TextView(context).apply {
+            text = " + "
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = roundedBg(0xFF0F172A.toInt(), 0xFF475569.toInt(), dp(6), dp(1))
+            setOnClickListener { applyOverlayScalePct(((prefs.getOverlayScale() * 100f).roundToInt() + 5)) }
+        }
+        sizeHeaderRow.addView(sizeLabel)
+        sizeHeaderRow.addView(sizeMinusBtn)
+        sizeHeaderRow.addView(sizePlusBtn)
+        sizeCard.addView(sizeHeaderRow)
+
+        val sizeSeek = SeekBar(context).apply {
+            max = 50 // 85% .. 135%
+            progress = (sizePctNow - 85).coerceIn(0, 50)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(2) }
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        sizeLabel.text = "Button Size: ${85 + progress}%"
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                    val pct = 85 + (seekBar?.progress ?: (sizePctNow - 85))
+                    applyOverlayScalePct(pct)
+                }
+            })
+        }
+        sizeCard.addView(sizeSeek)
+        drawer.addView(sizeCard)
+
         drawer.addView(View(context).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
                 topMargin = dp(2)
@@ -536,12 +628,37 @@ class FloatingOverlayManager(
         deckStatusText = statusTxt
         header.addView(statusTxt)
 
+        fun bumpDeckScale(deltaPct: Int) {
+            val nextPct = ((prefs.getOverlayScale() * 100f).roundToInt() + deltaPct).coerceIn(85, 135)
+            prefs.setOverlayScale(nextPct / 100f)
+            onOverlayPrefsChanged()
+            show(currentStyle, lastStats)
+        }
+        val deckSmallerBtn = TextView(context).apply {
+            text = "A-"
+            setTextColor(0xFF86EFAC.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            setOnClickListener { bumpDeckScale(-10) }
+        }
+        val deckLargerBtn = TextView(context).apply {
+            text = "A+"
+            setTextColor(0xFF86EFAC.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(5), dp(2), dp(6), dp(2))
+            setOnClickListener { bumpDeckScale(+10) }
+        }
+        header.addView(deckSmallerBtn)
+        header.addView(deckLargerBtn)
+
         val lockBtn = TextView(context).apply {
             text = if (prefs.isOverlayLocked()) "LOCKED" else "DRAG"
             setTextColor(0xFF38BDF8.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(2), dp(6), dp(2))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
             setOnClickListener {
                 prefs.setOverlayLocked(!prefs.isOverlayLocked())
                 refreshMenuButtons()
@@ -815,8 +932,16 @@ class FloatingOverlayManager(
         }
     }
 
+    private fun presetNumberTag(presetId: String): String {
+        if (presetId == "custom") return "CUSTOM"
+        val idx = SimPresets.ALL.indexOfFirst { it.id == presetId }
+        return if (idx >= 0) "#${idx + 1}" else ""
+    }
+
     private fun renderStats(stats: EngineStats) {
         val armed = prefs.getActiveConfigForSelectedPreset()
+        val activeNumTag = presetNumberTag(stats.presetId)
+        val armedNumTag = presetNumberTag(armed.presetId)
         val locked = prefs.isOverlayLocked()
         val holdMode = prefs.isHoldToTrigger()
         val comboOn = prefs.isComboClickThroughEnabled()
@@ -864,12 +989,15 @@ class FloatingOverlayManager(
 
         // v1.3.5 Performance Fix: Skip allocating GradientDrawables & forcing Android SurfaceFlinger redraws
         // over the live game whenever the overlay's visible text/colors have NOT changed!
-        val renderSig = "${currentStyle.id}|${stats.impairmentActive}|${stats.presetId}|${stats.presetName}|" +
-            "${armed.presetName}|$activeColor|$activeSubText|$loss60Int|$locked|$holdMode|$comboReady|$isDangerLoss"
+        val renderSig = "${currentStyle.id}|${stats.impairmentActive}|${stats.presetId}|$activeNumTag|${stats.presetName}|" +
+            "${armed.presetId}|$armedNumTag|${armed.presetName}|$activeColor|$activeSubText|$loss60Int|$locked|$holdMode|$comboReady|$isDangerLoss"
         if (renderSig == lastRenderSignature) {
             return
         }
         lastRenderSignature = renderSig
+
+        val activeLabel = if (activeNumTag.isNotEmpty()) "$activeNumTag ${stats.presetName.uppercase()}" else stats.presetName.uppercase()
+        val armedNumSuffix = if (armedNumTag.isNotEmpty()) " ($armedNumTag)" else ""
 
         if (currentStyle == OverlayStyle.FIELD_PILL) {
             if (stats.impairmentActive) {
@@ -883,8 +1011,8 @@ class FloatingOverlayManager(
                 }
                 pillDot?.background = circleBg(activeColor)
                 pillContainer?.background = roundedBg(fill, activeColor, sdp(24), dp(2))
-                // Always display the real preset name cleanly!
-                pillTitle?.text = stats.presetName.uppercase().take(16)
+                // Always display exact preset number + name cleanly (e.g. "#8 EXACT V8 #7")!
+                pillTitle?.text = activeLabel.take(19)
                 pillSub?.text = activeSubText
                 pillSub?.setTextColor(activeTextColor)
             } else {
@@ -892,16 +1020,17 @@ class FloatingOverlayManager(
                 pillDot?.background = circleBg(normalBorder)
                 pillContainer?.background = roundedBg(0xEB0E1624.toInt(), normalBorder, sdp(24), dp(2))
                 pillTitle?.text = when {
-                    comboReady -> "COMBO • L60:${loss60Int}%"
-                    holdMode && locked -> "HOLD • L60:${loss60Int}%"
-                    else -> "NORMAL • L60:${loss60Int}%"
+                    comboReady -> "COMBO$armedNumSuffix • L60:${loss60Int}%"
+                    holdMode && locked -> "HOLD$armedNumSuffix • L60:${loss60Int}%"
+                    else -> "NORMAL$armedNumSuffix • L60:${loss60Int}%"
                 }
                 val prefix = when {
                     holdMode && !locked -> "UNLOCKED • "
                     locked -> "🔒 "
                     else -> ""
                 }
-                pillSub?.text = "$prefix${armed.presetName.take(16)}"
+                val armedLabel = if (armedNumTag.isNotEmpty()) "$armedNumTag ${armed.presetName}" else armed.presetName
+                pillSub?.text = "$prefix${armedLabel.take(19)}"
                 pillSub?.setTextColor(
                     when {
                         isDangerLoss -> 0xFFFCA5A5.toInt()
@@ -915,15 +1044,15 @@ class FloatingOverlayManager(
             val deckModeTag = if (holdMode) "HOLD" else "TAP"
             when {
                 stats.autoGuardCooling -> {
-                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • COOL (${loss60Int}%)"
+                    deckStatusText?.text = "● ${activeLabel.take(14)} • COOL (${loss60Int}%)"
                     deckStatusText?.setTextColor(0xFF38BDF8.toInt())
                 }
                 stats.impairmentActive -> {
-                    deckStatusText?.text = "● ${stats.presetName.uppercase().take(12)} • ${modeTag}L60:${loss60Int}%"
+                    deckStatusText?.text = "● ${activeLabel.take(14)} • ${modeTag}L60:${loss60Int}%"
                     deckStatusText?.setTextColor(activeColor)
                 }
                 else -> {
-                    deckStatusText?.text = "● DOCK ($deckModeTag) • L60:${loss60Int}%"
+                    deckStatusText?.text = "● NORMAL$armedNumSuffix ($deckModeTag) • L60:${loss60Int}%"
                     deckStatusText?.setTextColor(0xFF22C55E.toInt())
                 }
             }
