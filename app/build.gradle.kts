@@ -29,9 +29,14 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystoreFile = rootProject.file("signing/gamenetqa-release.jks")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
+            val localKeystore = rootProject.file("signing/gamenetqa-release.jks")
+            val projectB64 = file("/home/antigravity/upload/gamenetqa-release-jks.b64.txt")
+            if (!localKeystore.exists() && projectB64.exists()) {
+                localKeystore.parentFile?.mkdirs()
+                localKeystore.writeBytes(java.util.Base64.getMimeDecoder().decode(projectB64.readText().trim()))
+            }
+            if (localKeystore.exists()) {
+                storeFile = localKeystore
                 storePassword = System.getenv("GNQA_KEYSTORE_PASSWORD") ?: "gamenetqa-release-key"
                 keyAlias = System.getenv("GNQA_KEY_ALIAS") ?: "gamenetqa"
                 keyPassword = System.getenv("GNQA_KEY_PASSWORD") ?: "gamenetqa-release-key"
@@ -47,7 +52,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = if (rootProject.file("signing/gamenetqa-release.jks").exists()) {
+            signingConfig = if (
+                rootProject.file("signing/gamenetqa-release.jks").exists() ||
+                file("/home/antigravity/upload/gamenetqa-release-jks.b64.txt").exists()
+            ) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

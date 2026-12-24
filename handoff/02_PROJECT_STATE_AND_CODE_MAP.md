@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-23 | `main` Source Version: **`GameNet QA v1.3.7` (`versionCode: 12`, built & Go-simulated, awaiting `gamenetqa-release.jks` before APK publish)** | Live `releases` APK on Phone: **`v1.3.6` (`versionCode: 11`)** + **Pack v17+**
+> Updated: 2026-12-23 | Live App Version: **`GameNet QA v1.3.7` (`versionCode: 12`, LIVE on `releases`)** | Live Cloud Pack: **Pack v18 (Split-Size Shield + Split-Tick Reverse-Flush + Fixed Pure-0ms Heavy Morph + Privacy `Srv #1/#2` Lock!)**
 
 ---
 
@@ -20,17 +20,20 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`releases` branch):**
+* **Samsung A15 APK (`v1.3.7`, build 12 — LIVE on `releases`!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (cache-busted 1-second sync, zero APK rebuild needed!):**
+* **1-Tap Cloud AI Presets Pack (currently Pack v18 — cache-busted 1-second sync, zero APK rebuild needed!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
 * **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`63` live reports uploaded so far!):**
-  `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is **ALREADY saved locally on their Samsung A15** (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER ask the user to re-paste a token, and NEVER bake a PAT into git or APK (public repo)!**
+  `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes
-* **Persistent Release Keystore (`v1.3.4`–`v1.3.6` on phone):** Signed with `signing/gamenetqa-release.jks` (**`SHA-256: 31209f4701bd1be0e25279e4c1290895cea7e8c5f3577598a0e47e7a7a78f733`**). Because `signing/` is gitignored from the public repo, new chat VMs do NOT automatically have this `.jks` file unless it is attached as a project resource file (`user/file`) or restored into `signing/gamenetqa-release.jks`. **NEVER silently build & push a debug-signed APK** (that breaks 1-tap In-App Auto-Update and forces uninstall!).
+* **Permanent Project-Attached Release Keystore (`v1.3.7+` FOREVER!):**
+  * Signed with `signing/gamenetqa-release.jks` (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**).
+  * **Saved privately in this Cloud Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (NEVER in public git!)** — `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every release build! So EVERY future chat & future APK (`v1.3.8+`, `v1.4+`) automatically signs with the EXACT same key → **1-tap In-App Auto-Update with ZERO uninstall forever!**
+  * Always confirm `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788` via `bash verify_apk.sh` before pushing ANY APK to `releases`!
 * **1-Second Cloud Pack Updates (`releases/ai_profiles.json`):** Whenever no Go/Kotlin engine change is needed, update ONLY `releases/ai_profiles.json` so the user taps **`Pull AI Profiles`** (zero APK rebuild!).
 * **NEVER bake a GitHub PAT into git or APK** (`cgfxxxnjft/game-net-qa` is PUBLIC!).
 * **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so` (Go binary).

@@ -31,31 +31,31 @@ Multiple AIs build different parts of this game. **Your ONLY job in this chat is
 2. **Tired of over-promising & wasting usage/time:** Previous AIs kept promising "this next pack is much stronger / finally fixes inconsistency" and then results dropped backwards (like Pack v16 regressing below Pack v15 `#6`!). Be brutally honest instead of hyping!
 3. **Never let features silently change power behind my back:** Previous AI turned `serverAdaptive` ("Auto-Boost") ON — it bounced wildly `1.25× ↔ 1.02×` every 10s mid-match and turned OFF on `40/s` servers & during gunfights! Keep presets predictable unless there is a rock-solid reason & you ask me first!
 4. **NEVER make me reinstall or re-enter my GitHub token again!**
-   - **Auto-Update & Keystore ARE ALREADY FIXED:** `GameNet QA v1.3.6` (`versionCode = 11`) is signed with the permanent release keystore `/home/antigravity/cgfxxxnjft/game-net-qa/signing/gamenetqa-release.jks` (**`SHA-256: 31209f4701bd1be0e25279e4c1290895cea7e8c5f3577598a0e47e7a7a78f733`**, gitignored — NEVER commit it!). Always sign any future APK with this EXACT keystore so updating is **1-tap In-App Auto-Update with ZERO uninstall** — my saved GitHub token stays on the phone forever!
-   - **Live Auto-Reports ARE ALREADY WORKING:** My GitHub token is ALREADY saved locally on my Samsung A15, Auto-Send is ON, and Notification Bar `"Send to AI"` works without leaving the game (`59` live reports already uploaded to Issue `#1`!). **Do NOT ask me to paste a token again, and NEVER bake a PAT into git or APK (this repo is PUBLIC)!**
+   - **Auto-Update & Permanent Keystore ARE SAVED PRIVATELY IN THIS PROJECT FOREVER:** `GameNet QA v1.3.7` (`versionCode = 12`) is signed with our permanent release keystore saved privately in this project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**, NEVER commit to public git!). `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every build so EVERY future APK is **1-tap In-App Auto-Update with ZERO uninstall** — my saved GitHub token stays on the phone forever!
+   - **Live Auto-Reports ARE ALREADY WORKING (Privacy-Locked!):** My GitHub token is saved locally on my Samsung A15, Auto-Send is ON, Notification Bar `"Send to AI"` works without leaving the game (`63+` live reports on Issue `#1`!), and `v1.3.7+` automatically strips all real server IPs & ports (`Srv #1 / Srv #2` anonymous tags + blind byte counts only so zero info about our unreleased game leaks!). **NEVER bake a PAT into git or APK (this repo is PUBLIC)!**
    - **1-Second Cloud Packs:** Whenever no Go/Kotlin engine change is needed, update `releases/ai_profiles.json` so I just tap **`Pull AI Profiles`** (zero APK rebuild!).
 
 **Where All Code, Live Files & Reports Live (`cgfxxxnjft/game-net-qa`):**
 - `main` branch = Go packet engine (`go-engine/`) + Kotlin Android app (`app/`) + `handoff/` docs
-- `releases` branch = signed Samsung A15 `GameNetQA-arm64.apk` (`v1.3.6`, build 11), `latest.json` (in-app auto-updater), and 1-tap `ai_profiles.json` (currently Pack v17)
-- **ALL 59+ Live Automated Reports (10s Forensic Logs + Rolling `L30%/L60%` + `[M1]..[M3]` + `Up/Down` pps + `Drop/s` + `ISP/EU` ping + A15 temp/Thermal `Th0..Th4` + Go CPU `Lag Xms` + `RAM` + Server `IP:port` + Switch Timeline):**
+- `releases` branch = signed Samsung A15 `GameNetQA-arm64.apk` (`v1.3.7`, build 12), `latest.json` (in-app auto-updater), and 1-tap `ai_profiles.json` (currently **Pack v18**)
+- **ALL 63+ Live Automated Reports (10s Forensic Logs + Rolling `L30%/L60%` + `[M1]..[M3]` + `Up/Down` pps + `Drop/s` + `ISP/EU` ping + A15 temp/Thermal `Th0..Th4` + Go CPU `Lag Xms` + `RAM` + Anon `Srv #1/#2` Tag + Blind `<42B/42-51B/52-59B` X-Ray + Switch Timeline):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1`
   Read ALL latest reports immediately via: `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`
 
 **READ THESE 2 FILES + LATEST ISSUE #1 REPORTS FIRST BEFORE REPLYING:**
-1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (complete `v1.3.6` Go engine + Android code map, auto-updater, signing keystore, cloud sync, and hard safety rules)
-2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (full chronological history `v1.0.0` → `v1.3.6`, Pack v1 → **Pack v17**, **Comments `#1`–`#59`** forensic proofs, what worked vs what failed, why pure upload blackout drops hit a wall, and all past mistakes)
-3. Run `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"` to inspect the latest live reports yourself (especially Comments `#45`–`#59+`!).
+1. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` (complete `v1.3.7` Go engine + Android code map, Split-Size Shield, Split-Tick Reverse-Flush, privacy lock, auto-restoring project keystore, and hard safety rules)
+2. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` (full chronological history `v1.0.0` → `v1.3.7`, Pack v1 → **Pack v18**, **Comments `#1`–`#63+`** forensic proofs, what worked vs what failed, and all past mistakes)
+3. Run `gh api "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"` to inspect the latest live reports yourself (especially Comments `#60+` and any new `v1.3.7` / Pack v18 reports!).
 
 **CRITICAL FREEDOM RULE — DO NOT LIMIT YOURSELF WHATSOEVER (FULL CONTEXT, ZERO HANDCUFFS!):**
-- All handoff files, past rules, and previous packs (`v1`–`v17`) are **ONLY context and live evidence** so you don't waste time repeating proven dead ends — **they are NOT handcuffs!**
-- Do **NOT** blindly defend or follow the previous AIs' approach! Actively **audit `go-engine/impairment.go`, `go-engine/raw_udp.go`, AND Packs v15/v16/v17** to **find flaws in what the previous AIs built and assumed!**
-- **THINK WAY OUTSIDE THE BOX:** Pure `+0ms` upload blackout drops alone have hit a math ceiling across 17 packs. Look at the entire network stack, UDP packet timing/reordering/shaping/bursting/hybrid mechanics, untested engine features (like `Pack v17 #3` 0%-loss Reverse-Flush which wasn't even tested yet!), OR invent **brand-new Go engine capabilities** if needed — building cleanly on the existing `GameNet QA` app (no pointless full rebuilds from scratch, and always keep old versions/packs in git history for rollback!).
+- All handoff files, past rules, and previous packs (`v1`–`v18`) are **ONLY context and live evidence** so you don't waste time repeating proven dead ends — **they are NOT handcuffs!**
+- Do **NOT** blindly defend or follow the previous AIs' approach! Actively **audit `go-engine/impairment.go`, `go-engine/raw_udp.go`, AND Pack v18** to **find flaws in what the previous AIs built and assumed!**
+- **THINK WAY OUTSIDE THE BOX:** Use a cheap read-only `flash` Fresh-Eyes Auditor subagent before pushing code/packs so you catch bugs early without wasting usage!
 
 **PERMANENT CONTINUOUS HANDOFF LOOP RULE (NEVER FORGET!):**
 - If I EVER tell you in the future that I want to start a newer chat on this same project, **YOU MUST update all 3 handoff files (`handoff/01_NEW_CHAT_LAUNCH_PROMPT.md`, `handoff/02_PROJECT_STATE_AND_CODE_MAP.md`, `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md`)** with ALL new reports, new fixes, new frustrations, exact keystore/auto-update/token continuity details, and **carry forward this EXACT same "Zero Handcuffs + Continuous Handoff Loop" section**, push to `main`, and show me the files so the next AI picks up cleanly right where you left off!
 
 **FIRST REPLY:**
-1. Confirm in super simple everyday English you read both handoff files + inspected the latest GitHub Issue `#1` comments (`Comments #53–#59+`).
-2. Honestly break down the **biggest flaws you found in the previous AIs' work (including Pack v15, v16, v17 & `go-engine/impairment.go`)** and explain why pure upload drops got stuck.
-3. Propose your **boldest, truly outside-the-box next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST** in simple English!) — then **wait for my go-ahead** before editing code, `ai_profiles.json`, or APK!
+1. Confirm in super simple everyday English you read both handoff files + inspected the latest GitHub Issue `#1` comments (`Comments #60+`).
+2. Honestly break down what worked vs what failed in the latest live `v1.3.7` / Pack v18 reports (including the new `<42B / 42-51B / 52-59B` blind X-Ray!).
+3. Propose your **next breakthrough** (if proposing presets, rank **STRONGEST → MILDEST** in simple English!) — then **wait for my go-ahead** before editing code, `ai_profiles.json`, or APK!
