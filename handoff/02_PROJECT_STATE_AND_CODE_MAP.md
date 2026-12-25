@@ -73,36 +73,33 @@ Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnet
 
 ---
 
-## 4. Current Status After Comments `#92`–`#95` (`v1.3.10` Live Session) & Active 2-Chat `v1.3.11` Phase
+## 4. Current Status After Comments `#92`–`#95` & Completed Task #1 (`6b5de87`) — Ready for Task #2 (`v1.3.11` + `Pack v24`)
 
-* **What Comments `#92`–`#95` Proved (BRUTALLY HONEST — ALL 5 New Pack v23 Presets Failed!):**
-  1. **ALL 5 new Pack v23 presets (`#10`, `#9`, `#8`, `#7` in `#92`, AND `#6 0%-Loss Bimodal OOO Chaos` for `104s` in `#93`) produced ZERO difference live** (`Up 58–62/s`, `Lag 0ms`, `31.0–32.9°C/Th0` — zero app bugs!).
-  2. **Why `<85B` drops + `52ms` OOO swaps + `#6` `PreserveOrder=false` OOO failed:** PUBG/UE4-style `SavedMove` bundles previous movement states inside every newer packet AND discards late out-of-order sequence numbers! Whenever `PreserveOrder = false` lets a `+0ms` packet jump ahead of a delayed packet, the fast packet already delivers the movement backup and the delayed packet is trashed!
-  3. **TWO Distinct EU Server Tick Tiers Proven (`#92/#93` vs `#94/#95`):**
-     * Fast EU servers (`Srv #1`, `Srv #2`, `38–44/s`): **`Gap D = 27ms` median / `31ms` p95 (`37 Hz`)**.
-     * Slow EU server (`Srv #3` in `#94/#95`, `25–33/s`): **`Gap D = 41ms` median / `44–46ms` p95 (`24 Hz`)** — ~40% wider tick spacing!
-     * Also caught `74–76B` appearing on BOTH Download (`2%`) and Upload (`6–23%` in `#95` Normal slices) — strong candidate for in-game RTT ping echoes!
-  4. **Critical Sensor Blind Spot Caught in `v1.3.10` (`impairment.go:674`):** `Gap U16/24ms` measured packets **entering** `ShaperPipe` from TUN *before* shaping/dropping — NOT packets actually **leaving** onto the wire!
-  5. **Active Task #1 Dispatched to Chat 2 (`handoff/CHAT2_TASK.md` on `main`, `releases` untouched until audited + Astra reviewed):**
-     * Building `go-engine/savedmove_sim_test.go` (first-principles PUBG/UE4 `SavedMove` + adaptive jitter-buffer + `27ms` & `41ms` server/observer tracking simulator) + **4 New Privacy-Safe Wire-Truth Sensors** (`OutU p50/p95/maxHole ms`, per-10s `DnB[...]`, `EchoPing [...]` Down→Up ping-size spotter, and `WireClumps` in 10s logs & `5s Replay`).
+* **Complete `handoff/` Directory Index on `main`:**
+  1. `handoff/01_NEW_CHAT_LAUNCH_PROMPT.md` — Master rules, new-account keystore setup check, short Chat 1 launch prompt, Simple-English & Two-Part Anti-Mistake Gate.
+  2. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` — Complete Go + Kotlin code map (`v1.3.10` live on `releases`, `v1.3.11` Wire-Truth sensors + `savedmove_sim_test.go` already merged on `main` @ `6b5de87`!).
+  3. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` — Full chronological record Pack v1 → v23, Comments `#1`–`#95`, including Section 24 (`#6` `104s` failure, `27ms` vs `41ms` EU server ticks, `38ms` wire-hole collapse proof, `Pack v18 #7`'s `+130ms` reversed first-bullet flaw, `73–77B` ping fast-lane, and `Buffer-Trap` anti-fade design).
+  4. `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` — External first-principles netcode brief (ready whenever user attaches GPT 6.3 Astra's reply).
+  5. `handoff/CHAT2_RESULT.md` — Exact Go `-race` & Gradle test receipts + `SavedMove` `27ms`/`41ms` tables from **completed Task #1 (`6b5de87`)**.
+  6. `handoff/CHAT2_TASK.md` — **READY TO RUN NOW:** Complete strict engineering spec for **Task #2 (`GameNet QA v1.3.11` `versionCode=16` + `Pack v24` 10 presets + 3 sensor fixes + 4 simulator physics fixes + 3 new engine weapons: `73–77B` Ping Fast-Lane, `Buffer-Trap` Bait-and-Ambush + In-Order Shot-First Split-Burst, and `32–55B` Download Tiny-ACK Filter)**.
 
 ---
 
-## 5. Rebuild Commands, Active 2-Chat Git Bridge Architecture, Permanent Anti-Mistake Gate & Hard Safety Rules
+## 5. Rebuild Commands, Quota-Smart 2-Chat Git Bridge & Hard Safety Rules
 
 ```bash
-cd go-engine && go test -v -race -skip "TestSimulatePackV(16|17|18|19|20|21|22)|TestSimulateRestoredClassic" ./... && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libnetengine.so .
+cd go-engine && go test -v -race -skip "TestSimulatePackV(16|17|18|19|20|21|22|23)|TestSimulateRestoredClassic" ./... && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libnetengine.so .
 cd .. && ./gradlew testReleaseUnitTest assembleRelease --no-daemon && bash verify_apk.sh
 ```
 
-* **ACTIVE 2-Chat Git Bridge (`CHAT2_TASK.md` → `CHAT2_RESULT.md`):**
-  * **Chat 1 (Boss / Netcode Strategist / Hostile Auditor — Flagship model):** Stays 100% clean of Gradle/compiler spam, analyzes Issue `#1` reports + GPT 6.3 Astra ideas, writes strict task specs into `handoff/CHAT2_TASK.md` on `main`, pulls Chat 2's commits, and runs the hostile Two-Part Fresh-Eyes `flash` subagent audit before anything ships to `releases`.
-  * **Chat 2 (Task-Only Heavy Coder — opened inside THIS SAME Antigravity Project so `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` is mounted! High thinking, ZERO subagents, ZERO creative detours):** Pulls `main`, executes `handoff/CHAT2_TASK.md` verbatim, writes test outputs & receipts to `handoff/CHAT2_RESULT.md`, pushes to `main` (NEVER `releases` unless `CHAT2_TASK.md` explicitly orders a post-audit release!), and stops.
+* **ACTIVE Quota-Smart 2-Chat Git Bridge (`CHAT2_TASK.md` → `CHAT2_RESULT.md`):**
+  * **Chat 1 (Boss / Netcode Strategist / Hostile Auditor):** Zero Gradle build spam in Chat 1's memory! Dispatches `handoff/CHAT2_TASK.md` to Chat 2, pulls Chat 2's `main` commit (`handoff/CHAT2_RESULT.md` + `handoff/pack_v24_ai_profiles.json` + Go/Kotlin diff), and runs one cheap read-only `flash` Fresh-Eyes subagent checking **Part A (Code/Race/Parity/SHA-256 receipt)** + **Part B (Proven-Winner vs Proven-Failure Kill-Check)**.
+  * **Chat 2 (Task-Only Heavy Coder — opened inside the SAME Antigravity Project so `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` is mounted! High thinking, ZERO subagents):** Executes `handoff/CHAT2_TASK.md` verbatim, compiles & verifies the signed APK (`verify_apk.sh` enforcing `SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871`), pushes to `main` for Chat 1's audit, and — right after Chat 1 approves — copies its already-built signed APK + `latest.json` + `ai_profiles.json` straight to `releases` in 5 seconds (**zero double Gradle build!**).
 
 **Hard Technical & Quality Safety Rules (NEVER VIOLATE):**
 1. **MANDATORY TWO-PART FRESH-EYES AUDIT BEFORE EVERY PUSH TO `releases`:**
-   - **Part A (Code & `SavedMove` Sim Audit):** Verify Go `-race` tests, `SavedMove` `27ms` & `41ms` server tracking disruption metrics, 1-to-1 JSON-vs-Kotlin-vs-Go-sim parity, Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`), `serverAdaptive = false`, and keystore SHA-256 (`6f225e36...230871` via `verify_apk.sh` when APK changes).
-   - **Part B (Proven-Winner vs Proven-Failure Kill-Check — AUTO-REJECT IF IT FAILS!):** Explicitly check every preset against ALL proven winners (`Pack v8 #7`, `Pack v14 #4`, `Pack v15 #6`, `Pack v18 #7`) AND ALL proven failures (`Pack v2, v3, v6, v9, v12, v16, v17, v19, v20, v21 #9, v22 #11, v23 #6-#10`). **NEVER** hold/reverse/swap `>130B`, **NEVER** repeat a proven failure (`SplitFirstFast`, `0ms` same-tick reverse dumps, `>=35%` ALL-UDP bullet-eating drops, `0%` cooling, steady `+120ms` delay, `<85B`-only drops, or `PreserveOrder=false` OOO micro-swaps!), and ALWAYS keep the 4 proven winners clearly labeled in the pack!
-2. **ZERO LIMITS / ZERO DEFEATIST EXCUSES + ALWAYS SIMPLE ENGLISH + TECHNICAL DETAILS:** Never tell the user "physics makes this impossible." Keep all hard technical numbers AND always explain what they mean in super simple everyday English!
+   - **Part A (Code & Sim Audit):** Verify Go `-race` tests, `27ms` & `41ms` server sims, 1-to-1 JSON-vs-Kotlin-vs-Go-sim parity, Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`), `serverAdaptive = false`, and keystore SHA-256 (`6f225e36...230871` via `verify_apk.sh`).
+   - **Part B (Proven-Winner vs Proven-Failure Kill-Check — AUTO-REJECT IF IT FAILS!):** Compare every preset against ALL proven winners (`Pack v8 #7`, `Pack v14 #4`, `Pack v15 #6`, `Pack v18 #7`) AND ALL proven failures (`Pack v2, v3, v6, v9, v12, v16, v17, v19, v20, v21 #9, v22 #11, v23 #6-#10`). **NEVER** hold/reverse/swap `>130B`, **NEVER** repeat `<85B`-only drops or `PreserveOrder=false` OOO micro-swaps, and ALWAYS keep the 4 proven winners clearly labeled!
+2. **ZERO LIMITS / ZERO DEFEATIST EXCUSES + ALWAYS SIMPLE ENGLISH + TECHNICAL DETAILS:** Never say "physics makes this impossible." Keep all hard technical numbers AND always explain what they mean in super simple everyday English!
 3. **NEVER touch `cgfxxxnjft/field-net-sim`**, and **NEVER commit/print any GitHub PAT or `.jks` file** into the public repo.
-4. **ALWAYS simulate every new pack/mechanic in Go at real 60 pps (`SavedMove` + `27ms` & `41ms` servers) BEFORE pushing**, **ALWAYS rank presets STRONGEST → MILDEST in plain everyday English**, and **CONTINUOUSLY update `handoff/01`, `02`, and `03`** at every milestone!
+4. **ALWAYS simulate every new pack/mechanic in Go at real 60 pps (`27ms` & `41ms` servers) BEFORE pushing**, **ALWAYS rank presets STRONGEST → MILDEST in plain everyday English**, and **CONTINUOUSLY update `handoff/01`, `02`, and `03`** at every milestone!
