@@ -123,6 +123,12 @@ type Stats struct {
 	UpGapP95Ms         int     `json:"upGapP95Ms"`       // v1.3.10 Sensor #3: 95th-percentile ms gap between outgoing UDP packets
 	DownGapP50Ms       int     `json:"downGapP50Ms"`     // v1.3.10 Sensor #3: Median ms gap between incoming EU server UDP snapshots
 	DownGapP95Ms       int     `json:"downGapP95Ms"`     // v1.3.10 Sensor #3: 95th-percentile ms gap between incoming EU server UDP snapshots
+	OutUpGapP50Ms      int     `json:"outUpGapP50Ms"`    // v1.3.11 Sensor #4: Post-shaping wire-output median ms gap (Upload)
+	OutUpGapP95Ms      int     `json:"outUpGapP95Ms"`    // v1.3.11 Sensor #4: Post-shaping wire-output p95 ms gap (Upload)
+	OutUpMaxHoleMs     int     `json:"outUpMaxHoleMs"`   // v1.3.11 Sensor #4: Longest real post-shaping all-UDP silence hole in 10s window (<=600ms)
+	OutUpClumpPerSec   float64 `json:"outUpClumpPerSec"` // v1.3.11 Sensor #7: Post-shaping multi-packet burst rate (packets emitted <=4ms after prior packet)
+	TopDownBytes10s    string  `json:"topDownBytes10s"`  // v1.3.11 Sensor #5: Rolling 10s exact top 4 Download UDP byte sizes
+	TopEchoBytes       string  `json:"topEchoBytes"`     // v1.3.11 Sensor #6: Lock-free Down->Up (<=8ms, +/-2B, 32..128B) ping-echo byte size spotter
 	TopUdpPort         int     `json:"topUdpPort"`       // Most active outgoing game UDP dst port (live window)
 	TopUdpPortPkts     uint64  `json:"topUdpPortPkts"`   // Packets seen on TopUdpPort
 	TopUdpServer       string  `json:"topUdpServer"`     // Most active live game UDP server ip:port
@@ -256,6 +262,11 @@ func isTcpPacket(pkt []byte) bool {
 	}
 }
 
+type pingEchoTracker struct {
+	lastDownPacked atomic.Uint64      // (uint64(rxUnixNano) << 8) | uint64(pktLen) for 32..128B download game UDP
+	echoExactSizes [257]atomic.Uint64 // histogram of upload byte sizes echoed within <=8ms and +/-2B of download packet
+}
+
 // ShaperPipe handles one direction (upload or download) with fast zero-overhead passthrough
 // when impairment is OFF, and realistic drop/hold-dump/reverse-flush/wave/loss/bandwidth/latency/jitter when ON.
 type ShaperPipe struct {
@@ -309,6 +320,12 @@ type ShaperPipe struct {
 	inGunfight         atomic.Bool        // true when active gunfight (>=62 pps or >=36% >=85B packets!)
 	lastUdpRxNs        atomic.Int64       // v1.3.10 Sensor #3: timestamp of prior UDP packet for inter-packet gap
 	gapHistMs          [121]atomic.Uint64 // v1.3.10 Sensor #3: 0..119ms + 120ms+ inter-packet gap buckets
+	lastUdpOutNs       atomic.Int64       // v1.3.11 Sensor #4: post-shaping wire-output timestamp of prior emitted UDP packet
+	outGapHistMs       [251]atomic.Uint64 // v1.3.11 Sensor #4: 0..249ms + 250ms+ post-shaping inter-emit gap buckets (<=600ms)
+	outMaxHoleMs       atomic.Int64       // v1.3.11 Sensor #4: max post-shaping inter-emit gap ms in current 10s window (<=600ms)
+	outClumpPkts       atomic.Uint64      // v1.3.11 Sensor #7: cumulative upload game UDP packets emitted <=4ms after prior emitted packet
+	outClumpPktsWin    atomic.Uint64      // v1.3.11 Sensor #7: rolling 10s window clump packets
+	echoTracker        *pingEchoTracker   // v1.3.11 Sensor #6: lock-free Down->Up ping-echo byte size tracker
 	splitOooToggle     atomic.Uint64      // v1.3.10: alternates +0ms vs +SplitOooDelayMs for >=SplitHoldMinBytes
 
 	portMu            sync.Mutex
@@ -420,6 +437,34 @@ func (p *ShaperPipe) recordEmitDelay(enqueuedAt time.Time) {
 	}
 }
 
+func (p *ShaperPipe) emitPacket(pkt []byte) {
+	if p.isUpload && isGameUdpPacket(pkt) {
+		outNs := time.Now().UnixNano()
+		prevOut := p.lastUdpOutNs.Swap(outNs)
+		if prevOut > 0 && outNs >= prevOut {
+			gapMs := (outNs - prevOut) / 1_000_000
+			if gapMs <= 600 {
+				for {
+					cur := p.outMaxHoleMs.Load()
+					if gapMs <= cur || p.outMaxHoleMs.CompareAndSwap(cur, gapMs) {
+						break
+					}
+				}
+				b := gapMs
+				if b > 250 {
+					b = 250
+				}
+				p.outGapHistMs[b].Add(1)
+				if gapMs <= 4 {
+					p.outClumpPkts.Add(1)
+					p.outClumpPktsWin.Add(1)
+				}
+			}
+		}
+	}
+	p.emit(pkt)
+}
+
 // FlushHeld releases packets held in Hold-and-Dump / Keep-Latest / Reverse-Flush / Split-Size Shield mode.
 func (p *ShaperPipe) FlushHeld(keepLatest int, reverse bool, tailDelayMs int) {
 	p.FlushHeldEpoch(keepLatest, reverse, tailDelayMs, 0)
@@ -502,7 +547,7 @@ func (p *ShaperPipe) FlushHeldEpoch(keepLatest int, reverse bool, tailDelayMs in
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(hp.data)))
 		p.recordEmitDelay(hp.enqueuedAt)
-		p.emit(hp.data)
+		p.emitPacket(hp.data)
 	}
 	if wakeHeap {
 		select {
@@ -571,7 +616,7 @@ func (p *ShaperPipe) FlushNowEpoch(maxEpoch uint64) {
 	for _, hp := range flushed {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(hp.data)))
-		p.emit(hp.data)
+		p.emitPacket(hp.data)
 	}
 }
 
@@ -580,7 +625,7 @@ func (p *ShaperPipe) submitSplitOoo(pkt []byte, pktLen int, splitOooMs int, now 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 	dMs := splitOooMs
@@ -595,7 +640,7 @@ func (p *ShaperPipe) submitSplitOoo(pkt []byte, pktLen int, splitOooMs int, now 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 	p.seq++
@@ -681,6 +726,24 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.gapHistMs[gapMs].Add(1)
 			}
 		}
+		// v1.3.11 Sensor #6: Lock-free Down->Up (<=8ms, +/-2B, 32..128B) ping-echo byte size spotter.
+		if p.echoTracker != nil && pktLen >= 32 && pktLen <= 128 {
+			if !p.isUpload {
+				p.echoTracker.lastDownPacked.Store((uint64(nowNs) << 8) | uint64(pktLen))
+			} else {
+				packed := p.echoTracker.lastDownPacked.Load()
+				dnLen := int(packed & 0xff)
+				if dnLen >= 32 {
+					const mask56 = (uint64(1) << 56) - 1
+					dnNs := packed >> 8
+					now56 := uint64(nowNs) & mask56
+					diffNs := (now56 - dnNs) & mask56
+					if diffNs <= 8_000_000 && pktLen-dnLen >= -2 && pktLen-dnLen <= 2 {
+						p.echoTracker.echoExactSizes[pktLen].Add(1)
+					}
+				}
+			}
+		}
 		if p.isUpload && udpEp.port > 0 {
 			p.recordUdpEndpoint(udpEp)
 		}
@@ -699,7 +762,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		if !cfg.Enabled || !cfg.UdpOnly || isUdpGame {
 			p.delayCount.Add(1)
 		}
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 
@@ -708,7 +771,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 	if cfg.UdpOnly && !isUdpGame {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 
@@ -718,7 +781,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 
@@ -733,7 +796,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 
@@ -747,7 +810,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.emitPacket(pkt)
 				return
 			}
 			pulsePhaseOn = false
@@ -785,7 +848,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.emitPacket(pkt)
 				return
 			}
 			// v1.3.8 First-Shot Fast-Pass: let the trigger-pull 85-130B bullet fly immediately at +0ms!
@@ -796,7 +859,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.emitPacket(pkt)
 				return
 			}
 			if len(p.heldPackets) >= maxQueuedPackets {
@@ -824,7 +887,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		return
 	}
 
@@ -962,7 +1025,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.emitPacket(pkt)
 		if wakeDup {
 			select {
 			case p.wakeCh <- struct{}{}:
@@ -1120,7 +1183,7 @@ func (p *ShaperPipe) drainLoop() {
 			if !hp.isDup {
 				p.recordEmitDelay(hp.enqueuedAt)
 			}
-			p.emit(hp.data)
+			p.emitPacket(hp.data)
 		}
 
 		if hasNext {
@@ -1192,6 +1255,8 @@ type ImpairmentController struct {
 	cBaseDownBps   float64
 	cBaseSeeded    bool
 
+	echoTracker pingEchoTracker
+
 	Upload   *ShaperPipe
 	Download *ShaperPipe
 
@@ -1230,6 +1295,12 @@ type ImpairmentController struct {
 	upGapP95Ms        int
 	downGapP50Ms      int
 	downGapP95Ms      int
+	outUpGapP50Ms     int
+	outUpGapP95Ms     int
+	outUpMaxHoleMs    int
+	outUpClumpPerSec  float64
+	topDownBytes10s   string
+	topEchoBytes      string
 	lastWinResetAt    time.Time
 	lastMedSeen       uint64
 	lastLargeSeen     uint64
@@ -1243,6 +1314,7 @@ type ImpairmentController struct {
 	ringShoot130      [60]uint64
 	ringLarge         [60]uint64
 	ringDownSeen      [60]uint64
+	ringClump         [60]uint64
 	ringLastUdpSeen   uint64
 	ringLastUdpDrop   uint64
 	ringLastSub52     uint64
@@ -1250,6 +1322,7 @@ type ImpairmentController struct {
 	ringLastShoot130  uint64
 	ringLastLarge     uint64
 	ringLastDownSeen  uint64
+	ringLastClump     uint64
 	rollingLoss30s    float64
 	rollingLoss60s    float64
 	autoGuardHeatCool bool
@@ -1287,6 +1360,8 @@ func NewImpairmentController(emitUp, emitDown func([]byte), onStateChange func()
 	c.serverScalePct.Store(100)
 	c.Upload = NewShaperPipe(true, emitUp)
 	c.Download = NewShaperPipe(false, emitDown)
+	c.Upload.echoTracker = &c.echoTracker
+	c.Download.echoTracker = &c.echoTracker
 	go c.schedWatchdogLoop()
 	return c
 }
@@ -1460,6 +1535,52 @@ func (p *ShaperPipe) consumeGapPercentiles(reset bool) (int, int, uint64) {
 		p95 = p50
 	}
 	return p50, p95, total
+}
+
+// consumeOutGapPercentiles computes privacy-safe post-shaping wire-output p50, p95, and longest silence hole ms (<=600ms).
+func (p *ShaperPipe) consumeOutGapPercentiles(reset bool) (p50 int, p95 int, maxHole int, n uint64) {
+	var counts [251]uint64
+	var total uint64
+	for i := 0; i < 251; i++ {
+		var c uint64
+		if reset {
+			c = p.outGapHistMs[i].Swap(0)
+		} else {
+			c = p.outGapHistMs[i].Load()
+		}
+		counts[i] = c
+		total += c
+	}
+	var mh int64
+	if reset {
+		mh = p.outMaxHoleMs.Swap(0)
+	} else {
+		mh = p.outMaxHoleMs.Load()
+	}
+	if total == 0 {
+		return 0, 0, int(mh), 0
+	}
+	target50 := (total + 1) / 2
+	target95 := (total*95 + 99) / 100
+	var acc uint64
+	p50, p95 = -1, -1
+	for i := 0; i < 251; i++ {
+		acc += counts[i]
+		if p50 < 0 && acc >= target50 {
+			p50 = i
+		}
+		if p95 < 0 && acc >= target95 {
+			p95 = i
+			break
+		}
+	}
+	if p50 < 0 {
+		p50 = 0
+	}
+	if p95 < 0 {
+		p95 = p50
+	}
+	return p50, p95, int(mh), total
 }
 
 // nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3+) by default, OR true original v1.3.0
@@ -2760,6 +2881,7 @@ func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, u
 	shoot130 := c.Upload.udpSizeMed.Load()
 	large := c.Upload.udpSizeLarge.Load()
 	downSeen := c.Download.udpSeenPkts.Load()
+	clumpUp := c.Upload.outClumpPkts.Load()
 
 	sec := now.Unix()
 	slot := int(sec % 60)
@@ -2775,6 +2897,7 @@ func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, u
 		c.ringShoot130[slot] = 0
 		c.ringLarge[slot] = 0
 		c.ringDownSeen[slot] = 0
+		c.ringClump[slot] = 0
 	}
 	if udpUpPkts >= c.ringLastUdpSeen {
 		c.ringUdpSeen[slot] += udpUpPkts - c.ringLastUdpSeen
@@ -2797,6 +2920,9 @@ func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, u
 	if downSeen >= c.ringLastDownSeen {
 		c.ringDownSeen[slot] += downSeen - c.ringLastDownSeen
 	}
+	if clumpUp >= c.ringLastClump {
+		c.ringClump[slot] += clumpUp - c.ringLastClump
+	}
 	c.ringLastUdpSeen = udpUpPkts
 	c.ringLastUdpDrop = droppedUp
 	c.ringLastSub52 = sub52
@@ -2804,6 +2930,7 @@ func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, u
 	c.ringLastShoot130 = shoot130
 	c.ringLastLarge = large
 	c.ringLastDownSeen = downSeen
+	c.ringLastClump = clumpUp
 
 	var seen30, drop30, seen60, drop60 uint64
 	for i := 0; i < 60; i++ {
@@ -2840,7 +2967,7 @@ func (c *ImpairmentController) updateRollingLossLocked(now time.Time) (uint64, u
 }
 
 // formatRecent5sFightLocked builds a compact privacy-safe second-by-second 5s fight replay string
-// (e.g. "-4s 58/18d(51/12/29/8%)dn40 | -3s ...") showing Up pps, Drops, size-band mix (<52/52-84/85-130/>130B), and Down pps.
+// (e.g. "-4s 58/18d(51/12/29/8%)dn40c2 | -3s ...") showing Up pps, Drops, size-band mix (<52/52-84/85-130/>130B), Down pps, and Clump count.
 // Caller MUST hold c.rateMu.
 func (c *ImpairmentController) formatRecent5sFightLocked(sec int64) string {
 	var sb strings.Builder
@@ -2874,8 +3001,8 @@ func (c *ImpairmentController) formatRecent5sFightLocked(sec int64) string {
 			p130 = (c.ringShoot130[slot]*100 + seen/2) / seen
 			pBig = (c.ringLarge[slot]*100 + seen/2) / seen
 		}
-		sb.WriteString(fmt.Sprintf("%d/%dd(%d/%d/%d/%d%%)dn%d",
-			seen, c.ringUdpDrop[slot], p52, p84, p130, pBig, dn))
+		sb.WriteString(fmt.Sprintf("%d/%dd(%d/%d/%d/%d%%)dn%dc%d",
+			seen, c.ringUdpDrop[slot], p52, p84, p130, pBig, dn, c.ringClump[slot]))
 		wrote++
 	}
 	return sb.String()
@@ -3017,22 +3144,44 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		c.topDownByteSizes = c.Download.formatTopExactSizes(8)
 		c.topUpBytesQuiet = c.Upload.formatTopQuietSizes(6)
 		c.topUpBytesFight = c.Upload.formatTopFightSizes(6)
+		c.topEchoBytes = formatTopFromHistogram(&c.echoTracker.echoExactSizes, 4, false)
 
-		// v1.3.10 Sensor #1 & #3: Rolling 10s Exact Byte X-Ray + Up/Down Inter-Packet Gap p50/p95!
-		if now.Sub(c.lastWinResetAt) >= 9500*time.Millisecond {
+		// v1.3.10 Sensor #1/#3 & v1.3.11 Sensor #4/#5/#7: Rolling 10s Exact Byte X-Ray + Pre/Post-Shaping Gap & Clump!
+		winDur := now.Sub(c.lastWinResetAt)
+		if winDur >= 9500*time.Millisecond {
+			winSec := winDur.Seconds()
+			if winSec < 0.5 {
+				winSec = 0.5
+			}
 			c.topUpBytes10s = c.Upload.formatTopWinSizes(4, true)
+			c.topDownBytes10s = c.Download.formatTopWinSizes(4, true)
 			c.upGapP50Ms, c.upGapP95Ms, _ = c.Upload.consumeGapPercentiles(true)
 			c.downGapP50Ms, c.downGapP95Ms, _ = c.Download.consumeGapPercentiles(true)
+			c.outUpGapP50Ms, c.outUpGapP95Ms, c.outUpMaxHoleMs, _ = c.Upload.consumeOutGapPercentiles(true)
+			clumpWin := c.Upload.outClumpPktsWin.Swap(0)
+			c.outUpClumpPerSec = float64(int((float64(clumpWin)/winSec)*10.0+0.5)) / 10.0
 			c.lastWinResetAt = now
 		} else {
 			if w := c.Upload.formatTopWinSizes(4, false); w != "" {
 				c.topUpBytes10s = w
+			}
+			if w := c.Download.formatTopWinSizes(4, false); w != "" {
+				c.topDownBytes10s = w
 			}
 			if p50, p95, n := c.Upload.consumeGapPercentiles(false); n >= 5 {
 				c.upGapP50Ms, c.upGapP95Ms = p50, p95
 			}
 			if p50, p95, n := c.Download.consumeGapPercentiles(false); n >= 5 {
 				c.downGapP50Ms, c.downGapP95Ms = p50, p95
+			}
+			if p50, p95, mh, n := c.Upload.consumeOutGapPercentiles(false); n >= 5 {
+				c.outUpGapP50Ms, c.outUpGapP95Ms, c.outUpMaxHoleMs = p50, p95, mh
+			} else if mh > c.outUpMaxHoleMs {
+				c.outUpMaxHoleMs = mh
+			}
+			if winSec := winDur.Seconds(); winSec >= 0.45 {
+				clumpWin := c.Upload.outClumpPktsWin.Load()
+				c.outUpClumpPerSec = float64(int((float64(clumpWin)/winSec)*10.0+0.5)) / 10.0
 			}
 		}
 
@@ -3107,6 +3256,12 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	upGapP95Ms := c.upGapP95Ms
 	downGapP50Ms := c.downGapP50Ms
 	downGapP95Ms := c.downGapP95Ms
+	outUpGapP50Ms := c.outUpGapP50Ms
+	outUpGapP95Ms := c.outUpGapP95Ms
+	outUpMaxHoleMs := c.outUpMaxHoleMs
+	outUpClumpPerSec := c.outUpClumpPerSec
+	topDownBytes10s := c.topDownBytes10s
+	topEchoBytes := c.topEchoBytes
 	rolling30 := c.rollingLoss30s
 	rolling60 := c.rollingLoss60s
 	schedLagMs := c.schedLagPeakMs
@@ -3165,6 +3320,12 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		UpGapP95Ms:         upGapP95Ms,
 		DownGapP50Ms:       downGapP50Ms,
 		DownGapP95Ms:       downGapP95Ms,
+		OutUpGapP50Ms:      outUpGapP50Ms,
+		OutUpGapP95Ms:      outUpGapP95Ms,
+		OutUpMaxHoleMs:     outUpMaxHoleMs,
+		OutUpClumpPerSec:   outUpClumpPerSec,
+		TopDownBytes10s:    topDownBytes10s,
+		TopEchoBytes:       topEchoBytes,
 		TopUdpPort:         topUdpPort,
 		TopUdpPortPkts:     topUdpPortPkts,
 		TopUdpServer:       topUdpServer,

@@ -57,6 +57,7 @@ data class PresetTelemetryRecord(
     val exactDownByteSizes: String = "",
     val quietUpByteSizes: String = "",
     val fightUpByteSizes: String = "",
+    val echoByteSizes: String = "",
     val topUdpPort: Int = 0,
     val lastUpdatedMs: Long = 0L
 ) {
@@ -128,6 +129,7 @@ data class PresetTelemetryRecord(
         put("exactDownByteSizes", exactDownByteSizes)
         put("quietUpByteSizes", quietUpByteSizes)
         put("fightUpByteSizes", fightUpByteSizes)
+        put("echoByteSizes", echoByteSizes)
         put("topUdpPort", 0)
         put("lastUpdatedMs", lastUpdatedMs)
     }
@@ -165,6 +167,7 @@ data class PresetTelemetryRecord(
             exactDownByteSizes = obj.optString("exactDownByteSizes", ""),
             quietUpByteSizes = obj.optString("quietUpByteSizes", ""),
             fightUpByteSizes = obj.optString("fightUpByteSizes", ""),
+            echoByteSizes = obj.optString("echoByteSizes", ""),
             topUdpPort = 0,
             lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
         )
@@ -249,6 +252,11 @@ data class ForensicEntry(
     val upGapP95Ms: Int = 0,
     val downGapP50Ms: Int = 0,
     val downGapP95Ms: Int = 0,
+    val outUpGapP50Ms: Int = 0,
+    val outUpGapP95Ms: Int = 0,
+    val outUpMaxHoleMs: Int = 0,
+    val outUpClumpPerSec: Double = 0.0,
+    val topDownBytes10s: String = "",
     val recent5sFight: String = ""
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -279,6 +287,11 @@ data class ForensicEntry(
         put("upGapP95Ms", upGapP95Ms)
         put("downGapP50Ms", downGapP50Ms)
         put("downGapP95Ms", downGapP95Ms)
+        put("outUpGapP50Ms", outUpGapP50Ms)
+        put("outUpGapP95Ms", outUpGapP95Ms)
+        put("outUpMaxHoleMs", outUpMaxHoleMs)
+        put("outUpClumpPerSec", outUpClumpPerSec)
+        put("topDownBytes10s", topDownBytes10s)
         put("recent5sFight", recent5sFight)
     }
 
@@ -311,6 +324,11 @@ data class ForensicEntry(
             upGapP95Ms = obj.optInt("upGapP95Ms", 0),
             downGapP50Ms = obj.optInt("downGapP50Ms", 0),
             downGapP95Ms = obj.optInt("downGapP95Ms", 0),
+            outUpGapP50Ms = obj.optInt("outUpGapP50Ms", 0),
+            outUpGapP95Ms = obj.optInt("outUpGapP95Ms", 0),
+            outUpMaxHoleMs = obj.optInt("outUpMaxHoleMs", 0),
+            outUpClumpPerSec = obj.optDouble("outUpClumpPerSec", 0.0),
+            topDownBytes10s = obj.optString("topDownBytes10s", ""),
             recent5sFight = obj.optString("recent5sFight", "")
         )
     }
@@ -507,6 +525,7 @@ class QaSessionRecorder(
                 exactDownByteSizes = stats.topDownByteSizes.ifBlank { existing.exactDownByteSizes },
                 quietUpByteSizes = stats.topUpBytesQuiet.ifBlank { existing.quietUpByteSizes },
                 fightUpByteSizes = stats.topUpBytesFight.ifBlank { existing.fightUpByteSizes },
+                echoByteSizes = stats.topEchoBytes.ifBlank { existing.echoByteSizes },
                 topUdpPort = 0,
                 lastUpdatedMs = nowMs
             )
@@ -595,7 +614,12 @@ class QaSessionRecorder(
                             upGapP50Ms = stats.upGapP50Ms,
                             upGapP95Ms = stats.upGapP95Ms,
                             downGapP50Ms = stats.downGapP50Ms,
-                            downGapP95Ms = stats.downGapP95Ms
+                            downGapP95Ms = stats.downGapP95Ms,
+                            outUpGapP50Ms = stats.outUpGapP50Ms,
+                            outUpGapP95Ms = stats.outUpGapP95Ms,
+                            outUpMaxHoleMs = stats.outUpMaxHoleMs,
+                            outUpClumpPerSec = stats.outUpClumpPerSec,
+                            topDownBytes10s = stats.topDownBytes10s
                         )
                     )
                 }
@@ -665,6 +689,11 @@ class QaSessionRecorder(
                     upGapP95Ms = stats.upGapP95Ms,
                     downGapP50Ms = stats.downGapP50Ms,
                     downGapP95Ms = stats.downGapP95Ms,
+                    outUpGapP50Ms = stats.outUpGapP50Ms,
+                    outUpGapP95Ms = stats.outUpGapP95Ms,
+                    outUpMaxHoleMs = stats.outUpMaxHoleMs,
+                    outUpClumpPerSec = stats.outUpClumpPerSec,
+                    topDownBytes10s = stats.topDownBytes10s,
                     recent5sFight = stats.recent5sFight
                 )
             )
@@ -852,6 +881,10 @@ class QaSessionRecorder(
                 val joined = listOf(qPart, fPart).filter { it.isNotBlank() }.joinToString(" | ")
                 sb.appendLine("Quiet vs Fight Bytes: $joined")
             }
+            val latestEchoBytes = records.filter { it.echoByteSizes.isNotBlank() }.maxByOrNull { it.lastUpdatedMs }?.echoByteSizes.orEmpty()
+            if (latestEchoBytes.isNotBlank()) {
+                sb.appendLine("Echo Ping Bytes: [$latestEchoBytes]")
+            }
 
             if (records.isNotEmpty()) {
                 sb.appendLine()
@@ -874,7 +907,7 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Gap / TopB / Anon Server Tag)
+            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Gap / OutU / TopB / DnB / Anon Server Tag)
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
                 sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Gap / TopB / Srv Tag) ---")
@@ -933,11 +966,18 @@ class QaSessionRecorder(
                     } else {
                         ""
                     }
+                    val outGapPart = if (f.outUpGapP50Ms > 0 || f.outUpMaxHoleMs > 0 || f.outUpClumpPerSec > 0.0) {
+                        val clumpPart = if (f.outUpClumpPerSec > 0.0) " Clump ${f.outUpClumpPerSec}/s" else ""
+                        " | OutU ${f.outUpGapP50Ms}/${f.outUpGapP95Ms}(max ${f.outUpMaxHoleMs})ms$clumpPart"
+                    } else {
+                        ""
+                    }
                     val topBPart = if (f.topUpBytes10s.isNotBlank()) " | TopB[${f.topUpBytes10s}]" else ""
+                    val dnBPart = if (f.topDownBytes10s.isNotBlank()) " | DnB[${f.topDownBytes10s}]" else ""
                     val safeSrv = sanitizeServerTag(f.serverEndpoint)
                     val srvPart = if (safeSrv.isNotBlank()) " | Srv $safeSrv" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$topBPart$srvPart"
+                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$outGapPart$topBPart$dnBPart$srvPart"
                     )
                     if (f.recent5sFight.isNotBlank()) {
                         sb.appendLine("   5s Replay: ${f.recent5sFight}")

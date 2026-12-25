@@ -561,6 +561,72 @@ class SimModelsTest {
     }
 
     @Test
+    fun v1311WireTruthSensorsParsePersistAndRenderCleanly() {
+        val raw = """
+            {
+              "running": true,
+              "impairmentActive": true,
+              "presetId": "all_traffic_195",
+              "presetName": "<85B Hole+Swap ★",
+              "packetsUp": 100,
+              "packetsDown": 100,
+              "udpUpPps": 60.0,
+              "downUdpPps": 37.0,
+              "udpSizeTiny": 55,
+              "udpSizeMed": 35,
+              "udpSizeLarge": 10,
+              "topUpByteSizes": "45B:48% 93B:18%",
+              "topDownByteSizes": "256+B:45% 75B:12%",
+              "topUpBytesQuiet": "45B:61% 81B:15%",
+              "topUpBytesFight": "93B:42% 45B:31%",
+              "topUpBytes10s": "45B:45% 93B:29%",
+              "recent5sFight": "-1s 62/14d(44/12/36/8%)dn37c4 | 0s 60/12d(46/12/34/8%)dn38c6",
+              "upGapP50Ms": 16,
+              "upGapP95Ms": 22,
+              "downGapP50Ms": 27,
+              "downGapP95Ms": 41,
+              "outUpGapP50Ms": 17,
+              "outUpGapP95Ms": 96,
+              "outUpMaxHoleMs": 118,
+              "outUpClumpPerSec": 12.4,
+              "topDownBytes10s": "256+B:42% 75B:18% 42B:14%",
+              "topEchoBytes": "75B:88% 74B:12%",
+              "topUdpServer": "162.62.60.25:10687"
+            }
+        """.trimIndent()
+        val s1 = EngineStats.fromJson(JSONObject(raw))
+        assertEquals(17, s1.outUpGapP50Ms)
+        assertEquals(96, s1.outUpGapP95Ms)
+        assertEquals(118, s1.outUpMaxHoleMs)
+        assertEquals(12.4, s1.outUpClumpPerSec, 0.01)
+        assertEquals("256+B:42% 75B:18% 42B:14%", s1.topDownBytes10s)
+        assertEquals("75B:88% 74B:12%", s1.topEchoBytes)
+
+        val recorder = QaSessionRecorder()
+        val health = LiveDeviceHealth(localPingMs = 28, euPingMs = 141, tempC = 30.8, thermalStatus = 0, availRamMb = 900)
+        recorder.onStatsSample(s1, 1_000L, health)
+        val recs = recorder.onStatsSample(s1.copy(packetsUp = 700), 12_000L, health)
+        val forensics = recorder.recordMarker("WORKED", s1, health, 13_000L)
+
+        // Verify encode/decode JSON persistence round-trips all v1.3.11 fields!
+        val rtRecs = QaSessionRecorder.decodeRecords(QaSessionRecorder.encodeRecords(recs))
+        val rtForensics = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
+        assertEquals("75B:88% 74B:12%", rtRecs.first().echoByteSizes)
+        assertEquals(17, rtForensics.last().outUpGapP50Ms)
+        assertEquals(96, rtForensics.last().outUpGapP95Ms)
+        assertEquals(118, rtForensics.last().outUpMaxHoleMs)
+        assertEquals(12.4, rtForensics.last().outUpClumpPerSec, 0.01)
+        assertEquals("256+B:42% 75B:18% 42B:14%", rtForensics.last().topDownBytes10s)
+
+        val report = QaSessionRecorder.formatShareableReport(rtRecs, "Pack v23", "Samsung A15", recorder.timelineSnapshot(), rtForensics)
+        assertTrue(report.contains("Echo Ping Bytes: [75B:88% 74B:12%]"))
+        assertTrue(report.contains("OutU 17/96(max 118)ms Clump 12.4/s"))
+        assertTrue(report.contains("DnB[256+B:42% 75B:18% 42B:14%]"))
+        assertFalse("Must never leak IP!", report.contains("162.62.60.25"))
+        assertFalse("Must never leak port!", report.contains("10687"))
+    }
+
+    @Test
     fun formatMsProducesReadableLabels() {
         assertEquals("Stays ON", formatMs(0))
         assertEquals("180ms", formatMs(180))

@@ -4127,5 +4127,143 @@ func TestSimulatePackV23AllTenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestWireTruthSensorsAndPingEchoPrivacySafe(t *testing.T) {
+	// 1. ALL-UDP 115ms blackout hole MUST register OutUpMaxHoleMs >= 95ms!
+	ctrlAll := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrlAll.Stop()
+	ctrlAll.ApplyConfig(Config{
+		Enabled:       true,
+		Blackout:      true,
+		UdpOnly:       true,
+		Direction:     "upload",
+		PreserveOrder: false,
+		PulseOnMs:     115,
+		PulseOffMs:    115,
+		PresetId:      "test_all_hole",
+		PresetName:    "Test ALL Hole",
+	})
+	pkt45 := makeFakeIPv4Packet(17, 50000, 10687, 17) // 45B
+	pkt95 := makeFakeIPv4Packet(17, 50000, 10687, 67) // 95B
+	for i := 0; i < 42; i++ { // ~700ms @ 60pps -> covers >=2 full 115ms ON/OFF cycles
+		cfg, pulse, ep := ctrlAll.GetConfigAndPulseEpoch()
+		if i%2 == 0 {
+			ctrlAll.Upload.SubmitWithEpoch(pkt45, cfg, pulse, ep)
+		} else {
+			ctrlAll.Upload.SubmitWithEpoch(pkt95, cfg, pulse, ep)
+		}
+		time.Sleep(16666 * time.Microsecond)
+	}
+	stAll := ctrlAll.SnapshotStats(true)
+	t.Logf("[WIRE-TRUTH ALL-UDP 115/115] OutU=%d/%d(max=%d)ms Clump=%.1f/s 5s=%q",
+		stAll.OutUpGapP50Ms, stAll.OutUpGapP95Ms, stAll.OutUpMaxHoleMs, stAll.OutUpClumpPerSec, stAll.Recent5sFight)
+	if stAll.OutUpMaxHoleMs < 95 {
+		t.Fatalf("expected ALL-UDP 115ms blackout to produce OutUpMaxHoleMs >= 95ms, got %dms", stAll.OutUpMaxHoleMs)
+	}
+	if !strings.Contains(stAll.Recent5sFight, "dn") || !strings.Contains(stAll.Recent5sFight, "%)") || !strings.Contains(stAll.Recent5sFight, "c") {
+		t.Fatalf("expected Recent5sFight to preserve dn/%%) and include clump cN, got %q", stAll.Recent5sFight)
+	}
+
+	// 2. <85B-only 115ms drop while 95B packets pass every ~33ms -> true wire hole MUST shrink to < 65ms!
+	ctrlSplit := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrlSplit.Stop()
+	ctrlSplit.ApplyConfig(Config{
+		Enabled:        true,
+		Blackout:       true,
+		UdpOnly:        true,
+		MinPacketBytes: 42,
+		MaxPacketBytes: 84,
+		Direction:      "upload",
+		PreserveOrder:  false,
+		PulseOnMs:      115,
+		PulseOffMs:     115,
+		PresetId:       "test_sub85_hole",
+		PresetName:     "Test <85B Hole",
+	})
+	for i := 0; i < 42; i++ { // ~700ms @ 60pps, alternating 45B and 95B (95B every ~33ms!)
+		cfg, pulse, ep := ctrlSplit.GetConfigAndPulseEpoch()
+		if i%2 == 0 {
+			ctrlSplit.Upload.SubmitWithEpoch(pkt45, cfg, pulse, ep)
+		} else {
+			ctrlSplit.Upload.SubmitWithEpoch(pkt95, cfg, pulse, ep)
+		}
+		time.Sleep(16666 * time.Microsecond)
+	}
+	stSplit := ctrlSplit.SnapshotStats(true)
+	t.Logf("[WIRE-TRUTH <85B-ONLY 115/115] OutU=%d/%d(max=%d)ms", stSplit.OutUpGapP50Ms, stSplit.OutUpGapP95Ms, stSplit.OutUpMaxHoleMs)
+	if stSplit.OutUpMaxHoleMs <= 0 || stSplit.OutUpMaxHoleMs >= 65 {
+		t.Fatalf("expected <85B-only drop with 95B every 33ms to honestly shrink OutUpMaxHoleMs to (0, 65)ms, got %dms", stSplit.OutUpMaxHoleMs)
+	}
+
+	// 3. BufferStall holding 4+ packets and flushing at once -> OutUpClumpPerSec > 0!
+	ctrlClump := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrlClump.Stop()
+	ctrlClump.ApplyConfig(Config{
+		Enabled:        true,
+		BufferStall:    true,
+		UdpOnly:        true,
+		MaxPacketBytes: 130,
+		Direction:      "upload",
+		PreserveOrder:  true,
+		PulseOnMs:      90,
+		PulseOffMs:     70,
+		PresetId:       "test_clump",
+		PresetName:     "Test Clump",
+	})
+	for i := 0; i < 36; i++ { // ~600ms @ 60pps -> multiple 5-packet flush bursts
+		cfg, pulse, ep := ctrlClump.GetConfigAndPulseEpoch()
+		ctrlClump.Upload.SubmitWithEpoch(pkt45, cfg, pulse, ep)
+		time.Sleep(16666 * time.Microsecond)
+	}
+	time.Sleep(60 * time.Millisecond)
+	stClump := ctrlClump.SnapshotStats(true)
+	t.Logf("[WIRE-TRUTH CLUMP] OutU=%d/%d(max=%d)ms Clump=%.1f/s 5s=%q",
+		stClump.OutUpGapP50Ms, stClump.OutUpGapP95Ms, stClump.OutUpMaxHoleMs, stClump.OutUpClumpPerSec, stClump.Recent5sFight)
+	if stClump.OutUpClumpPerSec <= 0.0 {
+		t.Fatalf("expected BufferStall burst flush to report OutUpClumpPerSec > 0, got %.1f/s", stClump.OutUpClumpPerSec)
+	}
+
+	// 4. Ping-Echo Sensor (#6) + 10s Download Byte X-Ray (#5) + ZERO IP/port/payload leakage!
+	ctrlEcho := NewImpairmentController(func([]byte) {}, func([]byte) {}, nil)
+	defer ctrlEcho.Stop()
+	ctrlEcho.ApplyConfig(Config{
+		Enabled:    false,
+		UdpOnly:    true,
+		Direction:  "both",
+		PresetId:   "normal",
+		PresetName: "Normal",
+	})
+	dn75 := makeFakeIPv4Packet(17, 10687, 50000, 47)  // 75B Down ping probe
+	up75 := makeFakeIPv4Packet(17, 50000, 10687, 47)  // 75B Up ping echo (3ms later)
+	dn260 := makeFakeIPv4Packet(17, 10687, 50000, 232) // 260B Down world snapshot
+	for i := 0; i < 12; i++ {
+		cfg, pulse, ep := ctrlEcho.GetConfigAndPulseEpoch()
+		ctrlEcho.Download.SubmitWithEpoch(dn75, cfg, pulse, ep)
+		time.Sleep(3 * time.Millisecond)
+		ctrlEcho.Upload.SubmitWithEpoch(up75, cfg, pulse, ep)
+		time.Sleep(25 * time.Millisecond)
+		// Unrelated 45B upload 25ms later must NOT be counted as an echo!
+		ctrlEcho.Upload.SubmitWithEpoch(pkt45, cfg, pulse, ep)
+		ctrlEcho.Download.SubmitWithEpoch(dn260, cfg, pulse, ep)
+		time.Sleep(15 * time.Millisecond)
+	}
+	stEcho := ctrlEcho.SnapshotStats(true)
+	t.Logf("[WIRE-TRUTH ECHO] TopEchoBytes=%q TopDownBytes10s=%q", stEcho.TopEchoBytes, stEcho.TopDownBytes10s)
+	if !strings.Contains(stEcho.TopEchoBytes, "75B:") {
+		t.Fatalf("expected TopEchoBytes to spot 75B ping echo, got %q", stEcho.TopEchoBytes)
+	}
+	if strings.Contains(stEcho.TopEchoBytes, "45B:") {
+		t.Fatalf("expected TopEchoBytes to ignore unrelated 45B packets 25ms later, got %q", stEcho.TopEchoBytes)
+	}
+	if !strings.Contains(stEcho.TopDownBytes10s, "75B:") || !strings.Contains(stEcho.TopDownBytes10s, "256+B:") {
+		t.Fatalf("expected TopDownBytes10s to report 75B and 256+B, got %q", stEcho.TopDownBytes10s)
+	}
+	for _, s := range []string{stEcho.TopEchoBytes, stEcho.TopDownBytes10s, stAll.Recent5sFight} {
+		if strings.Contains(s, "10687") || strings.Contains(s, "50000") || strings.Contains(s, "198.51.100") || strings.Contains(s, "10.0.0") {
+			t.Fatalf("privacy violation: IP/port leaked in sensor string %q", s)
+		}
+	}
+}
+
+
 
 
