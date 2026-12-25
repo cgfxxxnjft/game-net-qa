@@ -149,6 +149,8 @@ class SimModelsTest {
               "upGapP95Ms": 22,
               "downGapP50Ms": 25,
               "downGapP95Ms": 39,
+              "uploadTelemetry": {"inputs": 100, "postGap":{"samples": 99, "p95Us": 32100}},
+              "downloadTelemetry": {"releaseLag": {"samples": 12, "p99Us": 256}},
               "topUdpPort": 10012,
               "topUdpPortPkts": 215,
               "downUdpPps": 28.4,
@@ -156,6 +158,9 @@ class SimModelsTest {
             }
         """.trimIndent()
         val stats = EngineStats.fromJson(JSONObject(raw))
+        assertEquals(32100L, stats.uploadTelemetry.postGap.p95Us)
+        assertEquals(256L, stats.downloadTelemetry.releaseLag.p99Us)
+        assertFalse(stats.toString().contains("18.156.10.22"))
         assertTrue(stats.vpnRunning)
         assertEquals(2, stats.morphPhase)
         assertEquals(100, stats.serverScalePct)
@@ -164,7 +169,6 @@ class SimModelsTest {
         assertEquals(270L, stats.totalPackets)
         assertEquals(58.5, stats.udpUpPps, 0.01)
         assertEquals(28.4, stats.downUdpPps, 0.01)
-        assertEquals("18.156.10.22:10494", stats.topUdpServer)
         assertEquals(76, stats.avgUpPacketBytes)
         assertEquals(64, stats.avgTcpPacketBytes)
         assertEquals(48, stats.addedDelayAvgMs)
@@ -183,7 +187,6 @@ class SimModelsTest {
         assertEquals(22, stats.upGapP95Ms)
         assertEquals(25, stats.downGapP50Ms)
         assertEquals(39, stats.downGapP95Ms)
-        assertEquals(10012, stats.topUdpPort)
     }
 
     @Test
@@ -332,8 +335,6 @@ class SimModelsTest {
             udpSizeSmall = 80,
             udpSizeMed = 10,
             udpSizeLarge = 2,
-            topUdpPort = 10012,
-            topUdpServer = "18.156.10.22:10012"
         )
         val s2 = s1.copy(packetsUp = 160, packetsDown = 160, udpSizeSmall = 140)
         val s3 = s2.copy(
@@ -356,8 +357,6 @@ class SimModelsTest {
             udpSizeSmall = 190,
             udpSizeMed = 22,
             udpSizeLarge = 4,
-            topUdpPort = 10012,
-            topUdpServer = "18.156.10.22:10012"
         )
         val s4 = s3.copy(packetsUp = 280, packetsDown = 260, udpSizeSmall = 240)
         recorder.onStatsSample(s1, 1000L)
@@ -375,7 +374,6 @@ class SimModelsTest {
         assertEquals(120L, classicRec.packetsUp)
         assertEquals(2, classicRec.avgAddedDelayMs)
         assertEquals(24, classicRec.addedDelayPeakMax)
-        assertEquals(0, classicRec.topUdpPort)
 
         val encodedTl = QaSessionRecorder.encodeTimeline(tl)
         val decodedTl = QaSessionRecorder.decodeTimeline(encodedTl)
@@ -393,7 +391,7 @@ class SimModelsTest {
     }
 
     @Test
-    fun qaSessionRecorderAnonymizesServerEndpointsAndCapturesMarkers() {
+    fun qaSessionRecorderOmitsServerEndpointsAndCapturesMarkers() {
         val recorder = QaSessionRecorder()
         val healthMatch1 = LiveDeviceHealth(localPingMs = 28, euPingMs = 148, tempC = 31.4, thermalStatus = 0, availRamMb = 1420)
         val healthMatch2 = LiveDeviceHealth(localPingMs = 31, euPingMs = 152, tempC = 35.8, thermalStatus = 2, availRamMb = 620)
@@ -424,8 +422,6 @@ class SimModelsTest {
             udpSizeSmall = 150,
             udpSizeMed = 240,
             udpSizeLarge = 60,
-            topUdpPort = 10494,
-            topUdpServer = "18.156.10.22:10494"
         )
 
         recorder.onStatsSample(base, 1_000L, healthMatch1)
@@ -443,7 +439,6 @@ class SimModelsTest {
 
         val workedEntry = recorder.recordMarker("WORKED", base, healthMatch1, 35_000L).last()
         assertEquals("WORKED", workedEntry.kind)
-        assertEquals("#1", workedEntry.serverEndpoint)
         assertEquals(28.0, workedEntry.rollingLoss30s, 0.01)
         assertEquals(27.0, workedEntry.rollingLoss60s, 0.01)
         assertEquals(2, workedEntry.morphPhase)
@@ -457,12 +452,10 @@ class SimModelsTest {
             rollingLoss30s = 31.0,
             rollingLoss60s = 28.0,
             schedLagPeakMs = 42,
-            topUdpPort = 10279,
-            topUdpServer = "35.158.99.41:10279"
+            downloadTelemetry = DirectionStats(inputs = 23, originals = 22, pending = 1),
         )
         val meltedEntry = recorder.recordMarker("MELTED", match2Stats, healthMatch2, 95_000L).last()
         assertEquals("MELTED", meltedEntry.kind)
-        assertEquals("#2", meltedEntry.serverEndpoint)
         assertEquals(152, meltedEntry.euPingMs)
         assertEquals(2, meltedEntry.thermalStatus)
         assertEquals(620, meltedEntry.availRamMb)
@@ -475,7 +468,8 @@ class SimModelsTest {
 
         val roundTripped = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
         assertEquals(forensics.size, roundTripped.size)
-        assertEquals("#2", roundTripped.last().serverEndpoint)
+        assertEquals(match2Stats.downloadTelemetry, roundTripped.last().downloadTelemetry)
+        assertFalse(QaSessionRecorder.encodeForensics(roundTripped).contains("serverEndpoint"))
 
         val report = QaSessionRecorder.formatShareableReport(
             records = recorder.snapshot(),
@@ -495,8 +489,7 @@ class SimModelsTest {
         assertTrue(report.contains("35.8C/Th2"))
         assertTrue(report.contains("Lag 42ms"))
         assertTrue(report.contains("RAM 620M"))
-        assertTrue(report.contains("Srv #1"))
-        assertTrue(report.contains("Srv #2"))
+        assertFalse(report.contains("Srv #"))
         assertFalse("Must never leak server 1 IP!", report.contains("18.156.10.22"))
         assertFalse("Must never leak server 2 IP!", report.contains("35.158.99.41"))
         assertFalse("Must never leak server port!", report.contains("10494"))
@@ -545,7 +538,6 @@ class SimModelsTest {
             upGapP95Ms = 24,
             downGapP50Ms = 25,
             downGapP95Ms = 42,
-            topUdpServer = "162.62.60.25:10687"
         )
         recorder.onStatsSample(s1, 1_000L)
         val recs = recorder.onStatsSample(s1.copy(packetsUp = 700), 12_000L)

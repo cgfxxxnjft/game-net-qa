@@ -13,40 +13,40 @@ import (
 
 // Config holds live network impairment parameters updated over control.sock.
 type Config struct {
-	Enabled           bool    `json:"enabled"`
-	Blackout          bool    `json:"blackout"`
-	BufferStall       bool    `json:"bufferStall"`       // Hold packets during stall, then dump them in a burst
-	StallKeepLatest   int     `json:"stallKeepLatest"`   // 0 = dump all held packets; >0 = drop stale middle steps and emit only newest N packets
-	FlushReverse      bool    `json:"flushReverse"`      // When true, BufferStall dumps newest-first (0% loss, prevents server smooth oldest-first replay)
-	FlushTailDelayMs  int     `json:"flushTailDelayMs"`  // >0 with FlushReverse: emit newest immediately on Tick N, delay older held packets by X ms to Tick N+1 (prevents same-tick server re-sort!)
-	SplitHoldMinBytes int     `json:"splitHoldMinBytes"` // >0 with Blackout: drop <SplitHoldMinBytes, HOLD+ReverseFlush SplitHoldMinBytes..MaxPacketBytes (0% loss on shooting packets!)
-	SplitFirstFast    bool    `json:"splitFirstFast"`    // With SplitHoldMinBytes > 0: fast-pass the VERY FIRST >=SplitHoldMinBytes packet in each ON pulse at +0ms (first-bullet protection!), then hold+reverse follow-up packets
-	SplitOooDelayMs   int     `json:"splitOooDelayMs"`   // v1.3.10: >0 with SplitHoldMinBytes > 0: NEVER hold shooting packets for 135ms! Instead 0% drop + alternating packets get +SplitOooDelayMs (cap 60ms) OOO micro-swap!
-	UdpOnly           bool    `json:"udpOnly"`           // Only impair UDP gameplay traffic (keeps TCP heartbeats & DNS clean)
-	MinPacketBytes    int     `json:"minPacketBytes"`    // >0: bypass impairment at +0ms for IP packets smaller than this (keeps tiny ping/ACKs fast)
-	MaxPacketBytes    int     `json:"maxPacketBytes"`    // >0: bypass impairment at +0ms for IP packets larger than this (keeps big gunfire bursts fast)
-	LatencyMs         int     `json:"latencyMs"`         // Base delay in ms (Upload delay in asymmetric mode)
-	JitterMs          int     `json:"jitterMs"`          // Random +/- variation in ms (or spike amplitude in bimodal mode)
-	BimodalJitter     bool    `json:"bimodalJitter"`     // 2-speed fast-vs-spike jitter (eliminates boring bell-curve middle)
-	SpikeProbPercent  float64 `json:"spikeProbPercent"`  // Probability (0..95%) of hitting a spike in bimodal mode (default 35%)
-	WavePeriodMs      int     `json:"wavePeriodMs"`      // >0: continuous oscillating delay wave period in ms (breaks 60Hz velocity prediction at low avg MS)
-	WavePeakMs        int     `json:"wavePeakMs"`        // Peak delay amplitude of oscillating wave in ms
-	WaveShape         string  `json:"waveShape"`         // "sawtooth" (ramp up, sharp drop to 0ms) or "triangle" (smooth up/down)
-	MaxAddedDelayMs   int     `json:"maxAddedDelayMs"`   // 0 = uncapped; >0 = hard cap preventing PreserveOrder ping-ratchet bloat
-	LossPercent       float64 `json:"lossPercent"`       // Packet loss 0..100 (Upload loss in asymmetric mode)
-	BurstCorrelation  float64 `json:"burstCorrelation"`  // Burstiness 0..85 (Gilbert-Elliott correlation)
-	DupPercent        float64 `json:"dupPercent"`        // Packet duplication 0..25%
-	DownBandwidthKbps int     `json:"downBandwidthKbps"` // 0 = unlimited
-	UpBandwidthKbps   int     `json:"upBandwidthKbps"`   // 0 = unlimited
-	QueueBacklogMs    int     `json:"queueBacklogMs"`    // 0 = default 900ms tail-drop cap for bandwidth queue
-	Direction         string  `json:"direction"`         // "both", "upload", "download"
-	PreserveOrder     bool    `json:"preserveOrder"`     // Keep packets in order (clumping) vs allow out-of-order arrival
-	AutoRecoverMs     int64   `json:"autoRecoverMs"`     // 0 = manual, >0 = auto turn off after X ms
-	PulseOnMs         int64   `json:"pulseOnMs"`         // >0 = repeating pulse ON duration in ms (hands-free mini-hitch loop)
-	PulseOffMs        int64   `json:"pulseOffMs"`        // >0 = repeating pulse OFF gap duration in ms
-	PulseJitterMs     int64   `json:"pulseJitterMs"`     // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
-	SymmetricOnJitter bool    `json:"symmetricOnJitter"` // When true, ON pulses use true original v1.3.0 symmetric +/-jitterMs (e.g. 75+/-30 = 45..105ms) instead of v1.3.3 asymmetric 80% floor
-	LayerPulseOnBase  bool    `json:"layerPulseOnBase"`  // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
+	Enabled                bool    `json:"enabled"`
+	Blackout               bool    `json:"blackout"`
+	BufferStall            bool    `json:"bufferStall"`            // Hold packets during stall, then dump them in a burst
+	StallKeepLatest        int     `json:"stallKeepLatest"`        // 0 = dump all held packets; >0 = drop stale middle steps and emit only newest N packets
+	FlushReverse           bool    `json:"flushReverse"`           // When true, BufferStall dumps newest-first (0% loss, prevents server smooth oldest-first replay)
+	FlushTailDelayMs       int     `json:"flushTailDelayMs"`       // >0 with FlushReverse: emit newest immediately on Tick N, delay older held packets by X ms to Tick N+1 (prevents same-tick server re-sort!)
+	SplitHoldMinBytes      int     `json:"splitHoldMinBytes"`      // >0 with Blackout: drop <SplitHoldMinBytes, HOLD+ReverseFlush SplitHoldMinBytes..MaxPacketBytes (0% loss on shooting packets!)
+	SplitFirstFast         bool    `json:"splitFirstFast"`         // With SplitHoldMinBytes > 0: fast-pass the VERY FIRST >=SplitHoldMinBytes packet in each ON pulse at +0ms (first-bullet protection!), then hold+reverse follow-up packets
+	SplitOooDelayMs        int     `json:"splitOooDelayMs"`        // v1.3.10: >0 with SplitHoldMinBytes > 0: NEVER hold shooting packets for 135ms! Instead 0% drop + alternating packets get +SplitOooDelayMs (cap 60ms) OOO micro-swap!
+	UdpOnly                bool    `json:"udpOnly"`                // Only impair UDP gameplay traffic (keeps TCP heartbeats & DNS clean)
+	MinPacketBytes         int     `json:"minPacketBytes"`         // >0: bypass impairment at +0ms for IP packets smaller than this (keeps tiny ping/ACKs fast)
+	MaxPacketBytes         int     `json:"maxPacketBytes"`         // >0: bypass impairment at +0ms for IP packets larger than this (keeps big gunfire bursts fast)
+	LatencyMs              int     `json:"latencyMs"`              // Base delay in ms (Upload delay in asymmetric mode)
+	JitterMs               int     `json:"jitterMs"`               // Random +/- variation in ms (or spike amplitude in bimodal mode)
+	BimodalJitter          bool    `json:"bimodalJitter"`          // 2-speed fast-vs-spike jitter (eliminates boring bell-curve middle)
+	SpikeProbPercent       float64 `json:"spikeProbPercent"`       // Probability (0..95%) of hitting a spike in bimodal mode (default 35%)
+	WavePeriodMs           int     `json:"wavePeriodMs"`           // >0: continuous oscillating delay wave period in ms (breaks 60Hz velocity prediction at low avg MS)
+	WavePeakMs             int     `json:"wavePeakMs"`             // Peak delay amplitude of oscillating wave in ms
+	WaveShape              string  `json:"waveShape"`              // "sawtooth" (ramp up, sharp drop to 0ms) or "triangle" (smooth up/down)
+	MaxAddedDelayMs        int     `json:"maxAddedDelayMs"`        // 0 = uncapped; >0 = hard cap preventing PreserveOrder ping-ratchet bloat
+	LossPercent            float64 `json:"lossPercent"`            // Packet loss 0..100 (Upload loss in asymmetric mode)
+	BurstCorrelation       float64 `json:"burstCorrelation"`       // Burstiness 0..85 (Gilbert-Elliott correlation)
+	DupPercent             float64 `json:"dupPercent"`             // Packet duplication 0..25%
+	DownBandwidthKbps      int     `json:"downBandwidthKbps"`      // 0 = unlimited
+	UpBandwidthKbps        int     `json:"upBandwidthKbps"`        // 0 = unlimited
+	QueueBacklogMs         int     `json:"queueBacklogMs"`         // 0 = default 900ms tail-drop cap for bandwidth queue
+	Direction              string  `json:"direction"`              // "both", "upload", "download"
+	PreserveOrder          bool    `json:"preserveOrder"`          // Keep packets in order (clumping) vs allow out-of-order arrival
+	AutoRecoverMs          int64   `json:"autoRecoverMs"`          // 0 = manual, >0 = auto turn off after X ms
+	PulseOnMs              int64   `json:"pulseOnMs"`              // >0 = repeating pulse ON duration in ms (hands-free mini-hitch loop)
+	PulseOffMs             int64   `json:"pulseOffMs"`             // >0 = repeating pulse OFF gap duration in ms
+	PulseJitterMs          int64   `json:"pulseJitterMs"`          // >0 = random +/- ms applied to each pulse ON/OFF duration (defeats adaptive smoothers)
+	SymmetricOnJitter      bool    `json:"symmetricOnJitter"`      // When true, ON pulses use true original v1.3.0 symmetric +/-jitterMs (e.g. 75+/-30 = 45..105ms) instead of v1.3.3 asymmetric 80% floor
+	LayerPulseOnBase       bool    `json:"layerPulseOnBase"`       // Keep base jitter/loss active during pulse OFF gaps (zero clean spray windows)
 	DoubleTapOn2Ms         int64   `json:"doubleTapOn2Ms"`         // >0: fires a 2nd asymmetric drop clump right after DoubleTapGapMs (1-2 aim-assist break!)
 	DoubleTapGapMs         int64   `json:"doubleTapGapMs"`         // Tiny glimpse (e.g. 45-55ms) between 1st and 2nd drop clumps in Double-Tap mode
 	CombatSurgeMode        bool    `json:"combatSurgeMode"`        // 2-Gear Auto-Adaptive engine: stealth ~15% cruise walking -> instant full Double-Tap Surge in gunfights!
@@ -71,61 +71,60 @@ type Config struct {
 	PresetName             string  `json:"presetName"`
 }
 
-// Stats is streamed back to Android for live counters, ms countdown, and Packet-Size/Port/Server X-Ray.
+// Stats is streamed to Android. All timings and counts are aggregate.
 type Stats struct {
-	Running            bool    `json:"running"`
-	ImpairmentActive   bool    `json:"impairmentActive"`
-	BlackoutActive     bool    `json:"blackoutActive"`
-	BufferStallActive  bool    `json:"bufferStallActive"`
-	PulsePhaseOn       bool    `json:"pulsePhaseOn"`
-	AutoGuardCooling   bool    `json:"autoGuardCooling"`
-	MorphPhase         int     `json:"morphPhase"`     // 0 = off, 1..3 = active continuous morph regime
-	CombatGear         int     `json:"combatGear"`     // 0 = static preset, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE!)
-	ServerScalePct     int     `json:"serverScalePct"` // 100 = normal 36-45/s server, 101..125 = auto slow-server tick boost (27-35/s EU server)
-	SchedLagPeakMs     int     `json:"schedLagPeakMs"` // Peak Go scheduler wakeup lag in ms (exposes A15 CPU thermal throttling!)
-	PresetId           string  `json:"presetId"`
-	PresetName         string  `json:"presetName"`
-	RemainingRecoverMs int64   `json:"remainingRecoverMs"`
-	TotalRecoverMs     int64   `json:"totalRecoverMs"`
-	PacketsUp          uint64  `json:"packetsUp"`
-	PacketsDown        uint64  `json:"packetsDown"`
-	PacketsDroppedUp   uint64  `json:"packetsDroppedUp"`
-	PacketsDroppedDown uint64  `json:"packetsDroppedDown"`
-	BytesUp            uint64  `json:"bytesUp"`
-	BytesDown          uint64  `json:"bytesDown"`
-	UpKbps             float64 `json:"upKbps"`
-	DownKbps           float64 `json:"downKbps"`
-	ActiveTcpConns     int64   `json:"activeTcpConns"`
-	ActiveUdpSessions  int64   `json:"activeUdpSessions"`
-	UdpUpPps           float64 `json:"udpUpPps"`
-	DownUdpPps         float64 `json:"downUdpPps"`
-	TcpUpPps           float64 `json:"tcpUpPps"`
-	AvgUpPacketBytes   int     `json:"avgUpPacketBytes"`
-	AvgTcpPacketBytes  int     `json:"avgTcpPacketBytes"`
-	AddedDelayAvgMs    int     `json:"addedDelayAvgMs"`
-	AddedDelayPeakMs   int     `json:"addedDelayPeakMs"`
-	RollingLoss30s     float64 `json:"rollingLoss30s"`
-	RollingLoss60s     float64 `json:"rollingLoss60s"`
-	UdpSizeMicro       uint64  `json:"udpSizeMicro"`     // <42B IP packets (blind count — helps spot ping/ACK sizes)
-	UdpSizeSub52       uint64  `json:"udpSizeSub52"`     // 42..51B IP packets
-	UdpSizeSub60       uint64  `json:"udpSizeSub60"`     // 52..59B IP packets
-	UdpSizeTiny        uint64  `json:"udpSizeTiny"`      // <60B IP packets (sum of Micro+Sub52+Sub60)
-	UdpSizeSmall       uint64  `json:"udpSizeSmall"`     // 60..84B IP packets
-	UdpSizeMed         uint64  `json:"udpSizeMed"`       // 85..130B IP packets
-	UdpSizeLarge       uint64  `json:"udpSizeLarge"`     // >130B IP packets
-	TopUpByteSizes     string  `json:"topUpByteSizes"`   // Privacy-safe exact top upload UDP IP byte sizes (zero IPs/ports/payloads!)
-	TopDownByteSizes   string  `json:"topDownByteSizes"` // Privacy-safe exact top download UDP IP byte sizes (zero IPs/ports/payloads!)
-	TopUpBytesQuiet    string  `json:"topUpBytesQuiet"`  // v1.3.10 Sensor #1: Exact top upload byte sizes during quiet/walking movement
-	TopUpBytesFight    string  `json:"topUpBytesFight"`  // v1.3.10 Sensor #1: Exact top upload byte sizes during active gunfights/shooting
-	TopUpBytes10s      string  `json:"topUpBytes10s"`    // v1.3.10 Sensor #1: Exact top 4 upload byte sizes in the latest 10s slice
-	Recent5sFight      string  `json:"recent5sFight"`    // v1.3.10 Sensor #2: Last 5 seconds 1s-resolution fight replay (for Worked/Melted taps!)
-	UpGapP50Ms         int     `json:"upGapP50Ms"`       // v1.3.10 Sensor #3: Median ms gap between outgoing UDP packets
-	UpGapP95Ms         int     `json:"upGapP95Ms"`       // v1.3.10 Sensor #3: 95th-percentile ms gap between outgoing UDP packets
-	DownGapP50Ms       int     `json:"downGapP50Ms"`     // v1.3.10 Sensor #3: Median ms gap between incoming EU server UDP snapshots
-	DownGapP95Ms       int     `json:"downGapP95Ms"`     // v1.3.10 Sensor #3: 95th-percentile ms gap between incoming EU server UDP snapshots
-	TopUdpPort         int     `json:"topUdpPort"`       // Most active outgoing game UDP dst port (live window)
-	TopUdpPortPkts     uint64  `json:"topUdpPortPkts"`   // Packets seen on TopUdpPort
-	TopUdpServer       string  `json:"topUdpServer"`     // Most active live game UDP server ip:port
+	Running            bool           `json:"running"`
+	ImpairmentActive   bool           `json:"impairmentActive"`
+	BlackoutActive     bool           `json:"blackoutActive"`
+	BufferStallActive  bool           `json:"bufferStallActive"`
+	PulsePhaseOn       bool           `json:"pulsePhaseOn"`
+	AutoGuardCooling   bool           `json:"autoGuardCooling"`
+	MorphPhase         int            `json:"morphPhase"`     // 0 = off, 1..3 = active continuous morph regime
+	CombatGear         int            `json:"combatGear"`     // 0 = static preset, 1 = Gear 1 (Stealth Cruise), 2 = Gear 2 (COMBAT SURGE!)
+	ServerScalePct     int            `json:"serverScalePct"` // 100 = normal 36-45/s server, 101..125 = auto slow-server tick boost (27-35/s EU server)
+	SchedLagPeakMs     int            `json:"schedLagPeakMs"` // Peak Go scheduler wakeup lag in ms (exposes A15 CPU thermal throttling!)
+	PresetId           string         `json:"presetId"`
+	PresetName         string         `json:"presetName"`
+	RemainingRecoverMs int64          `json:"remainingRecoverMs"`
+	TotalRecoverMs     int64          `json:"totalRecoverMs"`
+	PacketsUp          uint64         `json:"packetsUp"`
+	PacketsDown        uint64         `json:"packetsDown"`
+	PacketsDroppedUp   uint64         `json:"packetsDroppedUp"`
+	PacketsDroppedDown uint64         `json:"packetsDroppedDown"`
+	BytesUp            uint64         `json:"bytesUp"`
+	BytesDown          uint64         `json:"bytesDown"`
+	UpKbps             float64        `json:"upKbps"`
+	DownKbps           float64        `json:"downKbps"`
+	ActiveTcpConns     int64          `json:"activeTcpConns"`
+	ActiveUdpSessions  int64          `json:"activeUdpSessions"`
+	UdpUpPps           float64        `json:"udpUpPps"`
+	DownUdpPps         float64        `json:"downUdpPps"`
+	TcpUpPps           float64        `json:"tcpUpPps"`
+	AvgUpPacketBytes   int            `json:"avgUpPacketBytes"`
+	AvgTcpPacketBytes  int            `json:"avgTcpPacketBytes"`
+	AddedDelayAvgMs    int            `json:"addedDelayAvgMs"`
+	AddedDelayPeakMs   int            `json:"addedDelayPeakMs"`
+	RollingLoss30s     float64        `json:"rollingLoss30s"`
+	RollingLoss60s     float64        `json:"rollingLoss60s"`
+	UdpSizeMicro       uint64         `json:"udpSizeMicro"`     // <42B IP packets (blind count — helps spot ping/ACK sizes)
+	UdpSizeSub52       uint64         `json:"udpSizeSub52"`     // 42..51B IP packets
+	UdpSizeSub60       uint64         `json:"udpSizeSub60"`     // 52..59B IP packets
+	UdpSizeTiny        uint64         `json:"udpSizeTiny"`      // <60B IP packets (sum of Micro+Sub52+Sub60)
+	UdpSizeSmall       uint64         `json:"udpSizeSmall"`     // 60..84B IP packets
+	UdpSizeMed         uint64         `json:"udpSizeMed"`       // 85..130B IP packets
+	UdpSizeLarge       uint64         `json:"udpSizeLarge"`     // >130B IP packets
+	TopUpByteSizes     string         `json:"topUpByteSizes"`   // Privacy-safe exact top upload UDP IP byte sizes (zero IPs/ports/payloads!)
+	TopDownByteSizes   string         `json:"topDownByteSizes"` // Privacy-safe exact top download UDP IP byte sizes (zero IPs/ports/payloads!)
+	TopUpBytesQuiet    string         `json:"topUpBytesQuiet"`  // v1.3.10 Sensor #1: Exact top upload byte sizes during quiet/walking movement
+	TopUpBytesFight    string         `json:"topUpBytesFight"`  // v1.3.10 Sensor #1: Exact top upload byte sizes during active gunfights/shooting
+	TopUpBytes10s      string         `json:"topUpBytes10s"`    // v1.3.10 Sensor #1: Exact top 4 upload byte sizes in the latest 10s slice
+	Recent5sFight      string         `json:"recent5sFight"`    // v1.3.10 Sensor #2: Last 5 seconds 1s-resolution fight replay (for Worked/Melted taps!)
+	UpGapP50Ms         int            `json:"upGapP50Ms"`       // v1.3.10 Sensor #3: Median ms gap between outgoing UDP packets
+	UpGapP95Ms         int            `json:"upGapP95Ms"`       // v1.3.10 Sensor #3: 95th-percentile ms gap between outgoing UDP packets
+	DownGapP50Ms       int            `json:"downGapP50Ms"`     // v1.3.10 Sensor #3: Median ms gap between incoming EU server UDP snapshots
+	DownGapP95Ms       int            `json:"downGapP95Ms"`     // v1.3.10 Sensor #3: 95th-percentile ms gap between incoming EU server UDP snapshots
+	UploadTelemetry    DirectionStats `json:"uploadTelemetry"`
+	DownloadTelemetry  DirectionStats `json:"downloadTelemetry"`
 }
 
 type scheduledPacket struct {
@@ -167,77 +166,51 @@ const (
 	defaultMaxQueueBacklogMs = 900 * time.Millisecond
 )
 
-type udpEndpointKey struct {
-	ip    [4]byte
-	hasV4 bool
-	port  uint16
-}
-
-func (k udpEndpointKey) String() string {
-	if k.port == 0 {
-		return ""
-	}
-	if k.hasV4 {
-		return fmt.Sprintf("%d.%d.%d.%d:%d", k.ip[0], k.ip[1], k.ip[2], k.ip[3], k.port)
-	}
-	return fmt.Sprintf(":%d", k.port)
-}
-
-// parseGameUdpEndpoint returns (endpoint, true) if pkt is an IPv4 or IPv6 UDP datagram
-// excluding DNS (port 53), so TCP match heartbeats/login and DNS stay healthy.
-func parseGameUdpEndpoint(pkt []byte) (udpEndpointKey, bool) {
+// Only classify non-DNS UDP. Never retain an endpoint in telemetry.
+func parseGameUdpDstPort(pkt []byte) (uint16, bool) {
 	if len(pkt) < 20 {
-		return udpEndpointKey{}, false
+		return 0, false
 	}
 	ver := pkt[0] >> 4
 	switch ver {
 	case 4:
 		ihl := int(pkt[0]&0x0f) * 4
 		if ihl < 20 || len(pkt) < ihl+8 {
-			return udpEndpointKey{}, false
+			return 0, false
 		}
 		if pkt[9] != 17 { // IPPROTO_UDP
-			return udpEndpointKey{}, false
+			return 0, false
 		}
 		// Non-first IPv4 fragments do not carry a UDP port header at pkt[ihl:ihl+4].
 		if (binary.BigEndian.Uint16(pkt[6:8]) & 0x1fff) != 0 {
-			return udpEndpointKey{}, false
+			return 0, false
 		}
 		srcPort := binary.BigEndian.Uint16(pkt[ihl : ihl+2])
 		dstPort := binary.BigEndian.Uint16(pkt[ihl+2 : ihl+4])
 		if srcPort == 53 || dstPort == 53 {
-			return udpEndpointKey{}, false
+			return 0, false
 		}
-		var ep udpEndpointKey
-		copy(ep.ip[:], pkt[16:20])
-		ep.hasV4 = true
-		ep.port = dstPort
-		return ep, true
+		return dstPort, true
 	case 6:
 		if len(pkt) < 48 {
-			return udpEndpointKey{}, false
+			return 0, false
 		}
 		if pkt[6] != 17 { // IPPROTO_UDP (base header)
-			return udpEndpointKey{}, false
+			return 0, false
 		}
 		srcPort := binary.BigEndian.Uint16(pkt[40:42])
 		dstPort := binary.BigEndian.Uint16(pkt[42:44])
 		if srcPort == 53 || dstPort == 53 {
-			return udpEndpointKey{}, false
+			return 0, false
 		}
-		return udpEndpointKey{port: dstPort}, true
+		return dstPort, true
 	default:
-		return udpEndpointKey{}, false
+		return 0, false
 	}
 }
 
-func parseGameUdpDstPort(pkt []byte) (uint16, bool) {
-	ep, ok := parseGameUdpEndpoint(pkt)
-	return ep.port, ok
-}
-
 func isGameUdpPacket(pkt []byte) bool {
-	_, ok := parseGameUdpEndpoint(pkt)
+	_, ok := parseGameUdpDstPort(pkt)
 	return ok
 }
 
@@ -268,9 +241,9 @@ type ShaperPipe struct {
 	heldKeepLatest  int
 	heldReverse     bool
 	heldTailMs      int
-	flushedEpoch    uint64       // Highest pulseEpoch already flushed; prevents TOCTOU trapping of late-entering packets
-	firstShotEpoch  uint64       // Pulse epoch in which SplitFirstFast already passed the first >=SplitHoldMinBytes packet
-	firstShotPassed bool         // Legacy epoch==0 fallback flag for SplitFirstFast
+	flushedEpoch    uint64 // Highest pulseEpoch already flushed; prevents TOCTOU trapping of late-entering packets
+	firstShotEpoch  uint64 // Pulse epoch in which SplitFirstFast already passed the first >=SplitHoldMinBytes packet
+	firstShotPassed bool   // Legacy epoch==0 fallback flag for SplitFirstFast
 	seq             uint64
 	nextWireFree    time.Time
 	lastReleaseAt   time.Time
@@ -289,14 +262,14 @@ type ShaperPipe struct {
 	packetsDropped atomic.Uint64
 	bytesPassed    atomic.Uint64
 
-	// Live traffic, X-Ray size histogram, top UDP port/server & real added-delay diagnostics
-	udpSeenPkts  atomic.Uint64
-	udpSeenBytes atomic.Uint64
-	tcpSeenPkts  atomic.Uint64
-	tcpSeenBytes atomic.Uint64
-	udpSizeMicro atomic.Uint64 // <42B IP
-	udpSizeSub52 atomic.Uint64 // 42..51B IP
-	udpSizeSub60 atomic.Uint64 // 52..59B IP
+	// Live traffic, X-Ray size histogram, aggregate timing & added-delay diagnostics
+	udpSeenPkts        atomic.Uint64
+	udpSeenBytes       atomic.Uint64
+	tcpSeenPkts        atomic.Uint64
+	tcpSeenBytes       atomic.Uint64
+	udpSizeMicro       atomic.Uint64      // <42B IP
+	udpSizeSub52       atomic.Uint64      // 42..51B IP
+	udpSizeSub60       atomic.Uint64      // 52..59B IP
 	udpSizeTiny        atomic.Uint64      // <60B IP (sum of Micro+Sub52+Sub60)
 	udpSizeSmall       atomic.Uint64      // 60..84B IP
 	udpSizeMed         atomic.Uint64      // 85..130B IP
@@ -307,15 +280,8 @@ type ShaperPipe struct {
 	udpExactSizesFight [257]atomic.Uint64 // v1.3.10 Sensor #1: active match gunfight/shooting exact byte sizes
 	inMatch            atomic.Bool        // true when upload >= 25 pps (excludes lobby from Quiet/Fight split!)
 	inGunfight         atomic.Bool        // true when active gunfight (>=62 pps or >=36% >=85B packets!)
-	lastUdpRxNs        atomic.Int64       // v1.3.10 Sensor #3: timestamp of prior UDP packet for inter-packet gap
-	gapHistMs          [121]atomic.Uint64 // v1.3.10 Sensor #3: 0..119ms + 120ms+ inter-packet gap buckets
-	splitOooToggle     atomic.Uint64      // v1.3.10: alternates +0ms vs +SplitOooDelayMs for >=SplitHoldMinBytes
-
-	portMu            sync.Mutex
-	portCounts        map[uint16]uint64
-	recentEndpoints   map[udpEndpointKey]uint64
-	lastTopEndpoint   udpEndpointKey
-	lastTopPortTotal  uint64
+	telemetry          pipeTelemetry
+	splitOooToggle     atomic.Uint64 // v1.3.10: alternates +0ms vs +SplitOooDelayMs for >=SplitHoldMinBytes
 
 	delaySumUs  atomic.Int64
 	delayCount  atomic.Int64
@@ -325,13 +291,11 @@ type ShaperPipe struct {
 func NewShaperPipe(isUpload bool, emit func([]byte)) *ShaperPipe {
 	now := time.Now()
 	p := &ShaperPipe{
-		isUpload:        isUpload,
-		emit:            emit,
-		waveAnchor:      now,
-		waveCycleIdx:    -1,
-		waveCycleFuzz:   1.0,
-		portCounts:      make(map[uint16]uint64, 16),
-		recentEndpoints: make(map[udpEndpointKey]uint64, 16),
+		isUpload:      isUpload,
+		emit:          emit,
+		waveAnchor:    now,
+		waveCycleIdx:  -1,
+		waveCycleFuzz: 1.0,
 		rng: rand.New(rand.NewSource(now.UnixNano() ^ func() int64 {
 			if isUpload {
 				return 0x51a3f2
@@ -359,43 +323,6 @@ func (p *ShaperPipe) ResetDelayDiag() {
 	p.delaySumUs.Store(0)
 	p.delayCount.Store(0)
 	p.delayPeakUs.Store(0)
-}
-
-func (p *ShaperPipe) recordUdpEndpoint(ep udpEndpointKey) {
-	if ep.port == 0 {
-		return
-	}
-	p.portMu.Lock()
-	if len(p.portCounts) < 256 || p.portCounts[ep.port] > 0 {
-		p.portCounts[ep.port]++
-	}
-	if len(p.recentEndpoints) < 64 || p.recentEndpoints[ep] > 0 {
-		p.recentEndpoints[ep]++
-	}
-	p.portMu.Unlock()
-}
-
-// consumeLiveTopEndpoint returns the most active UDP game server in the current diag window
-// (switching instantly when the user joins a new match on a different EU server!).
-func (p *ShaperPipe) consumeLiveTopEndpoint() (int, uint64, string) {
-	p.portMu.Lock()
-	defer p.portMu.Unlock()
-	var bestEp udpEndpointKey
-	var bestRecent uint64
-	for ep, cnt := range p.recentEndpoints {
-		if cnt > bestRecent {
-			bestRecent = cnt
-			bestEp = ep
-		}
-	}
-	if bestRecent > 0 {
-		p.lastTopEndpoint = bestEp
-		p.lastTopPortTotal = p.portCounts[bestEp.port]
-		for k := range p.recentEndpoints {
-			delete(p.recentEndpoints, k)
-		}
-	}
-	return int(p.lastTopEndpoint.port), p.lastTopPortTotal, p.lastTopEndpoint.String()
 }
 
 func (p *ShaperPipe) recordEmitDelay(enqueuedAt time.Time) {
@@ -462,7 +389,7 @@ func (p *ShaperPipe) FlushHeldEpoch(keepLatest int, reverse bool, tailDelayMs in
 
 	if keepLatest > 0 && len(flushed) > keepLatest {
 		dropped := uint64(len(flushed) - keepLatest)
-		p.packetsDropped.Add(dropped)
+		p.drop(dropped, false)
 		flushed = flushed[len(flushed)-keepLatest:]
 	}
 
@@ -480,7 +407,7 @@ func (p *ShaperPipe) FlushHeldEpoch(keepLatest int, reverse bool, tailDelayMs in
 		tailRel := time.Now().Add(time.Duration(tailDelayMs) * time.Millisecond)
 		for _, hp := range flushed[1:] {
 			if len(p.heap) >= maxQueuedPackets {
-				p.packetsDropped.Add(1)
+				p.drop(1, true)
 				continue
 			}
 			p.seq++
@@ -502,7 +429,7 @@ func (p *ShaperPipe) FlushHeldEpoch(keepLatest int, reverse bool, tailDelayMs in
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(hp.data)))
 		p.recordEmitDelay(hp.enqueuedAt)
-		p.emit(hp.data)
+		p.dispatch(hp.data, hp.isDup, time.Time{})
 	}
 	if wakeHeap {
 		select {
@@ -564,14 +491,14 @@ func (p *ShaperPipe) FlushNowEpoch(maxEpoch uint64) {
 	p.hasHeld.Store(len(p.heldPackets) > 0)
 	for len(p.heap) > 0 {
 		item := heap.Pop(&p.heap).(scheduledPacket)
-		flushed = append(flushed, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt})
+		flushed = append(flushed, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt, isDup: item.isDup})
 	}
 	p.mu.Unlock()
 
 	for _, hp := range flushed {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(len(hp.data)))
-		p.emit(hp.data)
+		p.dispatch(hp.data, hp.isDup, time.Time{})
 	}
 }
 
@@ -580,7 +507,7 @@ func (p *ShaperPipe) submitSplitOoo(pkt []byte, pktLen int, splitOooMs int, now 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 	dMs := splitOooMs
@@ -595,7 +522,7 @@ func (p *ShaperPipe) submitSplitOoo(pkt []byte, pktLen int, splitOooMs int, now 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 	p.seq++
@@ -633,9 +560,9 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		}
 	}
 
-	// Lightweight protocol, packet-size X-Ray & destination server/port telemetry.
 	now := time.Now()
-	udpEp, isUdpGame := parseGameUdpEndpoint(pkt)
+	isUdpGame := isGameUdpPacket(pkt)
+	p.telemetry.input(isUdpGame)
 	if isUdpGame {
 		p.udpSeenPkts.Add(1)
 		p.udpSeenBytes.Add(uint64(pktLen))
@@ -669,21 +596,6 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.udpExactSizesQuiet[szIdx].Add(1)
 			}
 		}
-		// v1.3.10 Sensor #3: Lock-free inter-packet gap histogram (ignores >500ms lobby pauses).
-		nowNs := now.UnixNano()
-		prevNs := p.lastUdpRxNs.Swap(nowNs)
-		if prevNs > 0 && nowNs >= prevNs {
-			gapMs := (nowNs - prevNs) / 1_000_000
-			if gapMs <= 500 {
-				if gapMs > 120 {
-					gapMs = 120
-				}
-				p.gapHistMs[gapMs].Add(1)
-			}
-		}
-		if p.isUpload && udpEp.port > 0 {
-			p.recordUdpEndpoint(udpEp)
-		}
 	} else if isTcpPacket(pkt) {
 		p.tcpSeenPkts.Add(1)
 		p.tcpSeenBytes.Add(uint64(pktLen))
@@ -699,7 +611,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		if !cfg.Enabled || !cfg.UdpOnly || isUdpGame {
 			p.delayCount.Add(1)
 		}
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 
@@ -708,7 +620,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 	if cfg.UdpOnly && !isUdpGame {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 
@@ -718,7 +630,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 
@@ -733,7 +645,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 
@@ -747,14 +659,14 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.dispatch(pkt, false, time.Time{})
 				return
 			}
 			pulsePhaseOn = false
 		} else {
 			if len(p.heldPackets) >= maxQueuedPackets {
 				p.mu.Unlock()
-				p.packetsDropped.Add(1)
+				p.drop(1, true)
 				return
 			}
 			pktCopy := make([]byte, pktLen)
@@ -785,7 +697,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.dispatch(pkt, false, time.Time{})
 				return
 			}
 			// v1.3.8 First-Shot Fast-Pass: let the trigger-pull 85-130B bullet fly immediately at +0ms!
@@ -796,12 +708,12 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.packetsPassed.Add(1)
 				p.bytesPassed.Add(uint64(pktLen))
 				p.delayCount.Add(1)
-				p.emit(pkt)
+				p.dispatch(pkt, false, time.Time{})
 				return
 			}
 			if len(p.heldPackets) >= maxQueuedPackets {
 				p.mu.Unlock()
-				p.packetsDropped.Add(1)
+				p.drop(1, true)
 				return
 			}
 			pktCopy := make([]byte, pktLen)
@@ -814,7 +726,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 			p.mu.Unlock()
 			return
 		}
-		p.packetsDropped.Add(1)
+		p.drop(1, false)
 		return
 	}
 
@@ -824,7 +736,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		return
 	}
 
@@ -836,7 +748,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 	// Stage 2: Packet Loss (independent or Gilbert-Elliott burst model).
 	if p.shouldDropLocked(lossPct, burstCorr) {
 		p.mu.Unlock()
-		p.packetsDropped.Add(1)
+		p.drop(1, false)
 		return
 	}
 
@@ -852,7 +764,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 			backlog := p.nextWireFree.Sub(now)
 			if backlog > maxBacklog || len(p.heap) >= maxQueuedPackets {
 				p.mu.Unlock()
-				p.packetsDropped.Add(1)
+				p.drop(1, true)
 				return
 			}
 			baseDeparture = p.nextWireFree
@@ -962,7 +874,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		p.delayCount.Add(1)
-		p.emit(pkt)
+		p.dispatch(pkt, false, time.Time{})
 		if wakeDup {
 			select {
 			case p.wakeCh <- struct{}{}:
@@ -974,7 +886,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 
 	if len(p.heap) >= maxQueuedPackets {
 		p.mu.Unlock()
-		p.packetsDropped.Add(1)
+		p.drop(1, true)
 		return
 	}
 
@@ -1095,7 +1007,7 @@ func (p *ShaperPipe) drainLoop() {
 	defer timer.Stop()
 
 	for {
-		var due []heldPacket
+		var due []scheduledPacket
 		var waitDur time.Duration
 		hasNext := false
 
@@ -1103,7 +1015,7 @@ func (p *ShaperPipe) drainLoop() {
 		now := time.Now()
 		for len(p.heap) > 0 && !p.heap[0].releaseAt.After(now) {
 			item := heap.Pop(&p.heap).(scheduledPacket)
-			due = append(due, heldPacket{data: item.data, enqueuedAt: item.enqueuedAt, isDup: item.isDup})
+			due = append(due, item)
 		}
 		if len(p.heap) > 0 {
 			hasNext = true
@@ -1120,7 +1032,7 @@ func (p *ShaperPipe) drainLoop() {
 			if !hp.isDup {
 				p.recordEmitDelay(hp.enqueuedAt)
 			}
-			p.emit(hp.data)
+			p.dispatch(hp.data, hp.isDup, hp.releaseAt)
 		}
 
 		if hasNext {
@@ -1217,19 +1129,12 @@ type ImpairmentController struct {
 	avgTcpPacketBytes int
 	addedDelayAvgMs   int
 	addedDelayPeakMs  int
-	topUdpPort        int
-	topUdpPortPkts    uint64
-	topUdpServer      string
 	topUpByteSizes    string
 	topDownByteSizes  string
 	topUpBytesQuiet   string
 	topUpBytesFight   string
 	topUpBytes10s     string
 	recent5sFight     string
-	upGapP50Ms        int
-	upGapP95Ms        int
-	downGapP50Ms      int
-	downGapP95Ms      int
 	lastWinResetAt    time.Time
 	lastMedSeen       uint64
 	lastLargeSeen     uint64
@@ -1300,8 +1205,8 @@ func (c *ImpairmentController) schedWatchdogLoop() {
 	expected := time.Now().Add(interval)
 	for {
 		select {
-		case now := <-timer.C:
-			lagUs := now.Sub(expected).Microseconds()
+		case <-timer.C:
+			lagUs := time.Since(expected).Microseconds()
 			if lagUs > 0 {
 				for {
 					cur := c.schedLagPeakUs.Load()
@@ -1420,46 +1325,6 @@ func (p *ShaperPipe) formatTopFightSizes(maxItems int) string {
 
 func (p *ShaperPipe) formatTopWinSizes(maxItems int, reset bool) string {
 	return formatTopFromHistogram(&p.udpExactSizesWin, maxItems, reset)
-}
-
-// consumeGapPercentiles computes privacy-safe p50 (median) and p95 (peak burst) inter-packet ms gaps.
-func (p *ShaperPipe) consumeGapPercentiles(reset bool) (int, int, uint64) {
-	var counts [121]uint64
-	var total uint64
-	for i := 0; i < 121; i++ {
-		var c uint64
-		if reset {
-			c = p.gapHistMs[i].Swap(0)
-		} else {
-			c = p.gapHistMs[i].Load()
-		}
-		counts[i] = c
-		total += c
-	}
-	if total == 0 {
-		return 0, 0, 0
-	}
-	target50 := (total + 1) / 2
-	target95 := (total*95 + 99) / 100
-	var acc uint64
-	p50, p95 := -1, -1
-	for i := 0; i < 121; i++ {
-		acc += counts[i]
-		if p50 < 0 && acc >= target50 {
-			p50 = i
-		}
-		if p95 < 0 && acc >= target95 {
-			p95 = i
-			break
-		}
-	}
-	if p50 < 0 {
-		p50 = 0
-	}
-	if p95 < 0 {
-		p95 = p50
-	}
-	return p50, p95, total
 }
 
 // nextPulseOnDurLocked uses ASYMMETRIC wild-top jitter (v1.3.3+) by default, OR true original v1.3.0
@@ -3007,32 +2872,18 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		}
 		c.schedLagPeakMs = int(lagUs / 1000)
 
-		port, portPkts, srv := c.Upload.consumeLiveTopEndpoint()
-		if port > 0 {
-			c.topUdpPort = port
-			c.topUdpPortPkts = portPkts
-			c.topUdpServer = srv
-		}
 		c.topUpByteSizes = c.Upload.formatTopExactSizes(8)
 		c.topDownByteSizes = c.Download.formatTopExactSizes(8)
 		c.topUpBytesQuiet = c.Upload.formatTopQuietSizes(6)
 		c.topUpBytesFight = c.Upload.formatTopFightSizes(6)
 
-		// v1.3.10 Sensor #1 & #3: Rolling 10s Exact Byte X-Ray + Up/Down Inter-Packet Gap p50/p95!
+		// v1.3.10 Sensor #1 & #3: Exact byte-size window.
 		if now.Sub(c.lastWinResetAt) >= 9500*time.Millisecond {
 			c.topUpBytes10s = c.Upload.formatTopWinSizes(4, true)
-			c.upGapP50Ms, c.upGapP95Ms, _ = c.Upload.consumeGapPercentiles(true)
-			c.downGapP50Ms, c.downGapP95Ms, _ = c.Download.consumeGapPercentiles(true)
 			c.lastWinResetAt = now
 		} else {
 			if w := c.Upload.formatTopWinSizes(4, false); w != "" {
 				c.topUpBytes10s = w
-			}
-			if p50, p95, n := c.Upload.consumeGapPercentiles(false); n >= 5 {
-				c.upGapP50Ms, c.upGapP95Ms = p50, p95
-			}
-			if p50, p95, n := c.Download.consumeGapPercentiles(false); n >= 5 {
-				c.downGapP50Ms, c.downGapP95Ms = p50, p95
 			}
 		}
 
@@ -3094,19 +2945,14 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 	avgTcpBytes := c.avgTcpPacketBytes
 	delayAvgMs := c.addedDelayAvgMs
 	delayPeakMs := c.addedDelayPeakMs
-	topUdpPort := c.topUdpPort
-	topUdpPortPkts := c.topUdpPortPkts
-	topUdpServer := c.topUdpServer
 	topUpByteSizes := c.topUpByteSizes
 	topDownByteSizes := c.topDownByteSizes
 	topUpBytesQuiet := c.topUpBytesQuiet
 	topUpBytesFight := c.topUpBytesFight
 	topUpBytes10s := c.topUpBytes10s
 	recent5sFight := c.recent5sFight
-	upGapP50Ms := c.upGapP50Ms
-	upGapP95Ms := c.upGapP95Ms
-	downGapP50Ms := c.downGapP50Ms
-	downGapP95Ms := c.downGapP95Ms
+	up := c.Upload.telemetry.snapshot()
+	down := c.Download.telemetry.snapshot()
 	rolling30 := c.rollingLoss30s
 	rolling60 := c.rollingLoss60s
 	schedLagMs := c.schedLagPeakMs
@@ -3161,12 +3007,9 @@ func (c *ImpairmentController) SnapshotStats(running bool) Stats {
 		TopUpBytesFight:    topUpBytesFight,
 		TopUpBytes10s:      topUpBytes10s,
 		Recent5sFight:      recent5sFight,
-		UpGapP50Ms:         upGapP50Ms,
-		UpGapP95Ms:         upGapP95Ms,
-		DownGapP50Ms:       downGapP50Ms,
-		DownGapP95Ms:       downGapP95Ms,
-		TopUdpPort:         topUdpPort,
-		TopUdpPortPkts:     topUdpPortPkts,
-		TopUdpServer:       topUdpServer,
+		UploadTelemetry:    up, DownloadTelemetry: down,
+		// Legacy gap names remain ingress-only, in whole milliseconds.
+		UpGapP50Ms: int(up.PreGap.P50Us / 1000), UpGapP95Ms: int(up.PreGap.P95Us / 1000),
+		DownGapP50Ms: int(down.PreGap.P50Us / 1000), DownGapP95Ms: int(down.PreGap.P95Us / 1000),
 	}
 }

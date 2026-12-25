@@ -667,6 +667,77 @@ object SimPresets {
     fun byId(id: String): SimPreset? = ALL.firstOrNull { it.id == id }
 }
 
+data class TimingStats(
+    val samples: Long = 0,
+    val p50Us: Long = 0,
+    val p95Us: Long = 0,
+    val p99Us: Long = 0,
+    val maxUs: Long = 0
+) {
+    fun summary() = if (samples == 0L) "—" else "$p50Us/$p95Us/$p99Us"
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("samples", samples)
+        put("p50Us", p50Us)
+        put("p95Us", p95Us)
+        put("p99Us", p99Us)
+        put("maxUs", maxUs)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject?) = TimingStats(
+            samples = obj?.optLong("samples") ?: 0,
+            p50Us = obj?.optLong("p50Us") ?: 0,
+            p95Us = obj?.optLong("p95Us") ?: 0,
+            p99Us = obj?.optLong("p99Us") ?: 0,
+            maxUs = obj?.optLong("maxUs") ?: 0
+        )
+    }
+}
+
+data class DirectionStats(
+    val preGap: TimingStats = TimingStats(),
+    val postGap: TimingStats = TimingStats(),
+    val releaseLag: TimingStats = TimingStats(),
+    val inputs: Long = 0,
+    val originals: Long = 0,
+    val duplicates: Long = 0,
+    val dropped: Long = 0,
+    val overflow: Long = 0,
+    val pending: Long = 0,
+    val writeErrors: Long = 0
+) {
+    fun summary() = "UDP gap pre ${preGap.summary()} post ${postGap.summary()} • release lag ${releaseLag.summary()} µs" +
+        " • in $inputs out $originals dup $duplicates drop $dropped overflow $overflow pending $pending write errors $writeErrors"
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("preGap", preGap.toJson())
+        put("postGap", postGap.toJson())
+        put("releaseLag", releaseLag.toJson())
+        put("inputs", inputs)
+        put("originals", originals)
+        put("duplicates", duplicates)
+        put("dropped", dropped)
+        put("overflow", overflow)
+        put("pending", pending)
+        put("writeErrors", writeErrors)
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject?) = DirectionStats(
+            preGap = TimingStats.fromJson(obj?.optJSONObject("preGap")),
+            postGap = TimingStats.fromJson(obj?.optJSONObject("postGap")),
+            releaseLag = TimingStats.fromJson(obj?.optJSONObject("releaseLag")),
+            inputs = obj?.optLong("inputs") ?: 0,
+            originals = obj?.optLong("originals") ?: 0,
+            duplicates = obj?.optLong("duplicates") ?: 0,
+            dropped = obj?.optLong("dropped") ?: 0,
+            overflow = obj?.optLong("overflow") ?: 0,
+            pending = obj?.optLong("pending") ?: 0,
+            writeErrors = obj?.optLong("writeErrors") ?: 0
+        )
+    }
+}
+
 data class EngineStats(
     val vpnRunning: Boolean = false,
     val impairmentActive: Boolean = false,
@@ -718,9 +789,8 @@ data class EngineStats(
     val upGapP95Ms: Int = 0,
     val downGapP50Ms: Int = 0,
     val downGapP95Ms: Int = 0,
-    val topUdpPort: Int = 0,
-    val topUdpPortPkts: Long = 0L,
-    val topUdpServer: String = "",
+    val uploadTelemetry: DirectionStats = DirectionStats(),
+    val downloadTelemetry: DirectionStats = DirectionStats(),
     val statusMessage: String = "Ready — tap START ENGINE"
 ) {
     val totalDropped: Long get() = packetsDroppedUp + packetsDroppedDown
@@ -778,9 +848,8 @@ data class EngineStats(
             upGapP95Ms = obj.optInt("upGapP95Ms", 0),
             downGapP50Ms = obj.optInt("downGapP50Ms", 0),
             downGapP95Ms = obj.optInt("downGapP95Ms", 0),
-            topUdpPort = obj.optInt("topUdpPort", 0),
-            topUdpPortPkts = obj.optLong("topUdpPortPkts", 0L),
-            topUdpServer = obj.optString("topUdpServer", ""),
+            uploadTelemetry = DirectionStats.fromJson(obj.optJSONObject("uploadTelemetry")),
+            downloadTelemetry = DirectionStats.fromJson(obj.optJSONObject("downloadTelemetry")),
             statusMessage = if (obj.optBoolean("running", true)) "Engine active" else "Stopped"
         )
     }

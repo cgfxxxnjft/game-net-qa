@@ -719,7 +719,7 @@ func TestSmartPacketSizeFilterBypassesTinyAndLarge(t *testing.T) {
 	}
 }
 
-func TestXRaySizeBucketsTopPortAndNoTcpDilution(t *testing.T) {
+func TestXRaySizeBucketsPrivacyAndNoTcpDilution(t *testing.T) {
 	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
 	defer ctrl.Stop()
 
@@ -753,9 +753,7 @@ func TestXRaySizeBucketsTopPortAndNoTcpDilution(t *testing.T) {
 	if st.UdpSizeTiny != 1 || st.UdpSizeSmall != 2 || st.UdpSizeMed != 1 || st.UdpSizeLarge != 1 {
 		t.Fatalf("unexpected X-Ray buckets: tiny=%d small=%d med=%d large=%d", st.UdpSizeTiny, st.UdpSizeSmall, st.UdpSizeMed, st.UdpSizeLarge)
 	}
-	if st.TopUdpPort != 10012 || st.TopUdpPortPkts != 4 {
-		t.Fatalf("expected top UDP port 10012 (4 pkts), got port=%d pkts=%d", st.TopUdpPort, st.TopUdpPortPkts)
-	}
+	assertPrivateStats(t, st)
 	if st.AddedDelayAvgMs < 45 {
 		t.Fatalf("expected UDP AddedDelayAvgMs >= 45ms without TCP dilution, got %dms", st.AddedDelayAvgMs)
 	}
@@ -813,7 +811,7 @@ func TestRawUdpHeaderChecksumsValid(t *testing.T) {
 	}
 }
 
-func TestDownUdpPpsAndLiveTopServerSwitch(t *testing.T) {
+func TestDownUdpPpsAndEndpointPrivacy(t *testing.T) {
 	ctrl := NewImpairmentController(func(pkt []byte) {}, func(pkt []byte) {}, nil)
 	defer ctrl.Stop()
 
@@ -830,20 +828,16 @@ func TestDownUdpPpsAndLiveTopServerSwitch(t *testing.T) {
 	if st1.DownUdpPps <= 0 {
 		t.Fatalf("expected non-zero DownUdpPps, got %.1f", st1.DownUdpPps)
 	}
-	if st1.TopUdpPort != 10494 || st1.TopUdpServer == "" {
-		t.Fatalf("expected TopUdpPort=10494 and non-empty TopUdpServer, got port=%d srv=%q", st1.TopUdpPort, st1.TopUdpServer)
-	}
+	assertPrivateStats(t, st1)
 
-	// Match 2 switches to new port 10279: live window must switch immediately without being stuck on Match 1!
+	// Changing the destination must not expose either endpoint.
 	up2 := makeFakeIPv4Packet(17, 50000, 10279, 48)
 	for i := 0; i < 3; i++ {
 		ctrl.Upload.Submit(up2, cfg, pulse)
 	}
 	time.Sleep(500 * time.Millisecond)
 	st2 := ctrl.SnapshotStats(true)
-	if st2.TopUdpPort != 10279 {
-		t.Fatalf("expected live switch to TopUdpPort=10279, got port=%d srv=%q", st2.TopUdpPort, st2.TopUdpServer)
-	}
+	assertPrivateStats(t, st2)
 }
 
 func TestAsymmetricWildClumpNeverShrinksWeakAndPunchesUp(t *testing.T) {

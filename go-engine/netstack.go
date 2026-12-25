@@ -111,6 +111,7 @@ func StartNetStackEngine(tunFd int, mtu uint32, protectSockPath string, onStateC
 		&eng.ctrl.activeUdp,
 	)
 
+	eng.rawUdp.onWriteError = eng.ctrl.Upload.telemetry.writeError
 	// TCP Forwarder
 	tcpFwd := tcp.NewForwarder(s, 0, 2048, func(r *tcp.ForwarderRequest) {
 		eng.handleTCP(ctx, r)
@@ -172,7 +173,9 @@ func (e *NetStackEngine) writeToTun(pkt []byte) {
 		return
 	}
 	e.tunWriteMu.Lock()
-	_, _ = e.tunFile.Write(pkt)
+	if n, err := e.tunFile.Write(pkt); err != nil || n != len(pkt) {
+		e.ctrl.Download.telemetry.writeError()
+	}
 	e.tunWriteMu.Unlock()
 }
 

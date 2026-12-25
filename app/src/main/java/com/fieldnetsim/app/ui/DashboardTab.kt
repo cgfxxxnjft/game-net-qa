@@ -447,7 +447,15 @@ fun DashboardTab(
                                 if (health.tempC >= 40.0 || health.thermalStatus >= 2) AccentRed else TextPrimary
                             )
                         }
-                        if (stats.topUdpServer.isNotBlank() || stats.serverScalePct > 100 || stats.schedLagPeakMs > 0) {
+                        if (stats.uploadTelemetry.inputs > 0 || stats.downloadTelemetry.inputs > 0) {
+                            Text(
+                                text = "p50/p95/p99 µs • last 512 samples • counts since start\n" +
+                                    "Up ${stats.uploadTelemetry.summary()}\nDown ${stats.downloadTelemetry.summary()}",
+                                color = AccentPurple,
+                                fontSize = 11.sp
+                            )
+                        }
+                        if (stats.serverScalePct > 100 || stats.schedLagPeakMs > 0) {
                             Spacer(Modifier.height(6.dp))
                             val scaleStr = if (stats.serverScalePct > 100) {
                                 String.format(java.util.Locale.US, " • Slow-Srv Boost %.2fx", stats.serverScalePct / 100.0)
@@ -455,7 +463,7 @@ fun DashboardTab(
                             val ramStr = if (health.availRamMb >= 0) " • RAM ${health.availRamMb}M" else ""
                             val lagStr = " • CPU Lag ${stats.schedLagPeakMs}ms"
                             Text(
-                                text = (if (stats.topUdpServer.isNotBlank()) "Server: ${stats.topUdpServer}" else "Engine") + scaleStr + lagStr + ramStr,
+                                text = "Engine" + scaleStr + lagStr + ramStr,
                                 color = if (stats.schedLagPeakMs >= 20) AccentRed else AccentPurple,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -562,12 +570,11 @@ fun DashboardTab(
                             )
                             Spacer(Modifier.height(2.dp))
                         }
-                        val topPort = sessionRecords.lastOrNull { it.topUdpPort > 0 }?.topUdpPort ?: 0
                         val totSized = sessionRecords.sumOf { it.totalSizedUdp }
                         if (totSized > 0L) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "X-Ray: $totSized UDP pkts sized" + if (topPort > 0) " • Top UDP Port $topPort" else "",
+                                text = "X-Ray: $totSized UDP pkts sized",
                                 color = AccentPurple,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold

@@ -23,7 +23,7 @@ data class LiveDeviceHealth(
 
 /**
  * Aggregated live-monitor telemetry recorded automatically for one preset (or Normal baseline)
- * during live gameplay tests, including Packet-Size X-Ray buckets and top UDP destination port.
+ * during live gameplay tests, including Packet-Size X-Ray buckets.
  */
 data class PresetTelemetryRecord(
     val presetId: String,
@@ -57,7 +57,6 @@ data class PresetTelemetryRecord(
     val exactDownByteSizes: String = "",
     val quietUpByteSizes: String = "",
     val fightUpByteSizes: String = "",
-    val topUdpPort: Int = 0,
     val lastUpdatedMs: Long = 0L
 ) {
     val durationSec: Int get() = (durationMs / 1000L).toInt()
@@ -128,7 +127,6 @@ data class PresetTelemetryRecord(
         put("exactDownByteSizes", exactDownByteSizes)
         put("quietUpByteSizes", quietUpByteSizes)
         put("fightUpByteSizes", fightUpByteSizes)
-        put("topUdpPort", 0)
         put("lastUpdatedMs", lastUpdatedMs)
     }
 
@@ -165,7 +163,6 @@ data class PresetTelemetryRecord(
             exactDownByteSizes = obj.optString("exactDownByteSizes", ""),
             quietUpByteSizes = obj.optString("quietUpByteSizes", ""),
             fightUpByteSizes = obj.optString("fightUpByteSizes", ""),
-            topUdpPort = 0,
             lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
         )
     }
@@ -219,7 +216,7 @@ data class SwitchTimelineEvent(
 
 /**
  * Forensic 30-second slice OR user-tapped event marker ("WORKED" / "MELTED") capturing
- * exact Upload/Download UDP rates, drops/sec, real ISP & EU ping, A15 phone temp, and game server IP:port.
+ * exact Upload/Download UDP rates, drops/sec, real ISP & EU ping, A15 phone temp.
  */
 data class ForensicEntry(
     val timeMs: Long,
@@ -234,7 +231,6 @@ data class ForensicEntry(
     val localPingMs: Int,
     val euPingMs: Int,
     val tempC: Double,
-    val serverEndpoint: String,
     val rollingLoss30s: Double = 0.0,
     val rollingLoss60s: Double = 0.0,
     val cooling: Boolean = false,
@@ -245,6 +241,8 @@ data class ForensicEntry(
     val thermalStatus: Int = -1,
     val availRamMb: Int = -1,
     val topUpBytes10s: String = "",
+    val uploadTelemetry: DirectionStats = DirectionStats(),
+    val downloadTelemetry: DirectionStats = DirectionStats(),
     val upGapP50Ms: Int = 0,
     val upGapP95Ms: Int = 0,
     val downGapP50Ms: Int = 0,
@@ -264,7 +262,6 @@ data class ForensicEntry(
         put("localPingMs", localPingMs)
         put("euPingMs", euPingMs)
         put("tempC", tempC)
-        put("serverEndpoint", serverEndpoint)
         put("rollingLoss30s", rollingLoss30s)
         put("rollingLoss60s", rollingLoss60s)
         put("cooling", cooling)
@@ -275,6 +272,8 @@ data class ForensicEntry(
         put("thermalStatus", thermalStatus)
         put("availRamMb", availRamMb)
         put("topUpBytes10s", topUpBytes10s)
+        put("uploadTelemetry", uploadTelemetry.toJson())
+        put("downloadTelemetry", downloadTelemetry.toJson())
         put("upGapP50Ms", upGapP50Ms)
         put("upGapP95Ms", upGapP95Ms)
         put("downGapP50Ms", downGapP50Ms)
@@ -296,7 +295,6 @@ data class ForensicEntry(
             localPingMs = obj.optInt("localPingMs", -1),
             euPingMs = obj.optInt("euPingMs", -1),
             tempC = obj.optDouble("tempC", 0.0),
-            serverEndpoint = obj.optString("serverEndpoint", ""),
             rollingLoss30s = obj.optDouble("rollingLoss30s", 0.0),
             rollingLoss60s = obj.optDouble("rollingLoss60s", 0.0),
             cooling = obj.optBoolean("cooling", false),
@@ -307,6 +305,8 @@ data class ForensicEntry(
             thermalStatus = obj.optInt("thermalStatus", -1),
             availRamMb = obj.optInt("availRamMb", -1),
             topUpBytes10s = obj.optString("topUpBytes10s", ""),
+            uploadTelemetry = DirectionStats.fromJson(obj.optJSONObject("uploadTelemetry")),
+            downloadTelemetry = DirectionStats.fromJson(obj.optJSONObject("downloadTelemetry")),
             upGapP50Ms = obj.optInt("upGapP50Ms", 0),
             upGapP95Ms = obj.optInt("upGapP95Ms", 0),
             downGapP50Ms = obj.optInt("downGapP50Ms", 0),
@@ -328,12 +328,6 @@ class QaSessionRecorder(
     private val records = LinkedHashMap<String, PresetTelemetryRecord>()
     private val timeline = ArrayDeque<SwitchTimelineEvent>()
     private val forensics = ArrayDeque<ForensicEntry>()
-    // Privacy lock (v1.3.7): map real server endpoints in memory to anonymous local tags (#1, #2, #3...)
-    // so zero real game server IPs or ports are ever saved or sent to GitHub!
-    private val serverAliases = LinkedHashMap<String, String>()
-    private val usedServerAliasNums = HashSet<Int>()
-    private var nextServerAliasNum = 1
-
     private var prevStats: EngineStats? = null
     private var prevTimestampMs: Long = 0L
     private var lastActiveKey: String? = null
@@ -353,32 +347,7 @@ class QaSessionRecorder(
     init {
         initialRecords.forEach { records[it.presetId] = it }
         initialTimeline.takeLast(MAX_TIMELINE_EVENTS).forEach { timeline.addLast(it) }
-        val loadedForensics = initialForensics.takeLast(MAX_FORENSIC_ENTRIES)
-        loadedForensics.forEach { entry ->
-            val ep = entry.serverEndpoint.trim()
-            if (ep.startsWith("#") && ep.length > 1) {
-                ep.substring(1).toIntOrNull()?.let { usedServerAliasNums.add(it) }
-            }
-        }
-        loadedForensics.forEach { entry ->
-            forensics.addLast(entry.copy(serverEndpoint = anonymizeServerLocked(entry.serverEndpoint)))
-        }
-    }
-
-    private fun anonymizeServerLocked(raw: String): String {
-        val cleaned = raw.trim()
-        if (cleaned.isBlank()) return ""
-        if (cleaned.startsWith("#") && cleaned.length > 1 && cleaned.substring(1).all { it.isDigit() }) {
-            cleaned.substring(1).toIntOrNull()?.let { usedServerAliasNums.add(it) }
-            return cleaned
-        }
-        return serverAliases.getOrPut(cleaned) {
-            while (usedServerAliasNums.contains(nextServerAliasNum)) nextServerAliasNum++
-            val tag = "#$nextServerAliasNum"
-            usedServerAliasNums.add(nextServerAliasNum)
-            nextServerAliasNum++
-            tag
-        }
+        forensics.addAll(initialForensics.takeLast(MAX_FORENSIC_ENTRIES))
     }
 
     fun onStatsSample(
@@ -507,7 +476,6 @@ class QaSessionRecorder(
                 exactDownByteSizes = stats.topDownByteSizes.ifBlank { existing.exactDownByteSizes },
                 quietUpByteSizes = stats.topUpBytesQuiet.ifBlank { existing.quietUpByteSizes },
                 fightUpByteSizes = stats.topUpBytesFight.ifBlank { existing.fightUpByteSizes },
-                topUdpPort = 0,
                 lastUpdatedMs = nowMs
             )
             records[key] = updated
@@ -565,8 +533,6 @@ class QaSessionRecorder(
                 if (stats.impairmentActive || avgUp >= 15) {
                     val elapsedSec = max(1.0, sliceElapsedMs / 1000.0)
                     val tinyPct = if (sliceTotalSized > 0L) ((sliceTiny * 100.0) / sliceTotalSized).roundToInt() else 0
-                    val rawSrv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
-                    val srv = anonymizeServerLocked(rawSrv)
                     addForensicEntryLocked(
                         ForensicEntry(
                             timeMs = nowMs,
@@ -581,7 +547,6 @@ class QaSessionRecorder(
                             localPingMs = health.localPingMs,
                             euPingMs = health.euPingMs,
                             tempC = health.tempC,
-                            serverEndpoint = srv,
                             rollingLoss30s = stats.rollingLoss30s,
                             rollingLoss60s = stats.rollingLoss60s,
                             cooling = stats.autoGuardCooling,
@@ -592,6 +557,8 @@ class QaSessionRecorder(
                             thermalStatus = health.thermalStatus,
                             availRamMb = health.availRamMb,
                             topUpBytes10s = stats.topUpBytes10s,
+                            uploadTelemetry = stats.uploadTelemetry,
+                            downloadTelemetry = stats.downloadTelemetry,
                             upGapP50Ms = stats.upGapP50Ms,
                             upGapP95Ms = stats.upGapP95Ms,
                             downGapP50Ms = stats.downGapP50Ms,
@@ -634,8 +601,6 @@ class QaSessionRecorder(
                 val totAll = stats.udpSizeTiny + stats.udpSizeSmall + stats.udpSizeMed + stats.udpSizeLarge
                 if (totAll > 0L) ((stats.udpSizeTiny * 100.0) / totAll).roundToInt() else 0
             }
-            val rawSrv = stats.topUdpServer.ifBlank { if (stats.topUdpPort > 0) ":${stats.topUdpPort}" else "" }
-            val srv = anonymizeServerLocked(rawSrv)
             addForensicEntryLocked(
                 ForensicEntry(
                     timeMs = nowMs,
@@ -650,7 +615,6 @@ class QaSessionRecorder(
                     localPingMs = health.localPingMs,
                     euPingMs = health.euPingMs,
                     tempC = health.tempC,
-                    serverEndpoint = srv,
                     rollingLoss30s = stats.rollingLoss30s,
                     rollingLoss60s = stats.rollingLoss60s,
                     cooling = stats.autoGuardCooling,
@@ -661,6 +625,8 @@ class QaSessionRecorder(
                     thermalStatus = health.thermalStatus,
                     availRamMb = health.availRamMb,
                     topUpBytes10s = stats.topUpBytes10s,
+                    uploadTelemetry = stats.uploadTelemetry,
+                    downloadTelemetry = stats.downloadTelemetry,
                     upGapP50Ms = stats.upGapP50Ms,
                     upGapP95Ms = stats.upGapP95Ms,
                     downGapP50Ms = stats.downGapP50Ms,
@@ -710,9 +676,6 @@ class QaSessionRecorder(
             records.clear()
             timeline.clear()
             forensics.clear()
-            serverAliases.clear()
-            usedServerAliasNums.clear()
-            nextServerAliasNum = 1
             resetTrackingLocked()
             return emptyList()
         }
@@ -874,32 +837,12 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Gap / TopB / Anon Server Tag)
+            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Gap / TopB)
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Gap / TopB / Srv Tag) ---")
-                val reportAliases = LinkedHashMap<String, String>()
-                val usedNums = HashSet<Int>()
-                forensics.forEach { f ->
-                    val ep = f.serverEndpoint.trim()
-                    if (ep.startsWith("#") && ep.length > 1) {
-                        ep.substring(1).toIntOrNull()?.let { usedNums.add(it) }
-                    }
-                }
-                var nextAliasNum = 1
-                fun sanitizeServerTag(raw: String): String {
-                    val cleaned = raw.trim()
-                    if (cleaned.isBlank()) return ""
-                    if (cleaned.startsWith("#") && cleaned.length > 1 && cleaned.substring(1).all { it.isDigit() }) {
-                        return cleaned
-                    }
-                    return reportAliases.getOrPut(cleaned) {
-                        while (usedNums.contains(nextAliasNum)) nextAliasNum++
-                        val tag = "#$nextAliasNum"
-                        usedNums.add(nextAliasNum)
-                        nextAliasNum++
-                        tag
-                    }
+                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Gap / TopB) ---")
+                if (forensics.any { it.uploadTelemetry.inputs > 0 || it.downloadTelemetry.inputs > 0 }) {
+                    sb.appendLine("Timing p50/p95/p99 in µs over up to 512 samples per metric. Counts since engine start.")
                 }
                 forensics.takeLast(55).forEach { f ->
                     val clock = if (f.timeMs > 0L) clockFmt.format(Date(f.timeMs)) else "--:--:--"
@@ -934,11 +877,11 @@ class QaSessionRecorder(
                         ""
                     }
                     val topBPart = if (f.topUpBytes10s.isNotBlank()) " | TopB[${f.topUpBytes10s}]" else ""
-                    val safeSrv = sanitizeServerTag(f.serverEndpoint)
-                    val srvPart = if (safeSrv.isNotBlank()) " | Srv $safeSrv" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$topBPart$srvPart"
+                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$topBPart"
                     )
+                    if (f.uploadTelemetry.inputs > 0) sb.appendLine("   Up ${f.uploadTelemetry.summary()}")
+                    if (f.downloadTelemetry.inputs > 0) sb.appendLine("   Down ${f.downloadTelemetry.summary()}")
                     if (f.recent5sFight.isNotBlank()) {
                         sb.appendLine("   5s Replay: ${f.recent5sFight}")
                     }

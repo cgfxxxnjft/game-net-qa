@@ -38,6 +38,7 @@ type RawUdpRelay struct {
 	mtu             int
 	onDownload      func([]byte)
 	activeUdp       *atomic.Int64
+	onWriteError    func()
 
 	mu      sync.RWMutex
 	flows   map[udpFlowKey]*rawUdpFlow
@@ -108,7 +109,10 @@ func (r *RawUdpRelay) HandleUpload(pkt []byte) bool {
 		return false
 	}
 	flow.lastActive.Store(time.Now().UnixNano())
-	if _, err := flow.conn.Write(payload); err != nil {
+	if n, err := flow.conn.Write(payload); err != nil || n != len(payload) {
+		if r.onWriteError != nil {
+			r.onWriteError()
+		}
 		r.removeFlow(key, flow)
 	}
 	return true
