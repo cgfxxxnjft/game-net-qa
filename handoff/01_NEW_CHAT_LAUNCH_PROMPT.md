@@ -2,7 +2,7 @@
 
 > **ONE-TIME CHECK IF USING A NEW ANTIGRAVITY ACCOUNT:**
 > 1. Attach repo **`cgfxxxnjft/game-net-qa`** (with GitHub push access) to your Project.
-> 2. Attach your private keystore file **`gamenetqa-release-jks.b64.txt`** to the Project uploads (`/home/antigravity/upload/gamenetqa-release-jks.b64.txt`) so `app/build.gradle.kts` & `verify_apk.sh` sign `v1.3.11+` APKs with our exact permanent release key (**`SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871`**) — guaranteeing **1-tap In-App Auto-Update, ZERO uninstall, and ZERO GitHub token re-entry** on your Samsung A15!
+> 2. Attach your private keystore file **`gamenetqa-release-jks.b64.txt`** to the Project uploads (`/home/antigravity/upload/gamenetqa-release-jks.b64.txt`) so `app/build.gradle.kts` & `verify_apk.sh` sign `v1.3.11+` APKs with our exact permanent release key (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**) — guaranteeing **1-tap In-App Auto-Update, ZERO uninstall, and ZERO GitHub token re-entry** on your Samsung A15 for `v1.3.12+`!
 
 ---
 

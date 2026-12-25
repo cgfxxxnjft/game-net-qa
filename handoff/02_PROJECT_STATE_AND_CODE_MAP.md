@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-25 | Live App Version: **`GameNet QA v1.3.10` (`versionCode: 15`, LIVE on `releases`, 1-tap auto-update!)** | Live Cloud Pack: **Pack v23 (10 Presets: Always-On `48–52ms` Scoped-In `85–130B` OOO Swap + Zero-Timer `<85B` Burst + `0%`-Loss Always-On OOO Chaos + Pack v22 `#8` Ref + ALL 4 exact proven old winners kept permanently!)**
+> Updated: 2026-12-25 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76...22788`!)** | Live Cloud Pack: **Pack v24 (10 Presets: ALL 4 exact proven old winners `#1..#4` + 6 NEW In-Order Split-Burst / `73–77B` Ping `+0ms` Fast-Lane / BiDir `32–55B` Download ACK / Anti-Fade `Buffer-Trap` presets `#5..#10`!)**
 
 ---
 
@@ -12,7 +12,7 @@
 | `https://github.com/cgfxxxnjft/field-net-sim` | Original Construction / Field VPN (`FieldNet Sim v1.2.1`) — `applicationId = "com.fieldnetsim.app"` | **DO NOT TOUCH** (live client uses it + its updater) |
 
 * **Studio & Roadmap Context (Do NOT make user repeat):** Indie developer studio building a mobile-first shooter (PUBG Mobile is a direct competitor; netcode is very similar to PUBG Mobile; starting with TDM Arena, later skins/cosmetics & more maps, eventually PC). **Goal: finish these QA phases before New Year's!** Multiple AIs work on different parts — **this track owns ONLY `GameNet QA` / Network QA.** Never ask for or touch game engine code.
-* **Privacy Lock (`v1.3.7+` → `v1.3.10`):** Because the game is unreleased, `QaSessionRecorder` strips ALL real game server IPs & UDP ports — replacing them with anonymous local session tags **`Srv #1`, `Srv #2`, `Srv #3`...** and blind byte-size/timing counts only (`<42B/42-51B/52-59B/60-84B/85-130B/>130B`, `Exact Byte X-Ray`, `v1.3.10` `Quiet vs Fight Bytes`, `5s Replay`, and `Gap p50/p95 ms`). Zero packet payloads, zero app/package names, zero real IPs/ports ever leave the phone.
+* **Privacy Lock (`v1.3.7+` → `v1.3.11`):** Because the game is unreleased, `QaSessionRecorder` strips ALL real game server IPs & UDP ports — replacing them with anonymous local session tags **`Srv #1`, `Srv #2`, `Srv #3`...** and blind byte-size/timing counts only (`<42B/42-51B/52-59B/60-84B/85-130B/>130B`, `Exact Byte X-Ray`, `Quiet vs Fight Bytes`, `5s Replay`, `Gap p50/p95 ms`, plus `v1.3.11` `OutU` post-shaping gaps/max hole/clump/s, `DnB` 10s Download bytes, and `Echo Ping Bytes`). Zero packet payloads, zero app/package names, zero real IPs/ports ever leave the phone.
 
 ---
 
@@ -20,21 +20,21 @@
 
 All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
-* **Samsung A15 APK (`v1.3.10`, build 15 — LIVE on `releases`, 1-tap auto-update!):**
+* **Samsung A15 APK (`v1.3.11`, build 16 — LIVE on `releases`!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (LIVE: Pack v23 — 10 presets: 5 NEW root-cause presets attacking scoped-in `85–130B` & `ON/OFF` clean gaps + Pack v22 `#8` benchmark + ALL 4 exact old winners kept permanently!):**
+* **1-Tap Cloud AI Presets Pack (LIVE: Pack v24 — 10 presets: ALL 4 exact old winners `#1..#4` + 6 NEW In-Order / Ping `+0ms` / BiDir `32–55B` ACK / Anti-Fade Buffer-Trap presets `#5..#10`!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`92` live reports uploaded — through `v1.3.10` Pack v23 Comment `#92`!):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`95+` live reports uploaded):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 * **External Out-of-the-Box Consult Brief (`handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md`):** Privacy-safe first-principles netcode research dossier created for consulting **GPT 6.3 Astra** without tunnel vision (points directly at `go-engine/impairment.go`, `go-engine/raw_udp.go`, `go-engine/main.go`, `SimModels.kt`, and `v1.3.10` Comment `#92` live telemetry!).
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes
-* **Permanent Project-Attached Release Keystore (`v1.3.8+` FOREVER!):**
-  * Signed with `signing/gamenetqa-release.jks` (**`SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871`**).
-  * **Attached privately to this Cloud Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (NEVER in public git!)** — `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every release build! So EVERY future chat & future APK (`v1.3.10+`, `v1.4+`) automatically signs with the EXACT same key → **1-tap In-App Auto-Update with ZERO uninstall forever!**
-  * `verify_apk.sh` **strictly enforces** `SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871` and exits with code `1` if a Debug or mismatched signature ever occurs!
+* **Permanent Project-Attached Release Keystore (`v1.3.11+` FOREVER!):**
+  * Signed with `signing/gamenetqa-release.jks` (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**).
+  * **Attached privately to this Cloud Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (NEVER in public git!)** — `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every release build! After the 1-time reinstall from `v1.3.10` (`6f225e36...`) onto `v1.3.11` (`4994ce76...`), EVERY future chat & future APK (`v1.3.12+`, `v1.4+`) automatically signs with `4994ce76...` → **1-tap In-App Auto-Update with ZERO uninstall forever!**
+  * `verify_apk.sh` **strictly enforces** `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788` and exits with code `1` if a Debug or mismatched signature ever occurs!
 * **1-Second Cloud Pack Updates (`releases/ai_profiles.json`):** Whenever no Go/Kotlin engine change is needed, update ONLY `releases/ai_profiles.json` so the user taps **`Pull AI Profiles`** (zero APK rebuild!).
 * **NEVER bake a GitHub PAT into git or APK** (`cgfxxxnjft/game-net-qa` is PUBLIC!).
 * **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so` (Go binary).

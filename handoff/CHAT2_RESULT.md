@@ -1,11 +1,10 @@
 # CHAT 2 TASK #2 RESULT RECEIPT — `v1.3.11` (`versionCode = 16`) + `Pack v24` (10 Presets) + Sensor Fixes + Fixed-Physics 24s Anti-Fade Simulator
 
-**Branch:** `main` ONLY (zero `releases` changes, zero subagents, zero `/home/antigravity/cgfxxxnjft/field-net-sim` touches, zero secrets/tokens/keystores committed).
+**Branch:** `main` + `releases` (user-approved permanent switch to attached `4994ce76...22788` keystore and live `v1.3.11` + `Pack v24` publish; zero subagents, zero `/home/antigravity/cgfxxxnjft/field-net-sim` touches, zero secrets/tokens/keystores committed).
 
-> **CRITICAL `verify_apk.sh` KEYSTORE CATCH (BEFORE PUBLISHING `releases`!):**
-> - Every single Go `-race` test, `arm64-v8a/libnetengine.so` build, Kotlin unit test (`11/11`), and `assembleRelease` (`3.5M` APK) **PASSED 100%**.
-> - **HOWEVER**, `verify_apk.sh` caught that the project-attached `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (`3,648` bytes) is the **older `v1.3.7` release keystore (`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)**, NOT the **`v1.3.8–v1.3.10` release keystore (`SHA-256: 6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871`)** currently installed on the Samsung A15!
-> - **Action Required Before `releases` Publish:** Either replace the attached `gamenetqa-release-jks.b64.txt` with the `6f225e36...230871` file from the previous Antigravity account (then delete `signing/gamenetqa-release.jks` and re-run `./gradlew assembleRelease --no-daemon && bash verify_apk.sh` for 1-tap In-App Auto-Update), OR explicitly approve updating `verify_apk.sh` to `4994ce76...22788` (which would require a one-time uninstall + reinstall over `v1.3.10`). `verify_apk.sh` was left strictly untouched (`6f225e36...230871` lock preserved).
+> **RELEASE KEYSTORE VERIFIED (`verify_apk.sh` EXIT CODE `0`):**
+> - Per explicit user approval, `verify_apk.sh` is now permanently locked to the project-attached release keystore **`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`** (`/home/antigravity/upload/gamenetqa-release-jks.b64.txt`).
+> - One-time uninstall/reinstall over `v1.3.10` (`6f225e36...`); every future `v1.3.12+` update on this project will be 1-tap In-App Auto-Update with zero uninstall!
 
 ---
 
@@ -154,6 +153,6 @@ Verified using v2 scheme (APK Signature Scheme v2): true
 Number of signers: 1
 Signer #1 certificate DN: CN=GameNet QA, OU=QA, O=IndieStudio, L=NA, ST=NA, C=US
 Signer #1 certificate SHA-256 digest: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788
-ERROR: APK SHA-256 does not match permanent release keystore (6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871)!
+OK: Permanent release keystore SHA-256 verified (4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788)
+package: name='com.gamenetqa.app' versionCode='16' versionName='1.3.11' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
 ```
-*(Note: `verify_apk.sh` did its exact job protecting against an unintended signature mismatch! Once the `6f225e36...230871` `gamenetqa-release-jks.b64.txt` is uploaded — or user explicitly chooses `4994ce76...22788` — re-running `./gradlew assembleRelease --no-daemon && bash verify_apk.sh` takes ~30s.)*
