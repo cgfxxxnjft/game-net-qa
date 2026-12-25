@@ -45,6 +45,10 @@ data class ImpairmentConfig(
     val udpOnly: Boolean = false,
     val minPacketBytes: Int = 0,
     val maxPacketBytes: Int = 0,
+    val bypassMinBytes: Int = 0,
+    val bypassMaxBytes: Int = 0,
+    val downMinPacketBytes: Int = 0,
+    val downMaxPacketBytes: Int = 0,
     val latencyMs: Int = 0,
     val jitterMs: Int = 0,
     val bimodalJitter: Boolean = false,
@@ -103,6 +107,10 @@ data class ImpairmentConfig(
         put("udpOnly", udpOnly)
         put("minPacketBytes", minPacketBytes)
         put("maxPacketBytes", maxPacketBytes)
+        put("bypassMinBytes", bypassMinBytes)
+        put("bypassMaxBytes", bypassMaxBytes)
+        put("downMinPacketBytes", downMinPacketBytes)
+        put("downMaxPacketBytes", downMaxPacketBytes)
         put("latencyMs", latencyMs)
         put("jitterMs", jitterMs)
         put("bimodalJitter", bimodalJitter)
@@ -157,6 +165,16 @@ data class ImpairmentConfig(
             minPacketBytes > 0 -> " • >=${minPacketBytes}B"
             else -> " • ALL UDP"
         }
+        val bypassTag = if (bypassMinBytes > 0 && bypassMaxBytes >= bypassMinBytes) {
+            " • ${bypassMinBytes}–${bypassMaxBytes}B Ping +0ms"
+        } else ""
+        val downSizeTag = if (asymmetricMode && (downMinPacketBytes > 0 || downMaxPacketBytes > 0)) {
+            val lo = if (downMinPacketBytes > 0) "${downMinPacketBytes}B" else "0B"
+            val hi = if (downMaxPacketBytes > 0) "${downMaxPacketBytes}B" else "∞"
+            " • ↓$lo–$hi ${downLatencyMs}±${downJitterMs}ms"
+        } else if (asymmetricMode && (downLatencyMs > 0 || downJitterMs > 0 || downLossPercent > 0.0)) {
+            " • ↓${downLatencyMs}±${downJitterMs}ms"
+        } else ""
         val adaptTag = if (serverAdaptive) " • Auto 28/s Boost" else ""
         if (combatSurgeMode) return "2-Gear Combat-Surge Double-Tap (G1 ~15% Stealth -> G2 Gunfight Surge$sizeTag • +0ms Ping)"
         if (morphMode) {
@@ -166,6 +184,8 @@ data class ImpairmentConfig(
             val firstTag = if (splitFirstFast) " • 1st-Shot +0ms" else ""
             val tailTag = if (flushTailDelayMs > 0) " • +${flushTailDelayMs}ms Tail" else " • 0ms Tail"
             return when (morphStyle) {
+                "buffer_trap_hybrid" -> "Buffer-Trap Hybrid Morph (Bait 1.6-2.2s ↔ Ambush 3.8-5.0s • Drop <${splitLo}B + In-Order $splitLo–$splitHi$bypassTag)"
+                "buffer_trap_clump" -> "0%-Loss Buffer-Trap Staccato (Bait 1.6-2.2s ↔ Ambush 3.8-5.0s • In-Order$sizeTag$bypassTag)"
                 "v8_v15_fusion" -> "V8+V15 Fusion Morph (Random $secTag • TRUE v8 #7 75/165 <-> Tight 70/158 <-> DT$sizeTag • +0ms Ping)"
                 "anti_fade_morph" -> "Anti-Fade 3-Sig Morph (Random $secTag • Fast-First Split <-> Pure-0ms Reset <-> Split DT • $splitLo–$splitHi Shield)"
                 "anti_fade_pulse" -> "Wave-Loss Anti-Fade Morph (Random $secTag • 19%–30% Shift • Heavy Split <-> Light Breaker <-> Pure-0ms)"
@@ -207,25 +227,31 @@ data class ImpairmentConfig(
                 stallKeepLatest > 0 -> "Keep-Latest ($stallKeepLatest)"
                 flushReverse && flushTailDelayMs > 0 -> "Split-Tick Reverse (+${flushTailDelayMs}ms tail)"
                 flushReverse -> "Instant Reverse Hold"
-                else -> "Hold & Dump"
+                else -> "In-Order Hold & Dump"
             }
-            return "$mode ($dirTag • $scope$sizeTag$oooSwapTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
+            return "$mode ($dirTag • $scope$sizeTag$bypassTag$downSizeTag$oooSwapTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
         }
         if (blackout) {
             val firstTag = if (splitFirstFast) " + 1st-Shot 0ms" else ""
             val splitTag = when {
                 splitHoldMinBytes > 0 && splitOooDelayMs > 0 -> oooSwapTag
+                splitHoldMinBytes > 0 && !flushReverse -> " • In-Order Split (<${splitHoldMinBytes}B Drop)"
                 splitHoldMinBytes > 0 -> " • Split-Shield (<${splitHoldMinBytes}B Drop$firstTag)"
                 else -> ""
             }
-            return "Drop Stall ($dirTag • $scope$sizeTag$splitTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
+            return "Drop Stall ($dirTag • $scope$sizeTag$bypassTag$downSizeTag$splitTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
         }
 
         val parts = mutableListOf<String>()
         parts += dirTag
         if (asymmetricMode) {
             parts += "↑${latencyMs}ms ±${jitterMs}ms ${lossPercent.toInt()}%"
-            parts += "↓${downLatencyMs}ms ±${downJitterMs}ms ${downLossPercent.toInt()}%"
+            val dnRange = if (downMinPacketBytes > 0 || downMaxPacketBytes > 0) {
+                val lo = if (downMinPacketBytes > 0) "${downMinPacketBytes}B" else "0B"
+                val hi = if (downMaxPacketBytes > 0) "${downMaxPacketBytes}B" else "∞"
+                " ($lo–$hi)"
+            } else ""
+            parts += "↓${downLatencyMs}ms ±${downJitterMs}ms ${downLossPercent.toInt()}%$dnRange"
         } else {
             if (wavePeriodMs > 0 && wavePeakMs > 0) {
                 val shapeLabel = if (waveShape == "triangle") "Tri Wave" else "Saw Wave"
@@ -242,6 +268,9 @@ data class ImpairmentConfig(
                 val lo = if (minPacketBytes > 0) "${minPacketBytes}B" else "0B"
                 val hi = if (maxPacketBytes > 0) "${maxPacketBytes}B" else "∞"
                 parts += "Size $lo–$hi"
+            }
+            if (bypassMinBytes > 0 && bypassMaxBytes >= bypassMinBytes) {
+                parts += "${bypassMinBytes}–${bypassMaxBytes}B Ping +0ms"
             }
             if (lossPercent > 0.0) {
                 val burst = if (burstCorrelation > 0.0) " (${burstCorrelation.toInt()}% clumps)" else ""
@@ -284,6 +313,10 @@ data class ImpairmentConfig(
             udpOnly = obj.optBoolean("udpOnly", false),
             minPacketBytes = obj.optInt("minPacketBytes", 0),
             maxPacketBytes = obj.optInt("maxPacketBytes", 0),
+            bypassMinBytes = obj.optInt("bypassMinBytes", 0),
+            bypassMaxBytes = obj.optInt("bypassMaxBytes", 0),
+            downMinPacketBytes = obj.optInt("downMinPacketBytes", 0),
+            downMaxPacketBytes = obj.optInt("downMaxPacketBytes", 0),
             latencyMs = obj.optInt("latencyMs", 0),
             jitterMs = obj.optInt("jitterMs", 0),
             bimodalJitter = obj.optBoolean("bimodalJitter", false),
@@ -415,7 +448,7 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v23 built into v1.3.10 (10 presets: 5 NEW root-cause presets attacking scoped-in 85-130B & ON/OFF gap luck + v22 #8 Ref + ALL 4 exact proven old winners!)
+    // Go-simulated & verified Pack v24 built into v1.3.11 (10 presets: ALL 4 exact proven old winners #1-#4 + 6 NEW In-Order / Ping +0ms / BiDir ACK / Anti-Fade Buffer-Trap presets #5-#10!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "classic_v14_4_exact",
@@ -508,148 +541,182 @@ object SimPresets {
             )
         ),
         SimPreset(
-            id = "new_84b_140_ref",
-            name = "5. REF: Pack v22 #8 <85B Big 140ms (+0ms Benchmark)",
-            shortTag = "#5 REF v22#8",
-            badgeColorHex = 0xFF84CC16,
-            plainEnglishDesc = "6TH / PACK v22 BENCHMARK (+0ms ping, 0% bullet/reload drop): Best preset from Pack v22 kept here so you can compare it directly against #6-#10 in the same match.",
+            id = "new_inorder_dtap_clump",
+            name = "5. 0%-Loss Double-Beat Clump 62/36/68/74 (In-Order, Ping +0ms)",
+            shortTag = "#5 0%L DBeat",
+            badgeColorHex = 0xFF14B8A6,
+            plainEnglishDesc = "6TH NEW / MILDEST NEW (0% drop, 73-77B ping & >130B reload +0ms): Holds 42-130B steps in a quick 1-2 double-beat clump (62/36/68/74ms) and sends bullets in exact 1-2-3 order with zero bullet loss. Tradeoff: gentle ~17ms avg shot delay and milder punch on slow 24Hz servers.",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
-                udpOnly = true,
-                minPacketBytes = 42,
-                maxPacketBytes = 84,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
-                serverAdaptive = false,
-                symmetricOnJitter = true,
-                pulseOnMs = 140L,
-                pulseOffMs = 145L,
-                pulseJitterMs = 20L,
-                presetId = "new_84b_140_ref",
-                presetName = "Ref v22 #8 <85B 140"
-            )
-        ),
-        SimPreset(
-            id = "new_zero_loss_ooo_all",
-            name = "6. NEW: 0%-Loss Always-On 42-130B OOO Chaos (No Timer)",
-            shortTag = "#6 0% OOO ★",
-            badgeColorHex = 0xFFEAB308,
-            plainEnglishDesc = "5TH / BRAND-NEW ZERO-LOSS TEST (0% drop, NO ON/OFF timer, >130B reloads +0ms): Drops ZERO packets so server loss compensation never kicks in — flips every 2nd 42-130B move+shoot packet backwards by +52ms continuously (+22ms avg).",
-            config = ImpairmentConfig(
-                enabled = true,
-                bimodalJitter = true,
-                jitterMs = 52,
-                spikeProbPercent = 48.0,
-                maxAddedDelayMs = 60,
+                bufferStall = true,
+                stallKeepLatest = 0,
+                flushReverse = false,
+                flushTailDelayMs = 0,
                 udpOnly = true,
                 minPacketBytes = 42,
                 maxPacketBytes = 130,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                preserveOrder = true,
                 serverAdaptive = false,
-                presetId = "new_zero_loss_ooo_all",
-                presetName = "0%-Loss OOO Chaos ★"
+                symmetricOnJitter = true,
+                pulseOnMs = 62L,
+                doubleTapGapMs = 36L,
+                doubleTapOn2Ms = 68L,
+                pulseOffMs = 74L,
+                pulseJitterMs = 12L,
+                presetId = "new_inorder_dtap_clump",
+                presetName = "0%-Loss DBeat 62/68"
+            )
+        ),
+        SimPreset(
+            id = "new_snap_wave_0loss",
+            name = "6. 0%-Loss Velocity Snap-Wave 125ms/52ms (Sawtooth, Ping +0ms)",
+            shortTag = "#6 SnapWave",
+            badgeColorHex = 0xFF6366F1,
+            plainEnglishDesc = "5TH NEW (0% drop, continuous wave with no ON/OFF timer, 73-77B ping & >130B reload +0ms): Smoothly stretches 42-130B movement delay up to 52ms then snaps back to 0ms every 125ms so enemy prediction misses turns. Tradeoff: steady ~25-35ms avg delay on shots.",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = false,
+                bufferStall = false,
+                udpOnly = true,
+                minPacketBytes = 42,
+                maxPacketBytes = 130,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
+                wavePeriodMs = 125,
+                wavePeakMs = 52,
+                waveShape = "sawtooth",
+                maxAddedDelayMs = 54,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = true,
+                serverAdaptive = false,
+                presetId = "new_snap_wave_0loss",
+                presetName = "0%-Loss SnapWave 52"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "7. NEW: <85B Double-Tap 100/44/105 + Always-On 48ms Swap ★",
-            shortTag = "#7 DT+SWAP ★",
-            badgeColorHex = 0xFFF59E0B,
-            plainEnglishDesc = "4TH / DOUBLE-TAP + SCOPED-IN SWAP (0% bullet/reload drop, >130B +0ms): 1-2 false-recovery drop on <85B movement PLUS always-on 48ms out-of-order swap on 85-130B scoped-in shooting (zero 135ms bullet hold, ~+10ms avg).",
+            name = "7. Bi-Directional Clump + Download 32-55B ACK Jitter ★ (0% Loss)",
+            shortTag = "#7 BiDir ACK",
+            badgeColorHex = 0xFFA855F7,
+            plainEnglishDesc = "4TH NEW (0% drop, 73-77B ping, >130B reload & 256+B enemy snapshots all +0ms): Pairs Upload 74/58ms in-order clumping with surgical 24±20ms wobble on tiny 32-55B Download server ACKs only. Tradeoff: adds ~18-24ms avg delay to shots and tiny ACKs.",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                bufferStall = true,
+                stallKeepLatest = 0,
+                flushReverse = false,
+                flushTailDelayMs = 0,
                 udpOnly = true,
                 minPacketBytes = 42,
                 maxPacketBytes = 130,
-                splitHoldMinBytes = 85,
-                splitOooDelayMs = 48,
-                direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
+                direction = TrafficDirection.BOTH,
+                preserveOrder = true,
                 serverAdaptive = false,
                 symmetricOnJitter = true,
-                pulseOnMs = 100L,
-                doubleTapGapMs = 44L,
-                doubleTapOn2Ms = 105L,
-                pulseOffMs = 160L,
-                pulseJitterMs = 16L,
+                pulseOnMs = 74L,
+                pulseOffMs = 58L,
+                pulseJitterMs = 12L,
+                asymmetricMode = true,
+                downMinPacketBytes = 32,
+                downMaxPacketBytes = 55,
+                downLatencyMs = 24,
+                downJitterMs = 20,
+                downLossPercent = 0.0,
+                maxAddedDelayMs = 64,
                 presetId = "jiggle_clump",
-                presetName = "<85B DTap+Swap ★"
+                presetName = "BiDir Clump+ACK ★"
             )
         ),
         SimPreset(
             id = "fast_micro_hitch",
-            name = "8. NEW: Zero-Timer <85B Burst + Always-On 52ms Swap ★",
-            shortTag = "#8 BURST+SW",
+            name = "8. In-Order Split-Burst 92/96 ★ (Shot #1 First, 0% Bullet Drop)",
+            shortTag = "#8 InOrd 92★",
             badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "3RD / ZERO ON/OFF TIMER (0% bullet/reload drop, >130B +0ms): Deletes the fixed ON/OFF timer completely! Random <85B micro-bursts (+0ms ping) PLUS always-on 52ms out-of-order swap on 85-130B scoped-in shooting (~+11ms avg).",
+            plainEnglishDesc = "3RD STRONGEST NEW (0% bullet & reload drop, 73-77B ping & >130B reload +0ms): Drops stale <85B walking steps during 92/96ms pulses and bursts held 85-130B shots strictly in 1-2-3 order (Bullet #1 first, fixing Pack v18 #7's reversed-shot lag!). Tradeoff: fixed rhythm can gradually soften late in long matches.",
             config = ImpairmentConfig(
                 enabled = true,
-                lossPercent = 48.0,
-                burstCorrelation = 62.0,
+                blackout = true,
+                bufferStall = false,
+                flushReverse = false,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = false,
+                splitOooDelayMs = 0,
                 udpOnly = true,
                 minPacketBytes = 42,
                 maxPacketBytes = 130,
-                splitHoldMinBytes = 85,
-                splitOooDelayMs = 52,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                preserveOrder = true,
                 serverAdaptive = false,
+                symmetricOnJitter = true,
+                pulseOnMs = 92L,
+                pulseOffMs = 96L,
+                pulseJitterMs = 18L,
                 presetId = "fast_micro_hitch",
-                presetName = "Zero-Timer Burst+Swap ★"
+                presetName = "In-Order Split 92/96 ★"
             )
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "9. NEW: <85B KL-Snap 135/92 + Always-On 52ms Swap ★",
-            shortTag = "#9 KL+SWAP ★",
+            name = "9. 0%-Loss Buffer-Trap Staccato Clump ★ (Anti-Fade In-Order, Ping +0ms)",
+            shortTag = "#9 0%L BTrap★",
             badgeColorHex = 0xFFEC4899,
-            plainEnglishDesc = "2ND / UPGRADED v22 #8+#9 + SCOPED-IN FIX (0% bullet/reload drop, >130B +0ms): Keep-Latest 135ms snap on <85B movement with tiny 92ms gap PLUS always-on 52ms out-of-order swap on 85-130B scoped-in shooting (~+12ms avg, zero 135ms bullet hold!).",
+            plainEnglishDesc = "2ND STRONGEST NEW (0.0% packet loss across ALL sizes, 73-77B ping & >130B reload +0ms): Cycles short 1.6-2.2s tight 38ms bait (shrinks enemy smoothing buffer) into 3.8-5.0s heavy 84/64 & 68/36/76/74ms in-order clumps. Tradeoff: ~18-24ms avg clump delay on shots and brief ~1.8s lighter bait dips.",
             config = ImpairmentConfig(
                 enabled = true,
+                blackout = false,
                 bufferStall = true,
-                stallKeepLatest = 1,
+                flushReverse = false,
+                flushTailDelayMs = 0,
                 udpOnly = true,
                 minPacketBytes = 42,
                 maxPacketBytes = 130,
-                splitHoldMinBytes = 85,
-                splitOooDelayMs = 52,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                preserveOrder = true,
                 serverAdaptive = false,
                 symmetricOnJitter = true,
-                pulseOnMs = 135L,
-                pulseOffMs = 92L,
-                pulseJitterMs = 18L,
+                morphMode = true,
+                morphStyle = "buffer_trap_clump",
                 presetId = "strong_ooo_0loss",
-                presetName = "<85B KL-Snap+Swap ★"
+                presetName = "0%-Loss Buffer-Trap ★"
             )
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "10. NEW: <85B Hole 115/115 + Always-On 52ms Swap ★",
-            shortTag = "#10 HOLE+SW",
+            name = "10. Buffer-Trap Hybrid Split-Clump ★ (Anti-Fade, Shot #1 First, Ping +0ms)",
+            shortTag = "#10 BTrapMAX★",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "1ST / STRONGEST SCOPED-IN + SHORT-GAP (0% bullet/reload drop, >130B +0ms): Tight 115/115ms drop holes on <85B movement (+0ms) PLUS always-on 52ms out-of-order swap on 85-130B scoped-in shooting so gunfights NEVER hit a clean smooth gap (~+11ms avg).",
+            plainEnglishDesc = "1ST STRONGEST NEW (0% bullet & reload drop, 73-77B ping & >130B reload +0ms): Anti-fade bait-and-ambush — dips 1.6-2.2s into tight 38/68ms bait to shrink the enemy's smoothing buffer, then slams 3.8-5.0s heavy 96/98 & 78/42/86/116ms in-order split-clumps (Bullet #1 first). Tradeoff: brief ~1.8s lighter bait windows and ~20-26% <85B step loss.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
+                bufferStall = false,
+                flushReverse = false,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 85,
+                splitFirstFast = false,
+                splitOooDelayMs = 0,
                 udpOnly = true,
                 minPacketBytes = 42,
                 maxPacketBytes = 130,
-                splitHoldMinBytes = 85,
-                splitOooDelayMs = 52,
+                bypassMinBytes = 73,
+                bypassMaxBytes = 77,
                 direction = TrafficDirection.UPLOAD,
-                preserveOrder = false,
+                preserveOrder = true,
                 serverAdaptive = false,
                 symmetricOnJitter = true,
-                pulseOnMs = 115L,
-                pulseOffMs = 115L,
-                pulseJitterMs = 18L,
+                morphMode = true,
+                morphStyle = "buffer_trap_hybrid",
                 presetId = "all_traffic_195",
-                presetName = "<85B Hole+Swap ★"
+                presetName = "Buffer-Trap Hybrid ★"
             )
         )
     )

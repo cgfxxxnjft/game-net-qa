@@ -21,8 +21,12 @@ class SimModelsTest {
             splitFirstFast = true,
             splitOooDelayMs = 52,
             udpOnly = true,
-            minPacketBytes = 60,
+            minPacketBytes = 42,
             maxPacketBytes = 130,
+            bypassMinBytes = 73,
+            bypassMaxBytes = 77,
+            downMinPacketBytes = 32,
+            downMaxPacketBytes = 55,
             latencyMs = 0,
             jitterMs = 22,
             bimodalJitter = true,
@@ -37,8 +41,8 @@ class SimModelsTest {
             downBandwidthKbps = 0,
             upBandwidthKbps = 30,
             queueBacklogMs = 110,
-            direction = TrafficDirection.UPLOAD,
-            preserveOrder = false,
+            direction = TrafficDirection.BOTH,
+            preserveOrder = true,
             autoRecoverMs = 0L,
             pulseOnMs = 80L,
             pulseOffMs = 215L,
@@ -52,22 +56,22 @@ class SimModelsTest {
             cruiseOffMs = 430L,
             surgeHoldMs = 3200L,
             morphMode = true,
-            morphStyle = "v8_v15_fusion",
+            morphStyle = "buffer_trap_hybrid",
             morphOnScalePct = 90,
             morphOffScalePct = 86,
             morphMinSec = 6,
             morphMaxSec = 9,
             serverAdaptive = false,
-            asymmetricMode = false,
-            downLatencyMs = 0,
-            downJitterMs = 0,
+            asymmetricMode = true,
+            downLatencyMs = 24,
+            downJitterMs = 20,
             downLossPercent = 0.0,
             downBurstCorr = 0.0,
             presetId = "custom",
             presetName = "Custom Lab"
         )
         val json = original.toJson()
-        assertEquals("upload", json.getString("direction"))
+        assertEquals("both", json.getString("direction"))
         assertTrue(json.getBoolean("bufferStall"))
         assertTrue(json.getBoolean("flushReverse"))
         assertEquals(38, json.getInt("flushTailDelayMs"))
@@ -75,8 +79,12 @@ class SimModelsTest {
         assertTrue(json.getBoolean("splitFirstFast"))
         assertEquals(52, json.getInt("splitOooDelayMs"))
         assertTrue(json.getBoolean("symmetricOnJitter"))
-        assertEquals(60, json.getInt("minPacketBytes"))
+        assertEquals(42, json.getInt("minPacketBytes"))
         assertEquals(130, json.getInt("maxPacketBytes"))
+        assertEquals(73, json.getInt("bypassMinBytes"))
+        assertEquals(77, json.getInt("bypassMaxBytes"))
+        assertEquals(32, json.getInt("downMinPacketBytes"))
+        assertEquals(55, json.getInt("downMaxPacketBytes"))
         assertEquals(310, json.getInt("wavePeriodMs"))
         assertEquals(115, json.getInt("wavePeakMs"))
         assertEquals("sawtooth", json.getString("waveShape"))
@@ -88,12 +96,15 @@ class SimModelsTest {
         assertEquals(430L, json.getLong("cruiseOffMs"))
         assertEquals(3200L, json.getLong("surgeHoldMs"))
         assertTrue(json.getBoolean("morphMode"))
-        assertEquals("v8_v15_fusion", json.getString("morphStyle"))
+        assertEquals("buffer_trap_hybrid", json.getString("morphStyle"))
         assertEquals(90, json.getInt("morphOnScalePct"))
         assertEquals(86, json.getInt("morphOffScalePct"))
         assertEquals(6, json.getInt("morphMinSec"))
         assertEquals(9, json.getInt("morphMaxSec"))
         assertFalse(json.getBoolean("serverAdaptive"))
+        assertTrue(json.getBoolean("asymmetricMode"))
+        assertEquals(24, json.getInt("downLatencyMs"))
+        assertEquals(20, json.getInt("downJitterMs"))
 
         val parsed = ImpairmentConfig.fromJson(JSONObject(json.toString()))
         assertEquals(original, parsed)
@@ -113,7 +124,7 @@ class SimModelsTest {
               "serverScalePct": 100,
               "schedLagPeakMs": 14,
               "presetId": "all_traffic_195",
-              "presetName": "<85B Hole+Swap ★",
+              "presetName": "Buffer-Trap Hybrid ★",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -187,16 +198,17 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInPackV23PresetsAreValidFixedKeepAllWinnersAndBanOver130ReverseJail() {
+    fun builtInPackV24PresetsAreValidFixedKeepAllWinnersAndBanOver130ReverseJail() {
         SimPresets.setCloudPresets(null)
         assertEquals(10, SimPresets.ALL.size)
-        // Permanent laws: ZERO serverAdaptive, ZERO SplitFirstFast, ZERO >130B hold/reverse jail!
+        // Permanent laws: ZERO serverAdaptive, ZERO SplitFirstFast, ZERO >130B hold/reverse/swap/wave jail!
         assertTrue(SimPresets.ALL.all { !it.config.serverAdaptive })
         assertTrue(SimPresets.ALL.all { !it.config.splitFirstFast })
         assertTrue(
-            "NO preset may ever hold/reverse/swap >130B packets (breaks Reload)!",
+            "NO preset may ever hold/reverse/swap/wave >130B packets (breaks Reload)!",
             SimPresets.ALL.all {
-                val touchesBig = (it.config.bufferStall || it.config.splitHoldMinBytes > 0 || it.config.splitOooDelayMs > 0) && it.config.maxPacketBytes == 0
+                val touchesBig = (it.config.bufferStall || it.config.splitHoldMinBytes > 0 || it.config.splitOooDelayMs > 0 || it.config.wavePeriodMs > 0) &&
+                    (it.config.maxPacketBytes == 0 || it.config.maxPacketBytes > 130)
                 !touchesBig
             }
         )
@@ -205,33 +217,17 @@ class SimModelsTest {
         assertTrue(SimPresets.byId("fast_micro_hitch") != null)
         assertTrue(SimPresets.byId("jiggle_clump") != null)
 
-        val topHoleSwap = SimPresets.byId("all_traffic_195")!!
-        assertTrue(topHoleSwap.config.blackout)
-        assertEquals(42, topHoleSwap.config.minPacketBytes)
-        assertEquals(130, topHoleSwap.config.maxPacketBytes)
-        assertEquals(85, topHoleSwap.config.splitHoldMinBytes)
-        assertEquals(52, topHoleSwap.config.splitOooDelayMs)
-        assertEquals(115L, topHoleSwap.config.pulseOnMs)
-        assertEquals(115L, topHoleSwap.config.pulseOffMs)
+        // All 4 exact proven old winners preserved verbatim (#1..#4):
+        val exactV14 = SimPresets.byId("classic_v14_4_exact")!!
+        assertEquals("classic", exactV14.config.morphStyle)
+        assertEquals(130, exactV14.config.maxPacketBytes)
 
-        val klSnapSwap = SimPresets.byId("strong_ooo_0loss")!!
-        assertTrue(klSnapSwap.config.bufferStall)
-        assertEquals(1, klSnapSwap.config.stallKeepLatest)
-        assertEquals(85, klSnapSwap.config.splitHoldMinBytes)
-        assertEquals(52, klSnapSwap.config.splitOooDelayMs)
+        val exactV15Locked = SimPresets.byId("classic_v15_6_locked")!!
+        assertEquals("pure0ms", exactV15Locked.config.morphStyle)
+        assertEquals(122, exactV15Locked.config.morphOnScalePct)
+        assertEquals(122, exactV15Locked.config.morphOffScalePct)
+        assertEquals(130, exactV15Locked.config.maxPacketBytes)
 
-        val zeroTimer = SimPresets.byId("fast_micro_hitch")!!
-        assertEquals(48.0, zeroTimer.config.lossPercent, 0.01)
-        assertEquals(62.0, zeroTimer.config.burstCorrelation, 0.01)
-        assertEquals(52, zeroTimer.config.splitOooDelayMs)
-        assertEquals(0L, zeroTimer.config.pulseOnMs)
-
-        val zeroLossOoo = SimPresets.byId("new_zero_loss_ooo_all")!!
-        assertTrue(zeroLossOoo.config.bimodalJitter)
-        assertEquals(0.0, zeroLossOoo.config.lossPercent, 0.001)
-        assertEquals(130, zeroLossOoo.config.maxPacketBytes)
-
-        // All 4 exact proven old winners preserved verbatim:
         val exactV8 = SimPresets.byId("classic_v8_7_exact")!!
         assertTrue(exactV8.config.blackout)
         assertTrue(exactV8.config.symmetricOnJitter)
@@ -240,21 +236,65 @@ class SimModelsTest {
         assertEquals(165L, exactV8.config.pulseOffMs)
         assertEquals(30L, exactV8.config.pulseJitterMs)
 
-        val exactV15Locked = SimPresets.byId("classic_v15_6_locked")!!
-        assertEquals("pure0ms", exactV15Locked.config.morphStyle)
-        assertEquals(122, exactV15Locked.config.morphOnScalePct)
-        assertEquals(122, exactV15Locked.config.morphOffScalePct)
-        assertEquals(130, exactV15Locked.config.maxPacketBytes)
-
         val exactV18 = SimPresets.byId("smooth_desync_med")!!
         assertEquals("split_morph", exactV18.config.morphStyle)
         assertEquals(34, exactV18.config.flushTailDelayMs)
         assertEquals(85, exactV18.config.splitHoldMinBytes)
         assertEquals(130, exactV18.config.maxPacketBytes)
 
-        val exactV14 = SimPresets.byId("classic_v14_4_exact")!!
-        assertEquals("classic", exactV14.config.morphStyle)
-        assertEquals(130, exactV14.config.maxPacketBytes)
+        // All 6 NEW Pack v24 presets (#5..#10):
+        val p5 = SimPresets.byId("new_inorder_dtap_clump")!!
+        assertTrue(p5.config.bufferStall && p5.config.preserveOrder && !p5.config.flushReverse)
+        assertEquals(73, p5.config.bypassMinBytes)
+        assertEquals(77, p5.config.bypassMaxBytes)
+        assertEquals(62L, p5.config.pulseOnMs)
+        assertEquals(36L, p5.config.doubleTapGapMs)
+        assertEquals(68L, p5.config.doubleTapOn2Ms)
+        assertEquals(74L, p5.config.pulseOffMs)
+
+        val p6 = SimPresets.byId("new_snap_wave_0loss")!!
+        assertEquals(125, p6.config.wavePeriodMs)
+        assertEquals(52, p6.config.wavePeakMs)
+        assertEquals("sawtooth", p6.config.waveShape)
+        assertEquals(54, p6.config.maxAddedDelayMs)
+        assertEquals(73, p6.config.bypassMinBytes)
+        assertEquals(77, p6.config.bypassMaxBytes)
+        assertTrue(p6.config.compactSummary().contains("73–77B Ping +0ms"))
+
+        val p7 = SimPresets.byId("jiggle_clump")!!
+        assertTrue(p7.config.asymmetricMode && p7.config.bufferStall && p7.config.preserveOrder)
+        assertEquals(TrafficDirection.BOTH, p7.config.direction)
+        assertEquals(32, p7.config.downMinPacketBytes)
+        assertEquals(55, p7.config.downMaxPacketBytes)
+        assertEquals(24, p7.config.downLatencyMs)
+        assertEquals(20, p7.config.downJitterMs)
+        assertEquals(73, p7.config.bypassMinBytes)
+        assertEquals(77, p7.config.bypassMaxBytes)
+        assertTrue(p7.config.compactSummary().contains("↓32B–55B"))
+
+        val p8 = SimPresets.byId("fast_micro_hitch")!!
+        assertTrue(p8.config.blackout && !p8.config.flushReverse && p8.config.preserveOrder)
+        assertEquals(85, p8.config.splitHoldMinBytes)
+        assertEquals(0, p8.config.splitOooDelayMs)
+        assertEquals(92L, p8.config.pulseOnMs)
+        assertEquals(96L, p8.config.pulseOffMs)
+        assertEquals(73, p8.config.bypassMinBytes)
+        assertEquals(77, p8.config.bypassMaxBytes)
+
+        val p9 = SimPresets.byId("strong_ooo_0loss")!!
+        assertTrue(p9.config.morphMode && p9.config.bufferStall && !p9.config.flushReverse && p9.config.preserveOrder)
+        assertEquals("buffer_trap_clump", p9.config.morphStyle)
+        assertEquals(73, p9.config.bypassMinBytes)
+        assertEquals(77, p9.config.bypassMaxBytes)
+        assertTrue(p9.config.compactSummary().contains("Buffer-Trap"))
+
+        val p10 = SimPresets.byId("all_traffic_195")!!
+        assertTrue(p10.config.morphMode && p10.config.blackout && !p10.config.flushReverse && p10.config.preserveOrder)
+        assertEquals("buffer_trap_hybrid", p10.config.morphStyle)
+        assertEquals(85, p10.config.splitHoldMinBytes)
+        assertEquals(73, p10.config.bypassMinBytes)
+        assertEquals(77, p10.config.bypassMaxBytes)
+        assertTrue(p10.config.compactSummary().contains("Buffer-Trap Hybrid"))
     }
 
     @Test
@@ -506,19 +546,37 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.10 Pack v23 (Scoped-In 52ms OOO Swap + Zero-Timer Burst + 3 Sensors)",
+            packName = "v1.3.11 Pack v24 (In-Order Split-Burst + Ping +0ms Fast-Lane + BiDir 32-55B ACK + Anti-Fade Buffer-Trap)",
             updatedAt = "2026-12-25",
-            notes = "10 presets with all 4 exact old winners kept permanently",
+            notes = "10 presets: all 4 exact old winners (#1-#4) + 6 new ranked mildest->strongest (#5-#10)",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
         assertEquals(10, parsed.presets.size)
+        assertEquals(SimPresets.BUILT_IN, parsed.presets)
         assertEquals("classic_v14_4_exact", parsed.presets[0].id)
         assertEquals("classic_v8_7_exact", parsed.presets[2].id)
         assertEquals("smooth_desync_med", parsed.presets[3].id)
+        assertEquals("jiggle_clump", parsed.presets[6].id)
+        assertEquals(32, parsed.presets[6].config.downMinPacketBytes)
+        assertEquals(55, parsed.presets[6].config.downMaxPacketBytes)
         assertEquals("fast_micro_hitch", parsed.presets[7].id)
+        assertEquals("strong_ooo_0loss", parsed.presets[8].id)
+        assertEquals("buffer_trap_clump", parsed.presets[8].config.morphStyle)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertEquals(52, parsed.presets[9].config.splitOooDelayMs)
+        assertEquals("buffer_trap_hybrid", parsed.presets[9].config.morphStyle)
+        assertEquals(73, parsed.presets[9].config.bypassMinBytes)
+        assertEquals(77, parsed.presets[9].config.bypassMaxBytes)
+
+        // Verify handoff/pack_v24_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        val packFile = listOf(
+            java.io.File("../handoff/pack_v24_ai_profiles.json"),
+            java.io.File("handoff/pack_v24_ai_profiles.json")
+        ).firstOrNull { it.exists() }
+        assertTrue("Expected handoff/pack_v24_ai_profiles.json to exist!", packFile != null)
+        val fromFile = AiProfilePack.fromJson(packFile!!.readText())
+        assertEquals(10, fromFile.presets.size)
+        assertEquals(SimPresets.BUILT_IN, fromFile.presets)
     }
 
     @Test
