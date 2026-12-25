@@ -811,7 +811,31 @@
     * **Plain-English Conclusion:** NOT caused by `GameNet QA` — caused by **low free RAM (`345–467MB`) from other background apps fighting the game for memory!** Close background apps before testing so free RAM stays `>=700–900MB`.
 * **External Out-of-the-Box Consult Brief Created (`handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md`):**
   * Per user request, created a standalone, privacy-safe, non-tunnel-visioned netcode research dossier at `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` for **GPT 6.3 Astra** (reframed purely as a cross-region mobile shooter interpolation/jitter-buffer stress-test problem, pointing Astra directly at `go-engine/impairment.go`, `go-engine/raw_udp.go`, `go-engine/main.go`, `SimModels.kt`, and all live `v1.3.10` telemetry — WITHOUT anchoring Astra to our old tunnel vision!).
-  * **Next Step for Brand-New Chat:** Wait for user to share **GPT 6.3 Astra's outside-the-box ideas** (plus any studio dev update on whether the game's netcode/aim-assist changed), critically audit Astra's ideas (zero blind agreement!), simulate the best genuinely untested mechanisms in Go at 60 pps, and execute cleanly!
+  * **Next Step for Brand-New Chat:** Superseded by Section 24 below!
 
+---
 
+## 24. Comments `#93`–`#95` Audit (`#6` Also Failed + `41ms` Slow Server Proof), Code Blind-Spot Catch, & 2-Chat Git Bridge Task #1 (`SavedMove` Sim + 4 Wire-Truth Sensors) (2026-12-25)
 
+* **3 Newer Auto-Uploaded Live Reports Audited (`Comments #93`–`#95`, `22:21`–`22:48` EST, `SM-A156U`, `v1.3.10` Pack v23, `465,213` cumulative UDP packets):**
+  1. **Pack v23 `#6 (0%-Loss Always-On Bimodal OOO Chaos)` WAS Tested (`Comment #93`, `22:23:29–22:25:13`, `104s` on `Srv #2`) — AND FAILED TOO:**
+     * Ran cleanly (`Up 59/s`, `+25ms` avg / `+65ms` pk, `0` drops, `Lag 0–1ms`, `32.5°C / Th0`, `RAM 598–673M`), plus `#7 (<85B DTap+Swap)` for `101s` and `#8 (Zero-Timer Burst+Swap)` for `61s`.
+     * **User Verdict:** Entire update was so useless `#6` wasn't even memorable — **officially confirming ALL 5 new Pack v23 presets (`#6` through `#10`) did NOTHING!**
+     * **Plain-English Root Cause:** `#6` used `PreserveOrder = false` (random bimodal out-of-order jumps). Whenever a fast `+0ms` packet jumps ahead of a delayed `+55ms` packet, the fast packet ALREADY carries the older movement steps inside its `SavedMove` backup list, and the server trashes the late packet on arrival (`seq <= highestProcessedSeq`). **Out-of-order swapping (`PreserveOrder = false`) cannot beat `SavedMove`!**
+  2. **NEW `v1.3.10` Gap Sensor Caught TWO Distinct EU Server Tick Speeds (`27ms` vs `41ms`!):**
+     * `Srv #1` (`#92`) & `Srv #2` (`#93`, `38–52/s` Down): **`Gap D = 27ms` median / `30–32ms` p95** (`~37 Hz` fast server tick!).
+     * `Srv #3` (`#94` & `#95`, `22:36–22:42`, `25–34/s` Down during `303s` of `Ref v22 #8 <85B 140`): **`Gap D = 41ms` median / `44–46ms` p95** (`~24.4 Hz` slow server tick — almost **40% wider tick spacing** than `Srv #1/#2`!).
+     * **Plain-English Meaning:** Any network mechanic MUST be simulated against **BOTH `27ms` (`37 Hz`) AND `41ms` (`24 Hz`)** server ticks before shipping, or matchmaking will break consistency!
+  3. **Probable In-Game Ping Packet Fingerprint Spotted (`74–76B` Symmetry in `#95`):**
+     * In `#95` (`22:41:24–22:42:14` on `Srv #3` & `Srv #4`), `TopB` showed `76B:6–23%, 75B:6–10%, 74B:4–11%` alongside `45B:57–62%` — matching the exact `74B, 75B, 76B` sizes always present on Download (`2%` each)! Tracking instant Down→Up same-size echoes (`<=8ms`) will expose the exact byte size used for displayed in-game MS!
+  4. **Critical Sensor Blind Spot Found in `v1.3.10` Code (`go-engine/impairment.go:674`):**
+     * `Gap U16/24ms` was placed at the top of `SubmitWithEpoch` **BEFORE** dropping/holding/delaying packets — so it only measured what the game app fed *into* the local TUN (`Rx`), NOT what actually left `GameNet QA` onto the internet (`Tx`)!
+
+* **2-Chat Git Bridge Launched (`Chat 1 = Boss / Strategist / Hostile Auditor` ↔ `Chat 2 = Pure Task-Focused Coder via handoff/CHAT2_TASK.md`):**
+  * **Task #1 Dispatched to Chat 2 (`handoff/CHAT2_TASK.md` on `main` — `releases` kept untouched until audited + GPT 6.3 Astra ideas reviewed!):**
+    1. **First-Principles Go `SavedMove` + Adaptive Jitter-Buffer + `27ms`/`41ms` Server Tracking Simulator (`go-engine/savedmove_sim_test.go`):** Models `60 Hz` client strafe/ADS movement with `K`-step `SavedMove` redundancy (`K = 4, 8, 12`), sequence-discard on OOO packets, `27ms` & `41ms` server tick reconstruction, and adaptive observer interpolation (`100–130ms` base widening under sustained flat jitter/loss). Must first prove `Pack v23 #10` & `#6` collapse to near-zero tracking error (matching `#92/#93`), then run an exploratory sweep across genuinely non-drop / in-order micro-clump / velocity-accordion / bidirectional Download `33–50B` ACK mechanics vs. the 4 old winners!
+    2. **4 New Privacy-Safe "Wire-Truth" Sensors Plumbed on `main` (Zero IPs/Ports/Payloads):**
+       * `OutU p50/p95(max X)ms`: True post-shaping wire-output spacing + longest real all-UDP silence hole every 10s.
+       * `DnB[...]`: Per-10s Download exact top byte sizes (`33–50B` ACKs vs `74–76B` ping vs `256+B` snapshots).
+       * `EchoPing [...]`: Lock-free Down→Up (`<=8ms`, `±2B`, `32..128B`) echo byte-size spotter to isolate displayed MS ping probes.
+       * `WireClumps`: Post-shaping multi-packet burst rate (`<=4ms` inter-emit clumps) in 10s slices & `5s Replay`.
