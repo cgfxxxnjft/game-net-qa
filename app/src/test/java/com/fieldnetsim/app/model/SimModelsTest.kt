@@ -19,6 +19,7 @@ class SimModelsTest {
             flushTailDelayMs = 38,
             splitHoldMinBytes = 85,
             splitFirstFast = true,
+            splitOooDelayMs = 52,
             udpOnly = true,
             minPacketBytes = 60,
             maxPacketBytes = 130,
@@ -72,6 +73,7 @@ class SimModelsTest {
         assertEquals(38, json.getInt("flushTailDelayMs"))
         assertEquals(85, json.getInt("splitHoldMinBytes"))
         assertTrue(json.getBoolean("splitFirstFast"))
+        assertEquals(52, json.getInt("splitOooDelayMs"))
         assertTrue(json.getBoolean("symmetricOnJitter"))
         assertEquals(60, json.getInt("minPacketBytes"))
         assertEquals(130, json.getInt("maxPacketBytes"))
@@ -111,7 +113,7 @@ class SimModelsTest {
               "serverScalePct": 100,
               "schedLagPeakMs": 14,
               "presetId": "all_traffic_195",
-              "presetName": "V8+V15 Fusion ★",
+              "presetName": "<85B Hole+Swap ★",
               "remainingRecoverMs": 0,
               "totalRecoverMs": 0,
               "packetsUp": 120,
@@ -137,8 +139,16 @@ class SimModelsTest {
               "udpSizeSmall": 180,
               "udpSizeMed": 25,
               "udpSizeLarge": 3,
-              "topUpByteSizes": "46B:51% 96B:18% 148B:6%",
-              "topDownByteSizes": "180B:40% 92B:25%",
+              "topUpByteSizes": "45B:48% 93B:18% 152B:6%",
+              "topDownByteSizes": "256+B:40% 76B:25%",
+              "topUpBytesQuiet": "45B:62% 81B:14%",
+              "topUpBytesFight": "93B:41% 45B:32%",
+              "topUpBytes10s": "45B:44% 93B:28%",
+              "recent5sFight": "-1s 64/12d(38/10/42/10%)dn42 | 0s 59/15d(48/12/32/8%)dn40",
+              "upGapP50Ms": 16,
+              "upGapP95Ms": 22,
+              "downGapP50Ms": 25,
+              "downGapP95Ms": 39,
               "topUdpPort": 10012,
               "topUdpPortPkts": 215,
               "downUdpPps": 28.4,
@@ -163,23 +173,31 @@ class SimModelsTest {
         assertEquals(5L, stats.udpSizeSub52)
         assertEquals(4L, stats.udpSizeSub60)
         assertEquals(180L, stats.udpSizeSmall)
-        assertEquals("46B:51% 96B:18% 148B:6%", stats.topUpByteSizes)
-        assertEquals("180B:40% 92B:25%", stats.topDownByteSizes)
+        assertEquals("45B:48% 93B:18% 152B:6%", stats.topUpByteSizes)
+        assertEquals("256+B:40% 76B:25%", stats.topDownByteSizes)
+        assertEquals("45B:62% 81B:14%", stats.topUpBytesQuiet)
+        assertEquals("93B:41% 45B:32%", stats.topUpBytesFight)
+        assertEquals("45B:44% 93B:28%", stats.topUpBytes10s)
+        assertEquals("-1s 64/12d(38/10/42/10%)dn42 | 0s 59/15d(48/12/32/8%)dn40", stats.recent5sFight)
+        assertEquals(16, stats.upGapP50Ms)
+        assertEquals(22, stats.upGapP95Ms)
+        assertEquals(25, stats.downGapP50Ms)
+        assertEquals(39, stats.downGapP95Ms)
         assertEquals(10012, stats.topUdpPort)
     }
 
     @Test
-    fun builtInPackV21PresetsAreValidFixedKeepAllWinnersAndBanOver130ReverseJail() {
+    fun builtInPackV23PresetsAreValidFixedKeepAllWinnersAndBanOver130ReverseJail() {
         SimPresets.setCloudPresets(null)
-        assertEquals(9, SimPresets.ALL.size)
+        assertEquals(10, SimPresets.ALL.size)
         // Permanent laws: ZERO serverAdaptive, ZERO SplitFirstFast, ZERO >130B hold/reverse jail!
         assertTrue(SimPresets.ALL.all { !it.config.serverAdaptive })
         assertTrue(SimPresets.ALL.all { !it.config.splitFirstFast })
         assertTrue(
-            "NO preset may ever hold/reverse >130B packets (breaks Reload)!",
+            "NO preset may ever hold/reverse/swap >130B packets (breaks Reload)!",
             SimPresets.ALL.all {
-                val holdsBig = (it.config.bufferStall || it.config.splitHoldMinBytes > 0) && it.config.maxPacketBytes == 0
-                !holdsBig
+                val touchesBig = (it.config.bufferStall || it.config.splitHoldMinBytes > 0 || it.config.splitOooDelayMs > 0) && it.config.maxPacketBytes == 0
+                !touchesBig
             }
         )
         // Quick Dock IDs preserved:
@@ -187,12 +205,33 @@ class SimModelsTest {
         assertTrue(SimPresets.byId("fast_micro_hitch") != null)
         assertTrue(SimPresets.byId("jiggle_clump") != null)
 
-        val fusion = SimPresets.byId("all_traffic_195")!!
-        assertEquals("v8_v15_fusion", fusion.config.morphStyle)
-        assertTrue(fusion.config.symmetricOnJitter)
-        assertEquals(0, fusion.config.maxPacketBytes)
-        assertEquals(0, fusion.config.splitHoldMinBytes)
+        val topHoleSwap = SimPresets.byId("all_traffic_195")!!
+        assertTrue(topHoleSwap.config.blackout)
+        assertEquals(42, topHoleSwap.config.minPacketBytes)
+        assertEquals(130, topHoleSwap.config.maxPacketBytes)
+        assertEquals(85, topHoleSwap.config.splitHoldMinBytes)
+        assertEquals(52, topHoleSwap.config.splitOooDelayMs)
+        assertEquals(115L, topHoleSwap.config.pulseOnMs)
+        assertEquals(115L, topHoleSwap.config.pulseOffMs)
 
+        val klSnapSwap = SimPresets.byId("strong_ooo_0loss")!!
+        assertTrue(klSnapSwap.config.bufferStall)
+        assertEquals(1, klSnapSwap.config.stallKeepLatest)
+        assertEquals(85, klSnapSwap.config.splitHoldMinBytes)
+        assertEquals(52, klSnapSwap.config.splitOooDelayMs)
+
+        val zeroTimer = SimPresets.byId("fast_micro_hitch")!!
+        assertEquals(48.0, zeroTimer.config.lossPercent, 0.01)
+        assertEquals(62.0, zeroTimer.config.burstCorrelation, 0.01)
+        assertEquals(52, zeroTimer.config.splitOooDelayMs)
+        assertEquals(0L, zeroTimer.config.pulseOnMs)
+
+        val zeroLossOoo = SimPresets.byId("new_zero_loss_ooo_all")!!
+        assertTrue(zeroLossOoo.config.bimodalJitter)
+        assertEquals(0.0, zeroLossOoo.config.lossPercent, 0.001)
+        assertEquals(130, zeroLossOoo.config.maxPacketBytes)
+
+        // All 4 exact proven old winners preserved verbatim:
         val exactV8 = SimPresets.byId("classic_v8_7_exact")!!
         assertTrue(exactV8.config.blackout)
         assertTrue(exactV8.config.symmetricOnJitter)
@@ -201,7 +240,7 @@ class SimModelsTest {
         assertEquals(165L, exactV8.config.pulseOffMs)
         assertEquals(30L, exactV8.config.pulseJitterMs)
 
-        val exactV15Locked = SimPresets.byId("jiggle_clump")!!
+        val exactV15Locked = SimPresets.byId("classic_v15_6_locked")!!
         assertEquals("pure0ms", exactV15Locked.config.morphStyle)
         assertEquals(122, exactV15Locked.config.morphOnScalePct)
         assertEquals(122, exactV15Locked.config.morphOffScalePct)
@@ -467,38 +506,56 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.9 Pack v21 (True Winners + V8+V15 Fusion + Exact Byte X-Ray)",
-            updatedAt = "2026-12-24",
-            notes = "9 presets with all 4 exact winners kept permanently",
+            packName = "v1.3.10 Pack v23 (Scoped-In 52ms OOO Swap + Zero-Timer Burst + 3 Sensors)",
+            updatedAt = "2026-12-25",
+            notes = "10 presets with all 4 exact old winners kept permanently",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
-        assertEquals(9, parsed.presets.size)
+        assertEquals(10, parsed.presets.size)
+        assertEquals("classic_v14_4_exact", parsed.presets[0].id)
+        assertEquals("classic_v8_7_exact", parsed.presets[2].id)
         assertEquals("smooth_desync_med", parsed.presets[3].id)
-        assertEquals("classic_v8_7_exact", parsed.presets[7].id)
-        assertEquals("all_traffic_195", parsed.presets[8].id)
+        assertEquals("fast_micro_hitch", parsed.presets[7].id)
+        assertEquals("all_traffic_195", parsed.presets[9].id)
+        assertEquals(52, parsed.presets[9].config.splitOooDelayMs)
     }
 
     @Test
-    fun exactByteXRayAppearsInReportWithoutLeakingIps() {
+    fun v1310PrivacySensorsAppearInReportWithoutLeakingIps() {
         val recorder = QaSessionRecorder()
         val s1 = EngineStats(
             vpnRunning = true,
-            impairmentActive = false,
-            presetId = "normal",
-            presetName = "Normal",
+            impairmentActive = true,
+            presetId = "all_traffic_195",
+            presetName = "<85B Hole+Swap ★",
             packetsUp = 100,
+            udpUpPps = 60.0,
+            downUdpPps = 40.0,
             udpSizeTiny = 55,
             udpSizeMed = 35,
             udpSizeLarge = 10,
-            topUpByteSizes = "46B:51% 96B:18% 148B:6%",
-            topDownByteSizes = "180B:45% 92B:25%",
+            topUpByteSizes = "45B:48% 93B:18% 152B:6%",
+            topDownByteSizes = "256+B:45% 76B:25%",
+            topUpBytesQuiet = "45B:61% 81B:15%",
+            topUpBytesFight = "93B:42% 45B:31%",
+            topUpBytes10s = "45B:45% 93B:29%",
+            recent5sFight = "-2s 58/18d(51/12/29/8%)dn40 | -1s 65/10d(34/10/46/10%)dn46 | 0s 60/14d(44/12/36/8%)dn42",
+            upGapP50Ms = 16,
+            upGapP95Ms = 24,
+            downGapP50Ms = 25,
+            downGapP95Ms = 42,
             topUdpServer = "162.62.60.25:10687"
         )
-        recorder.onStatsSample(s1, 1000L)
-        val recs = recorder.onStatsSample(s1.copy(packetsUp = 160), 2000L)
-        val report = QaSessionRecorder.formatShareableReport(recs, "Pack v21", "Samsung A15")
-        assertTrue(report.contains("Exact Byte X-Ray: Up [46B:51% 96B:18% 148B:6%] | Down [180B:45% 92B:25%]"))
+        recorder.onStatsSample(s1, 1_000L)
+        val recs = recorder.onStatsSample(s1.copy(packetsUp = 700), 12_000L)
+        val forensics = recorder.recordMarker("MELTED", s1, LiveDeviceHealth(localPingMs = 28, euPingMs = 141, tempC = 30.8, thermalStatus = 0, availRamMb = 550), 13_000L)
+        val report = QaSessionRecorder.formatShareableReport(recs, "Pack v23", "Samsung A15", recorder.timelineSnapshot(), forensics)
+        assertTrue(report.contains("Exact Byte X-Ray: Up [45B:48% 93B:18% 152B:6%] | Down [256+B:45% 76B:25%]"))
+        assertTrue(report.contains("Quiet vs Fight Bytes: Quiet [45B:61% 81B:15%] | Fight [93B:42% 45B:31%]"))
+        assertTrue(report.contains("Gap U16/24 D25/42ms"))
+        assertTrue(report.contains("TopB[45B:45% 93B:29%]"))
+        assertTrue(report.contains("5s Replay: -2s 58/18d(51/12/29/8%)dn40 | -1s 65/10d(34/10/46/10%)dn46 | 0s 60/14d(44/12/36/8%)dn42"))
         assertFalse(report.contains("162.62.60.25"))
         assertFalse(report.contains("10687"))
     }

@@ -462,7 +462,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val fl = forensicLog.value.ifEmpty { prefs.getForensicLog() }
         return com.fieldnetsim.app.model.QaSessionRecorder.formatShareableReport(
             records = recs,
-            packLabel = _cloudPackLabel.value,
+            packLabel = _cloudPackLabel.value ?: "Built-in Pack v23 (v${BuildConfig.VERSION_NAME})",
             timeline = tl,
             forensics = fl
         )

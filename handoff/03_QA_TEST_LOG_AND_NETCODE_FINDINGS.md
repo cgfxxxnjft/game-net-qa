@@ -736,3 +736,50 @@
     3. Upload & Download Inter-Packet Spacing (`p50`/`p95` ms) sensor to expose true server tick cadence (`25ms` vs `33ms`) & hidden clumping.
   * **Waiting on:** Live Pack v22 chaotic TDM reports (**Comment `#81+`**) and user's go-ahead on which next-level telemetry sensors to build into `v1.3.10`!
 
+---
+
+## 22. Comments `#81`–`#83` Pack v22 Live Post-Mortem, Zero-Regression Audit, `v1.3.10` (3 New Sensors + Scoped-In `SplitOooDelayMs`), & Pack v23 (2026-12-25)
+
+* **Comments `#81`–`#83` Live Reports (`v1.3.9`, `SM-A156U`, `215,901` UDP packets in `#83`):**
+  * **Comment `#81` (End of Pack v21 on `Srv #4`, `28–36/s`):** Tested `Tight V8 70/154` (`105s`), `Tight Pure0 Morph` (`71s`), and `Exact v18 #7 Split` (`149s`). Confirmed `Exact Byte X-Ray: Up [45B:42% 46B:6% 50B:4% 256+B:2% 81B:2% 57B:1% 82B:1% 93B:1%]`.
+  * **Comment `#83` (First Live Pack v22 Chaotic TDM Match, `20:12–20:23`):**
+    * `Exact Byte X-Ray: Up [45B:48% 46B:3% 81B:2% 256+B:2% 57B:1% 93B:1% 79B:1% 94B:1%] | Down [256+B:17% 76B:2% 74B:2% 36B:2% 50B:1% 75B:1% 34B:1% 45B:1%]`
+    * **User Gameplay Verdict (BRUTALLY HONEST):**
+      * **`#11` (`45-46B MAX 220ms`, `58s`) = "pretty shitty"** (`220ms` hole too long while `52–84B` leaked through).
+      * **`#10` (`45-46B 165ms Hole`, `290s`) = "somewhat okay"**.
+      * **`#9` (`45-46B KL-Snap 165`, `314s`, `Srv #13` `31/s` & `Srv #15` `40/s`, `24%` loss, `+2ms`, zero reload loops) = "somewhat decent"**.
+      * **`#8` (`<85B Big 140ms`, `180s` on fast `38–41/s` `Srv #15`, `Drop 18–23/s`, `+0ms`) = best of Pack v22** (proving `52–84B` — `57B, 79B, 81B, 82B` — ALSO carries live movement updates!).
+      * **Critical Pain Points Still Unsolved in Pack v22:** Heavy inconsistency persisted, AND when Team B **scoped in (ADS)** and fired first (even seeing hit damage), **Team A (flagship AND even slightly higher-end non-flagship devices!) still melted Team B in milliseconds!**
+  * **Full Code Regression Audit (`v1.3.1` / `v1.3.5` → `v1.3.9`):**
+    * Diffed `go-engine/main.go`, `netstack.go`, `raw_udp.go`, and `FieldNetVpnService.kt` VPN Builder (`32c563b..18c08f1` & `1d0a1d7..18c08f1`).
+    * **Verified Proof:** **ZERO VPN or packet-engine regressions in `GameNet QA`** (`Lag 0ms`, `30.3–30.8°C / Th0`, nonstop `18–23/s` drops — `GameNet QA` is NOT shutting off in the background; Shizuku is NOT needed for `GameNet QA`; app selection is NOT causing inconsistency).
+  * **Brutally Honest Root-Cause Diagnosis (Plain English — Why Pack v22 Was Mediocre & Why Combining `#8+#9` Alone Would Have Been a Shortcut!):**
+    1. **Scoped-In ADS Shooting Gap (`85–130B` went 100% smooth!):** Every Pack v22 big-hole preset (`#8–#11`) stopped at `<=50B` or `<=84B`. The exact millisecond Team B scoped in and shot, packets jumped to `85–130B` and flew 100% smoothly -> Team A locked straight onto Team B's head and insta-melted Team B! *(Simply combining `#8` + `#9` into `<85B` Keep-Latest ALONE would NOT fix scoped-in fights!)*
+    2. **Clean `ON/OFF` Gap Luck (`145ms` smooth window in a `0.35s` fight):** When a fight starts right at the beginning of a `145ms` clean `OFF` gap, a clean opponent lands 4–6 uninterrupted bullets before the next `ON` pulse even begins!
+    3. **Server Tick Variance + Possible Game Patch:** Same session jumped from `Srv #13` (`31/s`) to `Srv #15` (`40/s`); user will also check with studio devs whether game netcode/aim-assist was tightened since earlier builds (where scoped-in ADS did not melt as badly).
+
+* **Shipped in `GameNet QA v1.3.10` (`versionCode = 15`) — Real Root-Cause Engine Fix + 3 New Privacy-Safe Sensors:**
+  1. **NEW Engine Weapon — Always-On Zero-Hold `SplitOooDelayMs` (`go-engine/impairment.go`):**
+     * Plain English: For `85–130B` scoped-in shooting packets, NEVER drop them (`0%` bullet loss) and NEVER trap them in a `135ms` hold jail! Instead, run an **ALWAYS-ON** alternating `+0ms` vs `+48–52ms` out-of-order micro-swap (odd shots fly instantly at `+0ms`, even shots land `+52ms` later BEHIND newer packets — continuously scrambling Team A's aim prediction during scoped-in shooting with **ZERO clean `OFF` gap** and **`>130B` reloads strictly untouched at `+0ms / 0%` drop**!).
+     * **Critical Bug Caught By Go 60-pps Sim Before Shipping:** Initial `34ms` swap produced `shootOOO=0` on `85–130B` because `85–130B` packets are spaced `33–67ms` apart! Bumping to **`48–52ms`** flipped `shootOOO` from `0` to **`11–26`** and `allOOO` to **`28–39`** per 4 seconds at only **`~+10–12ms`** overall average delay!
+  2. **NEW 3 Privacy-Safe Sensors (ZERO IPs, ZERO ports, ZERO packet payloads!):**
+     * **Sensor #1 (`Quiet vs Fight Bytes` + per-10s `TopB[...]`):** Separates exact upload byte sizes during calm walking vs. heavy gunfights (`Up >= 63/s` or `>=85B >= 38%`) so we see the exact byte numbers used during ADS shooting!
+     * **Sensor #2 (`5s Replay:` under `[★ WORKED]` / `[✗ MELTED 1ms]`):** 1-second ring buffer printing the exact 5 seconds before each tap (`Up/Drops(<52/52-84/85-130/>130%) dnXX`)!
+     * **Sensor #3 (`Gap U../.. D../..ms`):** Lock-free `p50` (median) and `p95` (burst) ms spacing between Upload & Download packets exposing true server tick cadence (`25ms` vs `33ms`) & hidden clumping!
+
+* **Live Pack v23 (10 Presets — Built Into `v1.3.10` + Published to `releases/ai_profiles.json`):**
+  * **Go 60-pps Real Traffic Simulation Results (`TestSimulatePackV23AllTenPresetsReal60Pps`, 3s Comment `#83` mix + 1s 50% scoped-in gunfight burst, `-race` PASS 20/20 runs, ALL 10 `Scale=100%` Fixed, ALL 10 `>130B pk=+0ms`!):**
+    * **#10 STRONGEST (`all_traffic_195`) — `<85B Hole 115/115 + Always-On 85-130B 52ms Swap`:** Fast `TotL=29.6%` (`85-130B=75/75 pk+55ms shootOOO=22 allOOO=32`, `All=+10ms`) | Slow `TotL=32.1%` (`pk+54ms shootOOO=20 allOOO=31`, `All=+11ms`) | `>130B=18/18 (pk+0ms)`.
+    * **#9 2ND (`strong_ooo_0loss`) — `<85B KL-Snap 135/92 + Always-On 85-130B 52ms Swap`:** Fast `TotL=28.8%` (`85-130B=75/75 pk+53ms shootOOO=19 allOOO=30`, `All=+12ms`) | Slow `TotL=28.3%` (`pk+56ms shootOOO=21 allOOO=36`, `All=+12ms`) | `>130B=18/18 (pk+0ms)`.
+    * **#8 3RD (`fast_micro_hitch` — Quick Dock) — `Zero-Timer <85B Burst 48/62 + Always-On 52ms Swap`:** BRAND-NEW NO-TIMER ARCHITECTURE! Fast `TotL=31.2%` (`85-130B=75/75 pk+55ms shootOOO=20 allOOO=31`, `All=+12ms`) | Slow `TotL=30.0%` (`pk+58ms shootOOO=19 allOOO=29`, `All=+11ms`) | `>130B=18/18 (pk+0ms)`.
+    * **#7 4TH (`jiggle_clump` — Quick Dock) — `<85B Double-Tap 100/44/105 + Always-On 48ms Swap`:** Fast `TotL=32.1%` (`85-130B=75/75 pk+51ms shootOOO=11 allOOO=28`, `All=+10ms`) | Slow `TotL=31.2%` (`pk+54ms shootOOO=11 allOOO=30`, `All=+10ms`) | `>130B=18/18 (pk+0ms)`.
+    * **#6 5TH (`new_zero_loss_ooo_all`) — `0%-Loss Always-On 42-130B Bimodal OOO Chaos (No Timer)`:** BRAND-NEW ZERO-LOSS CONTINUOUS TEST! Fast `TotL=0.0%` (`85-130B=75/75 pk+61ms shootOOO=11 allOOO=94`, `All=+24ms`) | Slow `TotL=0.0%` (`pk+61ms shootOOO=7 allOOO=82`, `All=+22ms`) | `>130B=18/18 (pk+0ms)`. *(Honest note: adds `~+22-24ms` avg ping so test if zero-loss avoids server loss compensation!)*
+    * **#5 6TH (`new_84b_140_ref`) — `REF: Pack v22 #8 <85B Big 140ms (+0ms Benchmark)`:** Fast `31.7%` (`+0ms`), Slow `28.8%` (`+0ms`), `85-130B=75/75 (pk+0ms, ooo=0)`, `>130B=18/18 (pk+0ms)`.
+    * **#4 OLD WINNER (`smooth_desync_med` — Quick Dock) — `Pack v18 #7 Split Morph (<=130B, 34ms)`:** Fast `29.6%` (`+10ms`), Slow `28.8%` (`+10ms`), `85-130B=75/75`, `>130B=18/18 (pk+0ms)`.
+    * **#3 OLD WINNER (`classic_v8_7_exact`) — `Exact Pack v8 #7 (75/165 ALL, +0ms)`:** Fast `32.5%`, Slow `30.8%`, `All=+0ms`.
+    * **#2 OLD WINNER (`classic_v15_6_locked`) — `Pack v15 #6 Locked 1.22x (<=130B, +0ms)`:** Fast `33.3%`, Slow `32.9%`, `>130B=18/18 (pk+0ms)`, `All=+0ms`.
+    * **#1 OLD WINNER (`classic_v14_4_exact`) — `Pack v14 #4 Classic Morph (<=130B, +2ms)`:** Fast `32.9%`, Slow `31.2%`, `>130B=18/18 (pk+0ms)`, `All=+2ms`.
+  * **Two-Part Fresh-Eyes Audit:** **PASS** (subagent `0c821f21ba0bf5a5eb237865b5cfa720`; 100% 3-way parity `ai_profiles.json == SimModels.kt == Go 60-pps sim`, SHA-256 `6f225e363b9a224e28467edc6a57440eaad62cd278331eb0991d3db0da230871` verified, zero races/IP leaks/secrets; honest risks disclosed to user: `52ms` OOO swap may still be partly smoothed if server jitter buffer exceeds `100ms`, `#6` adds `~+22-24ms` ping on `42-130B`, `#8` Gilbert-Elliott bursts can occasionally spike `150-250ms`, and `#9/#10` can briefly flash `33-40%` walking loss while keeping `0%` bullet/reload loss).
+  * **Waiting on:** Live `v1.3.10` + Pack v23 chaotic TDM reports (**Comment `#84+`** — with the new `Quiet vs Fight Bytes`, `5s Replay`, and `Gap p50/p95` telemetry!) AND studio dev confirmation on whether the game's netcode/aim-assist changed recently.
+
+
