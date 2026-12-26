@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-26 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v25` (`8596176`, LIVE on `releases/ai_profiles.json` — TESTED LIVE IN COMMENTS `#113`–`#115` AND FAILED; ALL 6 NEW PRESETS `#5..#10` WERE MEDIOCRE WHILE OLD WINNER `#4 OLD v18 #7 Split ★` REMAINED SOMEWHAT STRONG BUT INCONSISTENT/FADING!)**
+> Updated: 2026-12-26 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v26` (`96121ff`, LIVE on `releases/ai_profiles.json` — Fresh-Eyes `flash` audited PASS! Keeps `#1..#4` exact old winners + 6 short-gap `#4` upgrades / zero-timer 22K congestion pipe / 0%-loss backwards clump / true BiDir ALL-Download test!)**
 
 ---
 
