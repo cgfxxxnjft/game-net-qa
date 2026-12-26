@@ -926,4 +926,29 @@
     * **`#5` (`new_congestion_pipe_22k`) — `22K Wireless Congestion Pipe (Zero Timer)`:** `24.7–25.6%` natural overflow loss, ZERO repeating timer, `>130B 25/25 (+0.03ms)`; honest tradeoff: `+84–85ms` avg queue delay (capped at `110ms`).
   * **Waiting on:** Live Pack v26 TDM reports (`Comment #116+`) **WITH `[★ WORKED]` & `[✗ MELTED 1ms]` taps** to capture our first real `5s Replay` data and calibrate a real PUBG-Mobile/UE4 model!
 
+---
+
+## 28. Comments `#116`–`#119` Pack v26 Live Post-Mortem — FIRST-EVER `5s Replay` Fight Data (15 Marks: `3× ★ WORKED` vs `12× ✗ MELTED`)! (2026-12-26)
+
+* **4 Live Reports Audited (`Comments #116`–`#119`, `18:00–18:13 EST`, `SM-A156U`, `v1.3.11` + `Pack v26`):**
+  * **Exact Pack v26 Usage (`#119 minus #115`):** `#10 Tight 0.82x` (`+79s`), `#9 +58ms Tail` (`+57s`), `#8 BiDir Split + AllDown` (`+249s`, **`650` down drops confirmed live!**), `#7 AB InOrder` (`+32s`), `#6 0%-Loss RevClump` (`+102s`, `0` drops), `#5 Pipe 22K` (`+43s`), `#4 OLD v18 #7` (`+37s`), `#3 OLD v8 #7` (`+33s`). Phone stayed completely healthy (`27.6–28.4°C / Th0`, `RAM 498–644M`, `Lag 0–3ms`, one `10ms` blip at `18:09:23`).
+  * **User Verdict:** Almost everything felt like complete shit (even old `#4` and `#3` on Match 2!); ONLY `#8 BiDir` felt slightly decent briefly before fading immediately!
+* **4 HUGE HARD-DATA DISCOVERIES PROVEN BY THE FIRST-EVER `5s Replay` TAPS (`3× ★ WORKED` vs `12× ✗ MELTED`):**
+  1. **Discovery #1 — Ultra-Fast `Srv #7` (`55–85` Down pkts/sec, `Gap D = 11–20ms`!) Explained Why EVEN Old Winners `#4` & `#3` Got Crushed in Match 2:**
+     * Match 1 (`Srv #5`, `18:01–18:05`): normal `Down 30–36/s` (`Gap D = 32–33ms`).
+     * Match 2 (`Srv #7`, `18:06–18:13`): **`Down 55–85/s`, `Gap D = 11–21ms` (`~50–65 Hz` — DOUBLE the normal server update rate!)** — explains why even old `#4` (`18:12:30 [✗ MELTED]`) and `#3` got shredded on `Srv #7`!
+  2. **Discovery #2 — THE BIGGEST FIND OF ALL 119 REPORTS: `>130B` Surges to `16%–23%` (`10–15 pkts/sec`) During Real 1-Second Gunfights!**
+     * Match average `>130B` is `6%`, which fooled us for 18 packs into thinking `>130B` was only rare reloads!
+     * **In 8 out of 11 non-baseline `[✗ MELTED 1ms]` `5s Replay` gunfights**, `>130B` exploded to **`16%–23%` (`10–15` packets/sec — one packet every `65–100ms`!)** right in the `-4s..-2s` combat seconds (`18:02:43: 19%`, `18:03:10: 23%`, `18:03:22: 22%`, `18:07:38: 22%/20%`, `18:08:51: 20%`, `18:09:23: 16%/18%`, `18:10:09: 20%/14%`, `18:11:43: 22%`)!
+     * Because EVERY `maxPacketBytes = 130` preset let all `12–15` of those `>130B` packets pass at `+0.0ms`, they **sliced right through every `90ms` hole during the exact 2 seconds of the gunfight** (`OutU` collapsed to **`74–83ms`**, and drop % fell to `15%` at `18:08:51`)!
+     * *(Critical Nuance: Pack v20 broke reloads because it held/reversed ALL `>130B` up to `+184ms`. Notice `256+B` is only `2–7%` while **`131–255B`** makes up the other `12–16%` combat burst — we have NEVER tested shaping `131–255B` while keeping `>=256B` reloads clean, OR brief `<75ms` non-reversed handling!)*
+  3. **Discovery #3 — ONLY TWO PRESETS EARNED `[★ WORKED]` TAPS (`#8 BiDir` & `#6 0%-Loss RevClump`) — While ALL `#4` Upload Tweaks (`#7, #9, #10`) & `#5 Pipe 22K` Failed 100%!**
+     * **`#8 BiDir Split + AllDown`:** Earned **2 back-to-back `[★ WORKED]` taps (`18:03:39`, `18:03:48`)** right after turning ON (`11s` & `20s` in on `Srv #5`), then faded `51s` later (`18:04:39 [✗ MELTED]`) — proving **Download shaping IS a real lever**, and **fade hits in ~30–50 seconds**!
+     * **`#6 0%-Loss RevClump 88/122`:** Got `[✗ MELTED]` at `18:10:09` while `L60` still had `8%` leftover loss — then **45s later (`18:10:54`), once `L30/L60 = 0%/0%`, earned the ONLY `[★ WORKED]` tap on monster `Srv #7` (`OutU 13/88(max 123)ms`, `Clump 18.9–20.3/s`)!**
+     * **Dead Ends Confirmed (`0` worked, pure melted):** `#10 Tight 0.82x` (`18:02:28`), `#9 +58ms Tail` (`3× melted`), `#7 InOrder 92/130` (`18:09:23`), `#5 Pipe 22K` (`OutU max 38ms`, `+79ms` lag — smooth wire, pure lag!).
+  4. **Clear Next Engineering Path (`v1.3.12` APK Upgrade — Now Justified By Hard Fight Data!):**
+     * Fix the real `v1.3.11` APK bugs first (`morphPhaseConfig` clearing `AsymmetricMode`, circular `Fight` classifier, `EchoPing`, real packet deadline lag, `FlushNowEpoch` heap isolation, `TopUdpServer` local leak, per-preset `OutU` summary, PLUS split the `>130B` bucket into `131–255B` vs `>=256B` in `5s Replay` & X-Ray!).
+     * Combine the **3 real signals proven today**: (1) **ALL-Download / BiDir shaping** (`#8`), (2) **`0%`-loss high-clump anti-fade / Automatic `25s` Attack ↔ `10s` `0%`-Loss Reset cycling** (`#6` + `#8`), and (3) **testing `131–255B` combat packets (keeping `>=256B` reloads `+0ms`)** so gunfight holes stop collapsing to `74ms`!
+
+
 
