@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-25 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76...22788`!)** | Live Cloud Pack: **Pack v24 (10 Presets: ALL 4 exact proven old winners `#1..#4` + 6 NEW In-Order Split-Burst / `73–77B` Ping `+0ms` Fast-Lane / BiDir `32–55B` Download ACK / Anti-Fade `Buffer-Trap` presets `#5..#10`!)**
+> Updated: 2026-12-25 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76...22788`!)** | Live Cloud Pack: **Pack v25 (10 Presets: ALL 4 exact proven old winners `#1..#4` + 6 NEW `>=115ms` Buffer-Starve / `103B` ADS-Destroy / Choppy-Gap presets `#5..#10` — ZERO `73–77B` leak, ZERO `0%`-loss smooth clumps, ZERO `38ms` weak Bait, ZERO `>130B` reload jail!)**
 
 ---
 
@@ -24,7 +24,7 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (LIVE: Pack v24 — 10 presets: ALL 4 exact old winners `#1..#4` + 6 NEW In-Order / Ping `+0ms` / BiDir `32–55B` ACK / Anti-Fade Buffer-Trap presets `#5..#10`!):**
+* **1-Tap Cloud AI Presets Pack (LIVE: Pack v25 — 10 presets: ALL 4 exact old winners `#1..#4` + 6 NEW `103B` ADS-Destroy / `124–134ms` Buffer-Starve / Choppy-Gap presets `#5..#10`!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
 * **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`95+` live reports uploaded):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**

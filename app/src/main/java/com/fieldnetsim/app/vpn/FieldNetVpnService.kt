@@ -698,7 +698,7 @@ class FieldNetVpnService : VpnService() {
                 val reportText = QaSessionRecorder.formatShareableReport(
                     records = finalRecs,
                     packLabel = prefs.getCloudProfilePack()?.packName
-                        ?: "Built-in Pack v24 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})",
+                        ?: "Built-in Pack v25 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})",
                     timeline = finalTimeline,
                     forensics = finalForensics
                 )
@@ -758,7 +758,7 @@ class FieldNetVpnService : VpnService() {
         prefs.saveSessionTimeline(tl)
         prefs.saveForensicLog(fl)
         val packLabel = prefs.getCloudProfilePack()?.packName
-            ?: "Built-in Pack v23 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
+            ?: "Built-in Pack v25 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
         val report = QaSessionRecorder.formatShareableReport(
             records = recs,
             packLabel = packLabel,

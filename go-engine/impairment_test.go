@@ -4831,7 +4831,360 @@ func TestSimulatePackV24AllTenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSimulatePackV25AllTenPresetsReal60Pps(t *testing.T) {
+	// Exact Comment #105-#109 live byte distribution:
+	//   - Quiet (first 3.0s = 180 pkts): 45B(49%), 46B(9%), 50B(2%), 76-84B(16%), 91-96B(18%), 260B(6%) -> 0% 107-112B!
+	//   - Fight (next 3.0s = 180 pkts):  45B(43%), 46B(6%), 57B(3%), 76-84B(11%), 91-96B(15%), 108-112B(14% actual gunfire!), 260B(8% reloads!)
+	makeTaggedUpPkt := func(i int) []byte {
+		inFight := i >= 180
+		r := (i*37 + 13) % 100
+		var sz int
+		if !inFight {
+			switch {
+			case r < 49:
+				sz = 45
+			case r < 58:
+				sz = 46
+			case r < 60:
+				sz = 50
+			case r < 65:
+				sz = 76 + (i % 2) // 76-77B aiming/turning (was mistakenly bypassed in Pack v24!)
+			case r < 76:
+				sz = 80 + (i % 5) // 80-84B dual-move
+			case r < 94:
+				sz = 92 + (i % 5) // 92-96B camera/strafe
+			default:
+				sz = 260 // >130B reliable/action
+			}
+		} else {
+			switch {
+			case r < 43:
+				sz = 45
+			case r < 49:
+				sz = 46
+			case r < 52:
+				sz = 57
+			case r < 57:
+				sz = 76 + (i % 2) // 76-77B aiming/turning surge
+			case r < 63:
+				sz = 81 + (i % 4) // 81-84B strafe
+			case r < 78:
+				sz = 92 + (i % 5) // 92-96B ADS strafe
+			case r < 92:
+				sz = 108 + (i % 5) // 108-112B ACTUAL GUNFIRE / HIT-REG (Fight-only!)
+			default:
+				sz = 260 // >130B Reload / big combat RPC
+			}
+		}
+		pkt := makeFakeIPv4Packet(17, 50000, 10687, sz-28)
+		binary.BigEndian.PutUint32(pkt[28:32], uint32(i))
+		return pkt
+	}
 
+	type presetSpec struct {
+		slot            int
+		rank            string
+		cfg             Config
+		isRefFail       bool
+		isNewV25        bool
+		expectShotFree  bool // 108-112B gunfire 100% delivered at +0ms!
+		minOutP95Ms     int
+	}
 
+	presets := []presetSpec{
+		{
+			slot: 0, isRefFail: true,
+			rank: "REF FAIL: Pack v24 #10 Buffer-Trap Hybrid (73-77B leak)",
+			cfg: Config{
+				Enabled: true, Blackout: true, BufferStall: false, FlushReverse: false, FlushTailDelayMs: 0,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, SplitOooDelayMs: 0,
+				UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 73, BypassMaxBytes: 77,
+				Direction: "upload", PreserveOrder: true, ServerAdaptive: false, SymmetricOnJitter: true,
+				MorphMode: true, MorphStyle: "buffer_trap_hybrid",
+				PresetId: "ref_v24_10", PresetName: "Ref v24 #10 Fail",
+			},
+		},
+		{
+			slot: 1,
+			rank: "#1 OLD WINNER: Pack v14 #4 Classic Morph (<=130B, +2ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "classic",
+				PresetId: "classic_v14_4_exact", PresetName: "OLD v14 #4 Morph ★",
+			},
+		},
+		{
+			slot: 2,
+			rank: "#2 OLD WINNER: Pack v15 #6 Locked 1.22x (<=130B, +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms", MorphOnScalePct: 122, MorphOffScalePct: 122,
+				PresetId: "classic_v15_6_locked", PresetName: "OLD v15 #6 1.22x ★",
+			},
+		},
+		{
+			slot: 3,
+			rank: "#3 OLD WINNER: Exact Pack v8 #7 (75/165 ALL, +0ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false, SymmetricOnJitter: true,
+				PulseOnMs: 75, PulseOffMs: 165, PulseJitterMs: 30,
+				PresetId: "classic_v8_7_exact", PresetName: "OLD v8 #7 75/165 ★",
+			},
+		},
+		{
+			slot: 4,
+			rank: "#4 OLD WINNER: Pack v18 #7 Split Morph (<=130B, 34ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "smooth_desync_med", PresetName: "OLD v18 #7 Split ★",
+			},
+		},
+		{
+			slot: 5, isNewV25: true, expectShotFree: true, minOutP95Ms: 64,
+			rank: "#5 NEW: Pure +0ms Shot-Free 132ms Peek-Starve (<=102B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 102,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false, SymmetricOnJitter: false,
+				PulseOnMs: 132, PulseOffMs: 235, PulseJitterMs: 26,
+				PresetId: "new_shotfree_pure0_102", PresetName: "Shot-Free 132 Peek ★",
+			},
+		},
+		{
+			slot: 6, isNewV25: true, minOutP95Ms: 80,
+			rank: "#6 NEW: Pure +0ms Heavy 1.30x 3-Phase Starve Morph (<=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false, SymmetricOnJitter: false,
+				MorphMode: true, MorphStyle: "pure0ms_max", MorphOnScalePct: 130, MorphOffScalePct: 132, MorphMinSec: 5, MorphMaxSec: 8,
+				PresetId: "new_heavy_starve_morph", PresetName: "Pure0 1.30x Starve ★",
+			},
+		},
+		{
+			slot: 7, isNewV25: true, minOutP95Ms: 80,
+			rank: "#7 NEW: Pure +0ms 128ms Starve + Choppy Gap ★ (<=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false, SymmetricOnJitter: false,
+				PulseOnMs: 128, PulseOffMs: 295, PulseJitterMs: 22,
+				LayerPulseOnBase: true, LossPercent: 3.5, BurstCorrelation: 40.0,
+				PresetId: "jiggle_clump", PresetName: "Pure0 128 Starve+Gap★",
+			},
+		},
+		{
+			slot: 8, isNewV25: true, minOutP95Ms: 85,
+			rank: "#8 NEW: ADS-Destroy 1.24x Morph + 103-130B 34ms Rev ★",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 103, SplitFirstFast: false, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphOnScalePct: 124, MorphOffScalePct: 148, MorphMinSec: 5, MorphMaxSec: 8,
+				PresetId: "fast_micro_hitch", PresetName: "ADS-Destroy Morph34 ★",
+			},
+		},
+		{
+			slot: 9, isNewV25: true, minOutP95Ms: 65,
+			rank: "#9 NEW: ADS-Destroy 1-2 Double-Starve 114/36/122 ★ (103B+)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: false, FlushTailDelayMs: 0,
+				SplitHoldMinBytes: 103, SplitFirstFast: false, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: true, ServerAdaptive: false, SymmetricOnJitter: false,
+				PulseOnMs: 114, DoubleTapGapMs: 36, DoubleTapOn2Ms: 122, PulseOffMs: 365, PulseJitterMs: 18,
+				PresetId: "strong_ooo_0loss", PresetName: "ADS-Destroy DStarve ★",
+			},
+		},
+		{
+			slot: 10, isNewV25: true, minOutP95Ms: 75,
+			rank: "#10 NEW: ADS-Destroy 134ms Starve + 103-130B Shot1 ★",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: false, FlushTailDelayMs: 0,
+				SplitHoldMinBytes: 103, SplitFirstFast: false, UdpOnly: true, MinPacketBytes: 42, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: true, ServerAdaptive: false, SymmetricOnJitter: false,
+				PulseOnMs: 134, PulseOffMs: 252, PulseJitterMs: 24,
+				LayerPulseOnBase: true, LossPercent: 4.0, BurstCorrelation: 40.0,
+				PresetId: "all_traffic_195", PresetName: "ADS-Destroy 134 MAX ★",
+			},
+		},
+	}
 
+	servers := []struct {
+		label  string
+		tickMs float64
+	}{
+		{"Fast 37Hz (27ms)", 27.0},
+		{"Slow 24Hz (41ms)", 41.0},
+	}
+
+	const totalPkts = 360 // 6.0 seconds @ 60 pps (3.0s Quiet + 3.0s Fight)
+	for _, srv := range servers {
+		type presetOut struct {
+			logLine string
+			errs    []string
+		}
+		outs := make([]presetOut, len(presets))
+		var wg sync.WaitGroup
+
+		for idx, spec := range presets {
+			wg.Add(1)
+			go func(pIdx int, ps presetSpec) {
+				defer wg.Done()
+				var tsMu sync.Mutex
+				upSendTimes := make([]time.Time, totalPkts)
+				var lastOutAt time.Time
+				var starve115Count int64
+				var shotSumUs, shotPeakUs, largePeakUs int64
+				var shotSent, shotPass, largeSent, largePass atomic.Int64
+
+				ctrl := NewImpairmentController(
+					func(pkt []byte) {
+						if len(pkt) < 32 {
+							return
+						}
+						now := time.Now()
+						seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+						tsMu.Lock()
+						if !lastOutAt.IsZero() && now.Sub(lastOutAt) >= 115*time.Millisecond {
+							starve115Count++
+						}
+						lastOutAt = now
+						if seq >= 0 && seq < totalPkts && !upSendTimes[seq].IsZero() {
+							dUs := now.Sub(upSendTimes[seq]).Microseconds()
+							if dUs < 0 {
+								dUs = 0
+							}
+							switch {
+							case len(pkt) >= 108 && len(pkt) <= 130:
+								shotSumUs += dUs
+								if dUs > shotPeakUs {
+									shotPeakUs = dUs
+								}
+							case len(pkt) > 130:
+								if dUs > largePeakUs {
+									largePeakUs = dUs
+								}
+							}
+						}
+						tsMu.Unlock()
+						switch {
+						case len(pkt) >= 108 && len(pkt) <= 130:
+							shotPass.Add(1)
+						case len(pkt) > 130:
+							largePass.Add(1)
+						}
+					},
+					func(pkt []byte) {},
+					nil,
+				)
+				ctrl.ApplyConfig(ps.cfg)
+
+				var nextSrvMs float64 = srv.tickMs
+				ticker := time.NewTicker(16666667 * time.Nanosecond)
+				for i := 0; i < totalPkts; i++ {
+					if i > 0 {
+						<-ticker.C
+					}
+					if ps.cfg.MorphMode && (i == 120 || i == 240) {
+						ctrl.mu.RLock()
+						gen := ctrl.timerGen
+						ctrl.mu.RUnlock()
+						ctrl.rotateMorphPhase(gen)
+					}
+					cfg, pulse, ep := ctrl.GetConfigAndPulseEpoch()
+					upPkt := makeTaggedUpPkt(i)
+					switch {
+					case len(upPkt) >= 108 && len(upPkt) <= 130:
+						shotSent.Add(1)
+					case len(upPkt) > 130:
+						largeSent.Add(1)
+					}
+					tsMu.Lock()
+					upSendTimes[i] = time.Now()
+					tsMu.Unlock()
+					ctrl.Upload.SubmitWithEpoch(upPkt, cfg, pulse, ep)
+
+					clockMs := float64(i) * (1000.0 / 60.0)
+					for clockMs >= nextSrvMs {
+						dnSz := 36
+						if int(nextSrvMs/srv.tickMs)%4 == 0 {
+							dnSz = 260
+						}
+						dnPkt := makeFakeIPv4Packet(17, 10687, 50000, dnSz-28)
+						ctrl.Download.SubmitWithEpoch(dnPkt, cfg, pulse, ep)
+						nextSrvMs += srv.tickMs
+					}
+				}
+				ticker.Stop()
+				time.Sleep(240 * time.Millisecond)
+
+				st := ctrl.SnapshotStats(true)
+				ctrl.Stop()
+				tsMu.Lock()
+				shotAvgMs := 0.0
+				if sp := shotPass.Load(); sp > 0 {
+					shotAvgMs = float64(shotSumUs) / float64(sp) / 1000.0
+				}
+				shotPkMs := float64(shotPeakUs) / 1000.0
+				largePkMs := float64(largePeakUs) / 1000.0
+				starvePerSec := float64(starve115Count) / 6.0
+				tsMu.Unlock()
+
+				lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+				var errs []string
+				if st.ServerScalePct != 100 {
+					errs = append(errs, fmt.Sprintf("[%s] %s: expected ServerScalePct==100, got %d", srv.label, ps.rank, st.ServerScalePct))
+				}
+				if largePkMs > 5.0 {
+					errs = append(errs, fmt.Sprintf("[%s] %s: >130B reload peak %.2fms > 5.0ms (RELOAD JAIL!)", srv.label, ps.rank, largePkMs))
+				}
+				if ps.isNewV25 {
+					if largePass.Load() != largeSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: >130B reload dropped %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load()))
+					}
+					if lossPct > 35.8 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: total loss %.1f%% exceeds 35.8%% safety ceiling", srv.label, ps.rank, lossPct))
+					}
+					if st.OutUpMaxHoleMs < 125 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: OutU max hole %dms < 125ms", srv.label, ps.rank, st.OutUpMaxHoleMs))
+					}
+					if starvePerSec < 0.7 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Starve>=115ms %.1f/s < 0.7/s", srv.label, ps.rank, starvePerSec))
+					}
+					if ps.cfg.SplitHoldMinBytes == 103 && shotPass.Load() != shotSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 108-112B gunfire dropped %d/%d!", srv.label, ps.rank, shotPass.Load(), shotSent.Load()))
+					}
+				}
+				if ps.expectShotFree {
+					if shotPass.Load() != shotSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 108-112B gunfire dropped %d/%d!", srv.label, ps.rank, shotPass.Load(), shotSent.Load()))
+					}
+					if shotPkMs > 2.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 108-112B gunfire peak %.2fms > 2.0ms!", srv.label, ps.rank, shotPkMs))
+					}
+				}
+
+				outs[pIdx] = presetOut{
+					logLine: fmt.Sprintf("[SIM PACK v25 %s] %-54s | TotL=%4.1f%% | OutU=%2d/%3d(max%3d)ms | Starve>=115ms=%3.1f/s | Shot108-112B=%2d/%2d(avg+%.1fms,pk+%.1fms) | >130B=%2d/%2d(pk+%.2fms)",
+						srv.label, ps.rank, lossPct,
+						st.OutUpGapP50Ms, st.OutUpGapP95Ms, st.OutUpMaxHoleMs,
+						starvePerSec,
+						shotPass.Load(), shotSent.Load(), shotAvgMs, shotPkMs,
+						largePass.Load(), largeSent.Load(), largePkMs),
+					errs: errs,
+				}
+			}(idx, spec)
+		}
+		wg.Wait()
+		for _, out := range outs {
+			t.Log(out.logLine)
+			for _, e := range out.errs {
+				t.Error(e)
+			}
+		}
+	}
+}
 
