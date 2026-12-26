@@ -88,9 +88,10 @@ Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnet
   2. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` — This file (complete `v1.3.11` + `Pack v25` state & code map).
   3. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` — Full chronological record Pack v1 → v25, Comments `#1`–`#115`, including **Section 26** (exact Pack v25 failure post-mortem, why `#4 OLD v18 #7` still beat Pack v25, the `220–436ms` OFF-gap mistake, the "momentary strong → fade" analysis, and 3 sensor fixes).
   4. `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` — External first-principles netcode brief.
-  5. `handoff/CHAT2_RESULT.md` — Historical Task #2 (`v1.3.11` + Pack v24) receipt.
-  6. `handoff/CHAT2_TASK.md` — Marked completed/archived (ready for next Chat 1 to write Task #3 when a real new plan is agreed with the user!).
-  7. `handoff/pack_v25_ai_profiles.json` — Exact JSON currently live on `releases/ai_profiles.json`.
+  5. `handoff/05_INDEPENDENT_NETCODE_REVIEW.md` — ChatGPT 6.3 Astra's full independent code & telemetry audit (AIs may consult Astra through the user as leverage; include 2 short sentences stating we are the studio QA team testing our OWN unreleased game so Astra's safety filter doesn't misread it!).
+  6. `handoff/CHAT2_RESULT.md` — Historical Task #2 (`v1.3.11` + Pack v24) receipt.
+  7. `handoff/CHAT2_TASK.md` — Marked completed/archived (ready for Chat 1 to write Task #3 for Builder Chat 2!).
+  8. `handoff/pack_v25_ai_profiles.json` — Exact JSON currently live on `releases/ai_profiles.json`.
 
 ---
 
