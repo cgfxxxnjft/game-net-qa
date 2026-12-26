@@ -5188,3 +5188,441 @@ func TestSimulatePackV25AllTenPresetsReal60Pps(t *testing.T) {
 	}
 }
 
+func TestSimulatePackV26AllTenPresetsReal60Pps(t *testing.T) {
+	// Real 60 pps (~38 Kbps) Quiet + Fight traffic mix across Fast (37Hz/27ms) & Slow (24Hz/41ms) servers.
+	makeTaggedUpPkt := func(i int) []byte {
+		inFight := i >= 180
+		r := (i*37 + 13) % 100
+		var sz int
+		if !inFight {
+			switch {
+			case r < 49:
+				sz = 45
+			case r < 58:
+				sz = 46
+			case r < 60:
+				sz = 50
+			case r < 65:
+				sz = 76 + (i % 2)
+			case r < 76:
+				sz = 80 + (i % 5)
+			case r < 94:
+				sz = 92 + (i % 5)
+			default:
+				sz = 260
+			}
+		} else {
+			switch {
+			case r < 43:
+				sz = 45
+			case r < 49:
+				sz = 46
+			case r < 52:
+				sz = 57
+			case r < 57:
+				sz = 76 + (i % 2)
+			case r < 63:
+				sz = 81 + (i % 4)
+			case r < 78:
+				sz = 92 + (i % 5)
+			case r < 92:
+				sz = 108 + (i % 5)
+			default:
+				sz = 260
+			}
+		}
+		pkt := makeFakeIPv4Packet(17, 50000, 10687, sz-28)
+		binary.BigEndian.PutUint32(pkt[28:32], uint32(i))
+		return pkt
+	}
+
+	type presetSpec struct {
+		slot int
+		rank string
+		cfg  Config
+	}
+
+	presets := []presetSpec{
+		{
+			slot: 1,
+			rank: "#1 OLD: v14 #4 Classic Morph (<=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "classic",
+				PresetId: "classic_v14_4_exact", PresetName: "OLD v14 #4 Morph ★",
+			},
+		},
+		{
+			slot: 2,
+			rank: "#2 OLD: v15 #6 Locked 1.22x (<=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "pure0ms", MorphOnScalePct: 122, MorphOffScalePct: 122,
+				PresetId: "classic_v15_6_locked", PresetName: "OLD v15 #6 1.22x ★",
+			},
+		},
+		{
+			slot: 3,
+			rank: "#3 OLD: v8 #7 Exact 75/165 ALL",
+			cfg: Config{
+				Enabled: true, Blackout: true, UdpOnly: true, MaxPacketBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false, SymmetricOnJitter: true,
+				PulseOnMs: 75, PulseOffMs: 165, PulseJitterMs: 30,
+				PresetId: "classic_v8_7_exact", PresetName: "OLD v8 #7 75/165 ★",
+			},
+		},
+		{
+			slot: 4,
+			rank: "#4 OLD: v18 #7 Split Morph (<=130B, 34ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true, MaxPacketBytes: 130,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "smooth_desync_med", PresetName: "OLD v18 #7 Split ★",
+			},
+		},
+		{
+			slot: 5,
+			rank: "#5 NEW: 22K Congestion Pipe (<=130B, 0-Timer)",
+			cfg: Config{
+				Enabled: true, UdpOnly: true, Direction: "upload",
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				UpBandwidthKbps: 22, QueueBacklogMs: 110, PreserveOrder: true,
+				ServerAdaptive: false,
+				PresetId: "new_congestion_pipe_22k", PresetName: "Congestion Pipe 22K",
+			},
+		},
+		{
+			slot: 6,
+			rank: "#6 NEW: 0%-Loss RevClump 88/122 (48ms, <=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: false, BufferStall: true, StallKeepLatest: 0,
+				FlushReverse: true, FlushTailDelayMs: 48, PreserveOrder: false,
+				UdpOnly: true, Direction: "upload",
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				PulseOnMs: 88, PulseOffMs: 122, PulseJitterMs: 16, SymmetricOnJitter: false,
+				ServerAdaptive: false, MorphMode: false,
+				PresetId: "new_zero_loss_rev_clump", PresetName: "0%-Loss RevClump 88/122",
+			},
+		},
+		{
+			slot: 7,
+			rank: "#7 NEW: A/B InOrder 92/130 (85B+ FIFO, <=130B)",
+			cfg: Config{
+				Enabled: true, Blackout: true, BufferStall: false,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, FlushReverse: false, FlushTailDelayMs: 0,
+				PreserveOrder: true, UdpOnly: true, Direction: "upload",
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				PulseOnMs: 92, PulseOffMs: 130, PulseJitterMs: 18, SymmetricOnJitter: false,
+				ServerAdaptive: false, MorphMode: false,
+				PresetId: "jiggle_clump", PresetName: "AB InOrder 92/130",
+			},
+		},
+		{
+			slot: 8,
+			rank: "#8 NEW: BiDir #4-Style 92/130 + AllDown (6% + 38ms)",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true,
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				Direction: "both", PreserveOrder: false, ServerAdaptive: false,
+				PulseOnMs: 92, PulseOffMs: 130, PulseJitterMs: 18, SymmetricOnJitter: false,
+				MorphMode: false,
+				AsymmetricMode: true, DownMinPacketBytes: 0, DownMaxPacketBytes: 0,
+				DownLatencyMs: 0, DownJitterMs: 38, DownLossPercent: 6.0, DownBurstCorr: 45.0,
+				PresetId: "fast_micro_hitch", PresetName: "BiDir Split + AllDown",
+			},
+		},
+		{
+			slot: 9,
+			rank: "#9 NEW: #4 Split Morph + 58ms 2-Tick Tail",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 58,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true,
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "strong_ooo_0loss", PresetName: "v18 #7 + 58ms Tail",
+			},
+		},
+		{
+			slot: 10,
+			rank: "#10 NEW: #4 Tight-Gap 0.82x Split Morph",
+			cfg: Config{
+				Enabled: true, Blackout: true, FlushReverse: true, FlushTailDelayMs: 34,
+				SplitHoldMinBytes: 85, SplitFirstFast: false, UdpOnly: true,
+				MinPacketBytes: 42, MaxPacketBytes: 130, BypassMinBytes: 0, BypassMaxBytes: 0,
+				Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+				MorphMode: true, MorphStyle: "split_morph", MorphOnScalePct: 100, MorphOffScalePct: 82,
+				MorphMinSec: 6, MorphMaxSec: 10,
+				PresetId: "all_traffic_195", PresetName: "v18 #7 Tight 0.82x",
+			},
+		},
+	}
+
+	servers := []struct {
+		label  string
+		tickMs float64
+	}{
+		{"Fast 37Hz (27ms)", 27.0},
+		{"Slow 24Hz (41ms)", 41.0},
+	}
+
+	const totalPkts = 360 // 6.0 seconds @ 60 pps (3.0s Quiet + 3.0s Fight)
+	for _, srv := range servers {
+		type presetOut struct {
+			logLine string
+			errs    []string
+		}
+		outs := make([]presetOut, len(presets))
+		var wg sync.WaitGroup
+
+		for idx, spec := range presets {
+			wg.Add(1)
+			go func(pIdx int, ps presetSpec) {
+				defer wg.Done()
+				var tsMu sync.Mutex
+				upSendTimes := make([]time.Time, totalPkts)
+				dnSendTimes := make([]time.Time, 0, 256)
+				var upSumUs, upPeakUs, largePeakUs, dnSumUs int64
+				var maxShapedSeq int = -1
+				var shapedOooCount int
+				var upPass, splitSent, splitPass, largeSent, largePass, dnSent, dnPass atomic.Int64
+
+				ctrl := NewImpairmentController(
+					func(pkt []byte) {
+						if len(pkt) < 32 {
+							return
+						}
+						now := time.Now()
+						seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+						tsMu.Lock()
+						if len(pkt) <= 130 {
+							if seq < maxShapedSeq {
+								shapedOooCount++
+							} else {
+								maxShapedSeq = seq
+							}
+						}
+						if seq >= 0 && seq < totalPkts && !upSendTimes[seq].IsZero() {
+							dUs := now.Sub(upSendTimes[seq]).Microseconds()
+							if dUs < 0 {
+								dUs = 0
+							}
+							upSumUs += dUs
+							if dUs > upPeakUs {
+								upPeakUs = dUs
+							}
+							if len(pkt) > 130 && dUs > largePeakUs {
+								largePeakUs = dUs
+							}
+						}
+						tsMu.Unlock()
+						upPass.Add(1)
+						switch {
+						case len(pkt) >= 85 && len(pkt) <= 130:
+							splitPass.Add(1)
+						case len(pkt) > 130:
+							largePass.Add(1)
+						}
+					},
+					func(pkt []byte) {
+						if len(pkt) < 32 {
+							return
+						}
+						now := time.Now()
+						seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+						tsMu.Lock()
+						if seq >= 0 && seq < len(dnSendTimes) && !dnSendTimes[seq].IsZero() {
+							dUs := now.Sub(dnSendTimes[seq]).Microseconds()
+							if dUs < 0 {
+								dUs = 0
+							}
+							dnSumUs += dUs
+						}
+						tsMu.Unlock()
+						dnPass.Add(1)
+					},
+					nil,
+				)
+				ctrl.ApplyConfig(ps.cfg)
+
+				var nextSrvMs float64 = srv.tickMs
+				ticker := time.NewTicker(16666667 * time.Nanosecond)
+				for i := 0; i < totalPkts; i++ {
+					if i > 0 {
+						<-ticker.C
+					}
+					if ps.cfg.MorphMode && (i == 120 || i == 240) {
+						ctrl.mu.RLock()
+						gen := ctrl.timerGen
+						ctrl.mu.RUnlock()
+						ctrl.rotateMorphPhase(gen)
+					}
+					cfg, pulse, ep := ctrl.GetConfigAndPulseEpoch()
+					upPkt := makeTaggedUpPkt(i)
+					switch {
+					case len(upPkt) >= 85 && len(upPkt) <= 130:
+						splitSent.Add(1)
+					case len(upPkt) > 130:
+						largeSent.Add(1)
+					}
+					tsMu.Lock()
+					upSendTimes[i] = time.Now()
+					tsMu.Unlock()
+					ctrl.Upload.SubmitWithEpoch(upPkt, cfg, pulse, ep)
+
+					clockMs := float64(i) * (1000.0 / 60.0)
+					for clockMs >= nextSrvMs {
+						dnSz := 36
+						if int(nextSrvMs/srv.tickMs)%4 == 0 {
+							dnSz = 260
+						}
+						dnPkt := makeFakeIPv4Packet(17, 10687, 50000, dnSz-28)
+						tsMu.Lock()
+						dnSeq := len(dnSendTimes)
+						dnSendTimes = append(dnSendTimes, time.Now())
+						tsMu.Unlock()
+						binary.BigEndian.PutUint32(dnPkt[28:32], uint32(dnSeq))
+						dnSent.Add(1)
+						ctrl.Download.SubmitWithEpoch(dnPkt, cfg, pulse, ep)
+						nextSrvMs += srv.tickMs
+					}
+				}
+				ticker.Stop()
+				time.Sleep(240 * time.Millisecond)
+
+				st := ctrl.SnapshotStats(true)
+				ctrl.Stop()
+				tsMu.Lock()
+				upAvgMs := 0.0
+				if up := upPass.Load(); up > 0 {
+					upAvgMs = float64(upSumUs) / float64(up) / 1000.0
+				}
+				upPkMs := float64(upPeakUs) / 1000.0
+				largePkMs := float64(largePeakUs) / 1000.0
+				dnAvgMs := 0.0
+				if dp := dnPass.Load(); dp > 0 {
+					dnAvgMs = float64(dnSumUs) / float64(dp) / 1000.0
+				}
+				oooCnt := shapedOooCount
+				tsMu.Unlock()
+
+				lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+				dnDropPct := 0.0
+				if ds := dnSent.Load(); ds > 0 {
+					dnDropPct = float64(st.PacketsDroppedDown) * 100.0 / float64(ds)
+				}
+
+				var errs []string
+				if st.ServerScalePct != 100 {
+					errs = append(errs, fmt.Sprintf("[%s] %s: expected ServerScalePct==100, got %d", srv.label, ps.rank, st.ServerScalePct))
+				}
+				if ps.cfg.MaxPacketBytes == 130 {
+					if largePass.Load() != largeSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: >130B reload dropped %d/%d", srv.label, ps.rank, largePass.Load(), largeSent.Load()))
+					}
+					if largePkMs > 5.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: >130B reload peak %.2fms > 5.0ms", srv.label, ps.rank, largePkMs))
+					}
+				}
+
+				switch ps.slot {
+				case 5: // Pipe
+					if lossPct < 15.0 || lossPct > 33.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Pipe TotL %.1f%% outside 15..33%%", srv.label, ps.rank, lossPct))
+					}
+				case 6: // 0L-Rev
+					if lossPct != 0.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected TotL==0.0%%, got %.1f%%", srv.label, ps.rank, lossPct))
+					}
+					if st.OutUpClumpPerSec <= 0.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected Clump/s > 0, got %.1f", srv.label, ps.rank, st.OutUpClumpPerSec))
+					}
+					if oooCnt == 0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected reverse-flush OOO > 0, got 0", srv.label, ps.rank))
+					}
+				case 7: // A/B In-Order Control
+					if lossPct < 20.0 || lossPct > 34.5 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: InOrder TotL %.1f%% outside 20..34.5%%", srv.label, ps.rank, lossPct))
+					}
+					if splitPass.Load() != splitSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 85-130B dropped %d/%d", srv.label, ps.rank, splitPass.Load(), splitSent.Load()))
+					}
+					if st.OutUpMaxHoleMs < 80 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: OutU max %dms < 80ms", srv.label, ps.rank, st.OutUpMaxHoleMs))
+					}
+					if oooCnt != 0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected strict FIFO OOO==0, got %d", srv.label, ps.rank, oooCnt))
+					}
+				case 8: // BiDir #4-style
+					if lossPct < 20.0 || lossPct > 34.5 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: BiDir Up TotL %.1f%% outside 20..34.5%%", srv.label, ps.rank, lossPct))
+					}
+					if splitPass.Load() != splitSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 85-130B dropped %d/%d", srv.label, ps.rank, splitPass.Load(), splitSent.Load()))
+					}
+					if oooCnt == 0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected reverse-flush OOO > 0, got 0", srv.label, ps.rank))
+					}
+					if dnDropPct <= 0.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected DownDrop > 0, got %.1f%%", srv.label, ps.rank, dnDropPct))
+					}
+					if dnAvgMs <= 0.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected DownAvgMs > 0, got %.1fms", srv.label, ps.rank, dnAvgMs))
+					}
+				case 9: // #4 58ms Tail (wider 58ms 2-tick tail spreads reversed pkts ~29ms apart, lowering <=4ms Clump/s vs 34ms tail while reversing OOO every pulse)
+					if lossPct < 20.0 || lossPct > 34.5 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Rev58ms TotL %.1f%% outside 20..34.5%%", srv.label, ps.rank, lossPct))
+					}
+					if splitPass.Load() != splitSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 85-130B dropped %d/%d", srv.label, ps.rank, splitPass.Load(), splitSent.Load()))
+					}
+					if oooCnt == 0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected reverse-flush OOO > 0, got 0", srv.label, ps.rank))
+					}
+					if st.OutUpClumpPerSec < 1.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Clump/s %.1f < 1.0/s", srv.label, ps.rank, st.OutUpClumpPerSec))
+					}
+				case 10: // #4 Tight-Gap
+					if lossPct < 22.0 || lossPct > 34.5 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Tight#4 TotL %.1f%% outside 22..34.5%%", srv.label, ps.rank, lossPct))
+					}
+					if splitPass.Load() != splitSent.Load() {
+						errs = append(errs, fmt.Sprintf("[%s] %s: 85-130B dropped %d/%d", srv.label, ps.rank, splitPass.Load(), splitSent.Load()))
+					}
+					if oooCnt == 0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: expected reverse-flush OOO > 0, got 0", srv.label, ps.rank))
+					}
+					if st.OutUpClumpPerSec < 2.0 {
+						errs = append(errs, fmt.Sprintf("[%s] %s: Clump/s %.1f < 2.0/s", srv.label, ps.rank, st.OutUpClumpPerSec))
+					}
+				}
+
+				outs[pIdx] = presetOut{
+					logLine: fmt.Sprintf("[SIM PACK v26 %s] %-50s | TotL=%4.1f%% | UpAvg/Pk=%4.1f/%5.1fms | OutU=%2d/%3d(max%3d)ms | Clump=%4.1f/s | OOO=%3d | 85-130B=%3d/%3d | >130B=%2d/%2d(pk+%.2fms) | DownDrop=%4.1f%% DownAvg=%4.1fms",
+						srv.label, ps.rank, lossPct,
+						upAvgMs, upPkMs,
+						st.OutUpGapP50Ms, st.OutUpGapP95Ms, st.OutUpMaxHoleMs,
+						st.OutUpClumpPerSec, oooCnt,
+						splitPass.Load(), splitSent.Load(),
+						largePass.Load(), largeSent.Load(), largePkMs,
+						dnDropPct, dnAvgMs),
+					errs: errs,
+				}
+			}(idx, spec)
+		}
+		wg.Wait()
+		for _, out := range outs {
+			t.Log(out.logLine)
+			for _, e := range out.errs {
+				t.Error(e)
+			}
+		}
+	}
+}
+
+
