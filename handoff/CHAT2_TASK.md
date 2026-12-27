@@ -1,154 +1,75 @@
-# CHAT 2 TASK #3 — Build & Verify `Pack v26` (1-Tap Cloud Update — ZERO APK Rebuild!)
+# CHAT 2 TASK #4A (PHASE 1 OF 2) — `v1.3.12` Engine Bug Fixes, `131–255B` Split Telemetry, & Anti-Fade Auto-Reset Engine
 
-> **STRICT BUILDER RULES (SAVE USAGE — DO NOT READ OLD HANDOFFS!):**
-> 1. Work ONLY inside `/home/antigravity/cgfxxxnjft/game-net-qa`. **NEVER touch `field-net-sim`**, never touch `go-engine/impairment.go` (no APK rebuild needed!), never touch `releases` yet, never spawn subagents, and never print/commit any secret, token, or `.jks` file.
-> 2. Read ONLY the 4 files you need to edit:
->    - `app/src/main/java/com/fieldnetsim/app/model/SimModels.kt` (around `SimPresets.BUILT_IN`, lines 450–710)
->    - `app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt`
->    - `go-engine/impairment_test.go` (only the Pack v25 sim test at the bottom, ~lines 4930–5210)
->    - `handoff/pack_v25_ai_profiles.json` (template for `handoff/pack_v26_ai_profiles.json`)
-> 3. **DO NOT** run `assembleRelease`, **DO NOT** rebuild `libnetengine.so`, and **DO NOT** push to `releases`! Push ONLY to `main` and write `handoff/CHAT2_RESULT.md`, then STOP and wait for Chat 1's Two-Part Fresh-Eyes `flash` Audit approval!
+> **PHASED BUILD RULE (SAVE USAGE & ZERO SHORTCUTS!):**
+> - This is **PHASE 1 ONLY**: Go engine fixes + Kotlin schema/telemetry updates + full Go `-race` & Kotlin unit tests on **`main` ONLY**.
+> - **DO NOT** edit `SimPresets.BUILT_IN` presets yet, **DO NOT** bump `versionCode` / build `libnetengine.so` / run `assembleRelease` yet, and **DO NOT** touch `releases`! (Phase 2 will add `Pack v27` + build/sign `v1.3.12` APK AFTER Chat 1 audits Phase 1!)
+> - Work strictly inside `/home/antigravity/cgfxxxnjft/game-net-qa`. **NEVER touch `field-net-sim`**, never print/commit secrets/tokens/`.jks`.
+> - **MANDATORY ANTI-SHORTCUT CHECK:** After your tests pass, invoke **ONE** fast read-only `research` subagent (`Model: "flash"`) to audit your diff for bugs, shortcuts, ping bloat, or privacy leaks BEFORE pushing to `main`!
 
 ---
 
-## GOAL OF PACK v26 (10 Presets: Keep `#1..#4` Exact Old Winners + 6 Clean Scientific A/B & Untested-Lever Presets `#5..#10`)
+## PART 1 — Fix 5 Real Engine Bugs (`go-engine/impairment.go` & `go-engine/raw_udp.go`)
 
-Every new preset (`#5..#10`) MUST obey ALL live kill-rules:
-- **ZERO** `>130B` hold/reverse/swap/bandwidth/wave (`maxPacketBytes = 130` on all Upload-shaping presets!).
-- **ZERO** `73–77B` bypass (`bypassMinBytes = 0`, `bypassMaxBytes = 0` everywhere!).
-- **ZERO** `serverAdaptive` (`serverAdaptive = false` everywhere!) and **ZERO** `splitFirstFast` (`splitFirstFast = false` everywhere!).
-- **ZERO** giant `>180ms` clean `OFF` gaps on any new preset (`#5` has NO periodic timer; `#6..#10` stay `98–155ms` OFF!).
-- **Keep ALL 4 exact old winners `#1..#4` 100% verbatim** (`classic_v14_4_exact`, `classic_v15_6_locked`, `classic_v8_7_exact`, `smooth_desync_med`).
-- **Keep ALL 3 Quick Dock IDs** (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`).
-- **Honest plain-English descriptions** (NO fake hype, NO "strongest ever", NO guarantees the shaper cannot prove; clearly state what each preset tests & its honest tradeoff!).
-
----
-
-## EXACT 10-PRESET SPEC FOR `SimPresets.BUILT_IN` & `handoff/pack_v26_ai_profiles.json`
-
-### Presets `#1`–`#4` (KEEP 100% VERBATIM FROM PACK v25!)
-1. `classic_v14_4_exact` (`#1 v14 #4 ★`) — verbatim
-2. `classic_v15_6_locked` (`#2 v15 1.22x`) — verbatim
-3. `classic_v8_7_exact` (`#3 v8 #7 ★`) — verbatim
-4. `smooth_desync_med` (`#4 v18 #7 ★` — Quick Dock) — verbatim
-
-### Presets `#5`–`#10` (6 BRAND-NEW SCIENTIFIC / UNTESTED-LEVER PRESETS — Ranked Mildest/Experimental `#5` → Most Aggressive `#10`)
-
-#### `#5` — `new_congestion_pipe_22k` (NEW LEVER A: Organic Wireless Congestion Pipe — ZERO Repeating Timer!)
-- `id`: `"new_congestion_pipe_22k"`
-- `name`: `"5. 22K Wireless Congestion Pipe (<=130B, Zero Timer)"`
-- `shortTag`: `"#5 Pipe22K"`
-- `badgeColorHex`: `0xFF14B8A6`
-- `presetName`: `"Congestion Pipe 22K"`
-- `plainEnglishDesc`: `"EXPERIMENTAL LEVER A (Zero repeating timer, >130B reloads clean +0ms): Squeezes 42-130B upload through a tight 22 Kbps pipe (110ms backlog) to create natural, non-repeating congestion clumps + organic drops so smoothers have no rhythm to learn. Tradeoff: adds steady queue delay (~35-55ms avg) during heavy movement."`
-- `config`:
-  - `enabled = true`, `udpOnly = true`, `direction = TrafficDirection.UPLOAD`
-  - `minPacketBytes = 42`, `maxPacketBytes = 130`, `bypassMinBytes = 0`, `bypassMaxBytes = 0`
-  - `upBandwidthKbps = 22`, `queueBacklogMs = 110`, `preserveOrder = true`
-  - All pulse/blackout/bufferStall/morph/loss/wave/split/asymmetric fields = `0` / `false` (`serverAdaptive = false`).
-- **Go 60-pps Sim Tuning Guardrail:** Measure real `TotL%` and `All avg ms` on 60 pps (`~38 Kbps` real traffic mix). Target **`15% <= TotL <= 33%`** and **`>130B` delivery `100%` (`pk <= 5ms`)**. If `22 Kbps` lands outside `15..33%` loss, adjust `upBandwidthKbps` inside `18..26` (and update name/desc/JSON/Kotlin/Go-test 1-to-1 to match!).
-
-#### `#6` — `new_zero_loss_rev_clump` (NEW LEVER B: 0%-Loss Short-Gap Backwards Clump — Anti-Fade Test!)
-- `id`: `"new_zero_loss_rev_clump"`
-- `name`: `"6. 0%-Loss Backwards Clump 88/122 (48ms Rev, <=130B)"`
-- `shortTag`: `"#6 0L-Rev"`
-- `badgeColorHex`: `0xFF6366F1`
-- `presetName`: `"0%-Loss RevClump 88/122"`
-- `plainEnglishDesc`: `"EXPERIMENTAL LEVER B (0% packet loss, short 122ms gap, >130B clean +0ms): Holds 42-130B for 88ms and dumps backwards over 48ms (2 server ticks) with ZERO drops, testing if 0% loss stops the game's loss-based smoother from widening/fading. Tradeoff: adds ~+25-35ms avg delay on <=130B."`
-- `config`:
-  - `enabled = true`, `blackout = false`, `bufferStall = true`, `stallKeepLatest = 0`
-  - `flushReverse = true`, `flushTailDelayMs = 48`, `preserveOrder = false`
-  - `udpOnly = true`, `direction = TrafficDirection.UPLOAD`
-  - `minPacketBytes = 42`, `maxPacketBytes = 130`, `bypassMinBytes = 0`, `bypassMaxBytes = 0`
-  - `pulseOnMs = 88L`, `pulseOffMs = 122L`, `pulseJitterMs = 16L`, `symmetricOnJitter = false`
-  - `serverAdaptive = false`, `morphMode = false`
-
-#### `#7` — `jiggle_clump` (Quick Dock — DIRECT A/B CONTROL vs `#4`: In-Order Short-Gap Split!)
-- `id`: `"jiggle_clump"`
-- `name`: `"7. A/B Test: #4 Short-Gap IN-ORDER 92/130 (<=130B, 85B+ FIFO)"`
-- `shortTag`: `"#7 InOrd 92"`
-- `badgeColorHex`: `0xFFA855F7`
-- `presetName`: `"AB InOrder 92/130"`
-- `plainEnglishDesc`: `"A/B CONTROL vs #4 (Same ~92/130ms short gap & 85-130B split, but IN-ORDER instead of Reverse, >130B +0ms): Drops 42-84B and flushes held 85-130B in 1-2-3 order (0ms tail) so live TDM proves whether #4's power comes from short gaps OR backwards reverse-flushing! Tradeoff: ~+10-15ms avg delay."`
-- `config`:
-  - `enabled = true`, `blackout = true`, `bufferStall = false`
-  - `splitHoldMinBytes = 85`, `splitFirstFast = false`, `flushReverse = false`, `flushTailDelayMs = 0`, `preserveOrder = true`
-  - `udpOnly = true`, `direction = TrafficDirection.UPLOAD`
-  - `minPacketBytes = 42`, `maxPacketBytes = 130`, `bypassMinBytes = 0`, `bypassMaxBytes = 0`
-  - `pulseOnMs = 92L`, `pulseOffMs = 130L`, `pulseJitterMs = 18L`, `symmetricOnJitter = false`
-  - `serverAdaptive = false`, `morphMode = false` *(NOTE: intentionally non-morph because `split_morph` hardcodes `FlushReverse = true` in `impairment.go:2022`!)*
-
-#### `#8` — `fast_micro_hitch` (Quick Dock — NEW LEVER C: True BiDir `#4` Upload + ALL-Download Micro-Disruption!)
-- `id`: `"fast_micro_hitch"`
-- `name`: `"8. BiDir #4 Split + ALL-Download Micro-Stutter (6% + 38ms)"`
-- `shortTag`: `"#8 BiDir #4"`
-- `badgeColorHex`: `0xFFF97316`
-- `presetName`: `"BiDir #4 + AllDown"`
-- `plainEnglishDesc`: `"NEW LEVER C (Exact #4 Upload + first clean ALL-Download test, >130B Up +0ms): Runs exact #4 Split Morph on Upload PLUS 6% burst drops (45% corr) + 38ms jitter across ALL Download UDP (snapshots + ACKs) to test bidirectional prediction disruption. Tradeoff: enemies may feel slightly choppier on Team B's screen too."`
-- `config`:
-  - Exact `#4` Upload settings: `enabled = true`, `blackout = true`, `flushReverse = true`, `flushTailDelayMs = 34`, `splitHoldMinBytes = 85`, `splitFirstFast = false`, `udpOnly = true`, `minPacketBytes = 42`, `maxPacketBytes = 130`, `bypassMinBytes = 0`, `bypassMaxBytes = 0`, `direction = TrafficDirection.BOTH`, `preserveOrder = false`, `serverAdaptive = false`, `morphMode = true`, `morphStyle = "split_morph"`, `morphMinSec = 6`, `morphMaxSec = 10`
-  - Independent Download shaping: `asymmetricMode = true`, `downMinPacketBytes = 0`, `downMaxPacketBytes = 0`, `downLatencyMs = 0`, `downJitterMs = 38`, `downLossPercent = 6.0`, `downBurstCorr = 45.0`
-
-#### `#9` — `strong_ooo_0loss` (`#4` UPGRADE A: Double-Wide `58ms` 2-Tick Reverse Tail!)
-- `id`: `"strong_ooo_0loss"`
-- `name`: `"9. #4 Split Morph + 58ms 2-Tick Reverse Tail (<=130B)"`
-- `shortTag`: `"#9 Rev58ms"`
-- `badgeColorHex`: `0xFFEC4899`
-- `presetName`: `"v18 #7 + 58ms Tail"`
-- `plainEnglishDesc`: `"#4 UPGRADE A (Same exact #4 short 120-155ms gaps & 85-130B split, >130B +0ms): Widens M1 & M3 backwards reverse-flush tail from 34ms to 58ms (spanning 2 full 27ms server ticks; M2 safely auto-caps at 24ms) to test stronger aim-smoothing disruption. Tradeoff: ~+12-16ms avg delay on 85-130B."`
-- `config`:
-  - Identical to `#4` (`smooth_desync_med`) EXCEPT `minPacketBytes = 42`, `flushTailDelayMs = 58`, `presetId = "strong_ooo_0loss"`, `presetName = "v18 #7 + 58ms Tail"`!
-
-#### `#10` — `all_traffic_195` (`#4` UPGRADE B: Ultra-Tight `98–127ms` Short OFF Gap at `~5.5×/sec`!)
-- `id`: `"all_traffic_195"`
-- `name`: `"10. #4 Tight-Gap 0.82x Split Morph (98-127ms OFF, <=130B)"`
-- `shortTag`: `"#10 Tight#4"`
-- `badgeColorHex`: `0xFFEF4444`
-- `presetName`: `"v18 #7 Tight 0.82x"`
-- `plainEnglishDesc`: `"#4 UPGRADE B (Same exact #4 85-130B 34ms Split-Reverse, >130B +0ms): Tightens clean OFF gaps from 120-155ms down to 98-127ms (~5.5 hits/sec) so Team A has less smooth spray time between hitches. Tradeoff: slightly higher upload loss (~31-34%) than #4's ~27%."`
-- `config`:
-  - Identical to `#4` (`smooth_desync_med`) EXCEPT `minPacketBytes = 42`, `morphOffScalePct = 82`, `presetId = "all_traffic_195"`, `presetName = "v18 #7 Tight 0.82x"`!
-- **Go 60-pps Sim Tuning Guardrail:** If `morphOffScalePct = 82` pushes total upload loss above `34.5%` on either `27ms` or `41ms` server, bump `morphOffScalePct` cleanly into `84..88` (and update name/desc/JSON/Kotlin/Go-test 1-to-1) so `TotL <= 34.5%`!
+1. **Fix BiDir + Morph Conflict (`go-engine/impairment.go:1751`):**
+   - Inside `morphPhaseConfig(base Config, phase int)`, remove the unconditional `eff.AsymmetricMode = false` clear!
+   - When `base.AsymmetricMode == true`, preserve `eff.AsymmetricMode = true`, `eff.Direction = "both"`, and ALL `Down*` fields (`DownMinPacketBytes`, `DownMaxPacketBytes`, `DownLatencyMs`, `DownJitterMs`, `DownLossPercent`, `DownBurstCorr`, `DownBandwidthKbps`) across every morph phase! (Existing non-asymmetric presets with `base.AsymmetricMode == false` behave 100% identically to before.)
+2. **Fix `FlushNowEpoch` Scheduled Heap Cross-Preset Leakage (`go-engine/impairment.go:596`):**
+   - Add `epoch uint64` to `scheduledPacket`.
+   - When `FlushNowEpoch(maxEpoch)` drains `p.heap`: if `maxEpoch == 0`, drain all (existing behavior); if `maxEpoch > 0`, drain ONLY packets with `pkt.epoch <= maxEpoch` and keep packets with `pkt.epoch > maxEpoch` intact in `p.heap`!
+3. **Real Emission Deadline-Error Lag (`go-engine/impairment.go:1195-1425`):**
+   - Track real packet scheduling error (`errUs := time.Since(pkt.releaseAt).Microseconds()`) right when each delayed packet is emitted in the shaper loop (clamp `<0` to `0`, track rolling max per 10s window) and report `max(watchdogLagMs, realEmitDeadlineErrMs)` in `SchedulerLagMs` so lag never under-reports real delayed-packet jitter!
+4. **Eliminate Raw IP:Port From Local JSON Broadcast + Count Raw UDP Write Failures (`go-engine/impairment.go:138,3499`, `go-engine/raw_udp.go:110-145`):**
+   - Inside `go-engine/impairment.go`, map each seen game UDP server `ip:port` strictly in-memory to an anonymous session tag `"s1"`, `"s2"`, `"s3"`... (never emit raw IPv4 digits or real port numbers in `TopUdpServer` or `TopUdpPort` over the local JSON socket!). Ensure `QaSessionRecorder.kt` continues mapping `"s1"`..`"sN"` cleanly into `"Srv #1"`..`"Srv #N"`!
+   - In `go-engine/raw_udp.go`, track atomic `WriteErrors` on failed UDP socket writes and verify/log buffer size errors safely (without spamming logs or breaking forwarding).
+5. **Separate Upload vs. Download Mean Residence Delay (`go-engine/impairment.go` & `SimModels.kt`):**
+   - Keep `addedDelayAvgMs` / `addedDelayPeakMs` strictly reporting **Upload** mean/peak residence (so existing reports never average Upload + Download together and dilute Upload ping!), AND add `downDelayAvgMs` (`Double`, `json:"downDelayAvgMs"`) to `StatsSnapshot` & `EngineStats` so Download delay is visible cleanly on its own!
 
 ---
 
-## EXACT CODE CHANGES REQUIRED
+## PART 2 — Fix 3 Real Telemetry / Sensor Gaps (`go-engine/impairment.go`, `SimModels.kt`, `QaSessionRecorder.kt`)
 
-1. **`app/src/main/java/com/fieldnetsim/app/model/SimModels.kt`:**
-   - Update `SimPresets.BUILT_IN` to the exact 10-preset **Pack v26** above.
-2. **`handoff/pack_v26_ai_profiles.json`:**
-   - Create exact `AiProfilePack` JSON with:
-     - `"packName": "v1.3.11 Pack v26 (Short-Gap #4 Upgrades + Congestion Pipe + 0%-Loss RevClump + True BiDir)"`
-     - `"updatedAt": "2026-12-26"`
-     - `"notes": "Cloud-only Pack v26 (ZERO APK rebuild): Keeps all 4 old winners (#1-#4) verbatim + 6 distinct short-gap / zero-timer / BiDir scientific tests (#5-#10). ZERO >180ms clean OFF gaps, ZERO >130B hold/reverse, ZERO 73-77B bypass!"`
-     - `"presets"` matching `SimPresets.BUILT_IN` **100% 1-to-1 byte-for-field** (unsigned `badgeColorHex` longs matching Kotlin!).
-3. **`app/src/main/java/com/fieldnetsim/app/vpn/FieldNetVpnService.kt` & `MainViewModel.kt`:**
-   - Update fallback `"Built-in Pack v25"` strings (3 occurrences total) to `"Built-in Pack v26"`.
-4. **`app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt`:**
-   - Update built-in pack test for Pack v26: verify all 10 IDs, all 4 old winners verbatim, all 3 Quick Dock IDs, `serverAdaptive == false`, `splitFirstFast == false`, `bypassMinBytes == 0 && bypassMaxBytes == 0`, `>130B` reload-jail ban (including `upBandwidthKbps > 0`!), `pulseOffMs <= 165` on all new presets `#5..#10`, and 1-to-1 `AiProfilePack.fromJson` equality directly against `handoff/pack_v26_ai_profiles.json`.
-5. **`go-engine/impairment_test.go`:**
-   - Add `TestSimulatePackV26AllTenPresetsReal60Pps` (keep `TestSimulatePackV25...` untouched or skip-safe; model `TestSimulatePackV26AllTenPresetsReal60Pps` cleanly after v25's 60-pps real traffic harness across BOTH Fast `37Hz/27ms` & Slow `24Hz/41ms` servers!).
-   - Verify **engine fidelity** (NOT fake aim-assist scores!):
-     - `ServerScale == 100` on all 10 presets.
-     - `>130B` reload packets: `100%` delivered and `peak <= 5ms` on ALL presets with `maxPacketBytes == 130` (`#1, #2, #4, #5, #6, #7, #8, #9, #10`).
-     - `#5` (Pipe): `15% <= TotL <= 33%`, `>130B` 100% clean.
-     - `#6` (0L-Rev): `TotL == 0.0%`, `Clump/s > 0`, `>130B` 100% clean.
-     - `#7` (In-Order Control): `20% <= TotL <= 34.5%`, `85–130B` `100%` delivered, `OutU max >= 80ms`.
-     - `#8` (BiDir `#4`): Upload `20% <= TotL <= 34.5%`, Download `DownDrop > 0` AND `DownAvgMs > 0` (proving Download shaping actually fired!), Upload `>130B` `100%` clean.
-     - `#9` (`#4` 58ms Tail): `20% <= TotL <= 34.5%`, `85–130B` `100%` delivered, `Clump/s >= 2.0/s`.
-     - `#10` (`#4` Tight-Gap): `22% <= TotL <= 34.5%`, `85–130B` `100%` delivered, `Clump/s >= 2.0/s`.
-   - Print the full summary table for ALL 10 presets on BOTH `27ms` & `41ms` servers (including `TotL%`, `UpAvg/Pk ms`, `OutU p95/max`, `Clump/s`, `85-130B deliv`, `>130B deliv/pk`, `DownDrop%` & `DownAvg ms`).
+1. **Split `>130B` Into `131–255B` vs `>=256B` Everywhere!**
+   - Live `5s Replay` in Comments `#117–#118` proved `>130B` surges to `16–23%` in gunfights (`131–255B` combat vs `>=256B` reloads!).
+   - Keep `udpSizeLarge` (`>130B` total for backward compatibility) AND add `udpSize131To255` (`131..255B`) + `udpSize256Plus` (`>=256B`) in `StatsSnapshot`, `EngineStats`, `PresetSessionStats`, `Traffic X-Ray`, per-preset `UDP Sizes`, AND `5s Replay` (`<52/52-84/85-130/131-255/256+%`, e.g. `(45/10/28/12/5%)`)!
+2. **Permanent Per-Preset `OutU` & `Clump/s` Summary + Reset 10s `TopB` on Preset Switch:**
+   - Inside `PresetSessionStats` (`QaSessionRecorder.kt`), accumulate real per-preset `outU` samples (avg `outUpGapP95Ms`, max `outUpMaxHoleMs`, avg `outUpClumpPerSec`, avg `downDelayAvgMs`) and print a clean summary line in every preset's permanent report block (e.g. `Wire Out: OutU p95 96ms (max 151ms) | Clump 4.9/s | Down +7ms`) so 55-line timeline rollover NEVER loses earlier presets' wire metrics again!
+   - Inside `resetDelayWindow()` (`go-engine/impairment.go`), also zero `udpExactSizesWin` so a preset switch never blends two presets into the same 10s `TopB[...]`.
+3. **Fix Circular `Fight` Classifier & `EchoPing` `45B` False Matches (`go-engine/impairment.go:270,748-760,3272`):**
+   - Replace `inFight := inMatch && (c.udpUpPps >= 63.0 || bigSharePct >= 38)` with a **non-circular rate/activity classifier**: `inFight := inMatch && (c.udpUpPps >= 62.0 || c.downUdpPps >= 42.0)` (zero packet-size self-reference!).
+   - Upgrade `pingEchoTracker` from a single `lastDownPacked` slot to a lock-free per-size timestamp table `lastDownNs [129]atomic.Int64` (checking `pktLen-2..pktLen+2` within `<= 8ms`) AND exclude steady `45–46B` walking noise (`pktLen >= 48 && pktLen <= 128`) so `Echo Ping` isolates genuine ping echoes instead of `45B:60%`!
 
 ---
 
-## VERIFICATION & DELIVERY (RUN ONLY THESE — DO NOT BUILD APK OR PUSH `releases`!)
+## PART 3 — NEW Anti-Fade "Auto-Reset / Regime-Cycle" Engine (`go-engine/impairment.go` & `SimModels.kt`)
 
-```bash
-cd go-engine && go test -v -race -count=1 -run TestSimulatePackV26AllTenPresetsReal60Pps ./...
-cd .. && ./gradlew testReleaseUnitTest --no-daemon
-```
+Add 3 clean, backward-compatible config knobs (defaults `0`, `0`, `""` = **100% OFF** so existing presets `#1..#4` are completely unaffected!):
+- `AutoResetAttackSec int` (`json:"autoResetAttackSec"`) — Duration of full Attack wave (randomized `±20%` each cycle; e.g. `22` → `18–26s`).
+- `AutoResetRestSec int` (`json:"autoResetRestSec"`) — Duration of Smoother-Reset Rest wave (randomized `±20%` each cycle; e.g. `10` → `8–12s`).
+- `AutoResetMode string` (`json:"autoResetMode"`):
+  - `"clean_down_only"` (**LOW-PING MODE — ZERO Upload ping jump!**): During Rest, Upload shaping pauses cleanly (`+0ms` Upload delay, `0%` Upload drops — flushing held Upload packets cleanly on entry so ZERO packets stick!), while **Download shaping stays active** if `AsymmetricMode == true`. Resets Upload loss/jitter so Team A's smoother shrinks back down while keeping displayed MS low!
+  - `"zero_loss_rev"` (**ZERO-LOSS PRESSURE REST**): During Rest, Upload drops turn OFF (`blackout = false`, `lossPercent = 0`) and Upload runs short-gap `0%`-loss `88/122ms ±16ms` `48ms` Backwards Clumping (`bufferStall = true, flushReverse = true, flushTailDelayMs = 48, minPacketBytes = 42, maxPacketBytes = base.MaxPacketBytes`) while Download stays active if `AsymmetricMode == true`!
+- Add `autoResetInRest bool` (`json:"autoResetInRest"`) to `StatsSnapshot` & `EngineStats` and show `[RST]` (when in Rest) vs `[ATK]` (when `autoResetAttackSec > 0` and in Attack) in `QaSessionRecorder` 10s logs & marked events!
+- Use a dedicated generation counter (just like `pulseGen` / `morphGen`) so switching presets or stopping ALWAYS cleanly cancels the Auto-Reset timer with ZERO zombie timers and ZERO data races!
 
-Then:
-1. Write concise receipts + the full `TestSimulatePackV26AllTenPresetsReal60Pps` output table into `handoff/CHAT2_RESULT.md`.
-2. Verify `git status` has ZERO `.jks`/secrets/unwanted files.
-3. Commit cleanly, `git pull --rebase origin main`, and **`git push origin main` ONLY** (DO NOT touch `releases` until Chat 1 audits your `main` commit and approves!).
+---
+
+## PART 4 — Verification & Mandatory Subagent Self-Check (NO APK BUILD YET!)
+
+1. Add comprehensive Go `-race` test **`TestV1312EngineFixesTelemetryAndAutoReset`** in `go-engine/impairment_test.go` verifying ALL 9 items:
+   - `morphPhaseConfig` + `AsymmetricMode = true` keeps Download shaping active (`DownDrop > 0`, `DownDelayAvgMs > 0`) across morph rotations!
+   - `FlushNowEpoch(e)` drains `<= e` and preserves `> e` scheduled packets!
+   - `SchedulerLagMs` catches real emission deadline delay!
+   - `TopUdpServer` contains ZERO IPv4 dots/colons (only `"s1"`..`"sN"`)!
+   - `udpSize131To255` and `udpSize256Plus` count accurately AND appear in `Recent5sFight` (`5` buckets)!
+   - `EchoPing` ignores `45B/46B` noise and catches a `75B` `3ms` Down→Up echo!
+   - `autoResetMode = "clean_down_only"` cycles Attack → Rest → Attack cleanly (using short `1s/1s` test durations), flushes cleanly with zero stuck packets, keeps Download active during Rest, and keeps Upload `AddedDelayAvgMs <= 12ms`!
+   - `autoResetMode = "zero_loss_rev"` cycles Attack → Rest → Attack with `0` Upload drops during Rest and `OOO > 0`!
+   - Zero zombie timers across 20 rapid preset switches (`-race` clean)!
+2. Add Kotlin unit tests in `SimModelsTest.kt` for the 3 new `ImpairmentConfig` fields, new `EngineStats` fields (`downDelayAvgMs`, `udpSize131To255`, `udpSize256Plus`, `autoResetInRest`), and `QaSessionRecorder` per-preset `Wire Out:` summary & `131-255B / 256+B` formatting!
+3. Run:
+   ```bash
+   cd go-engine && go test -v -race -count=1 -skip "TestSimulatePackV(16|17|18|19|20|21|22|23|24|25)|TestSimulateRestoredClassic" ./...
+   cd .. && ./gradlew testReleaseUnitTest --no-daemon
+   ```
+4. **MANDATORY ANTI-SHORTCUT SUBAGENT CHECK:** Invoke **ONE** read-only `research` subagent (`Model: "flash"`) to audit your entire `git diff` against this spec (checking for any shortcuts, missed assertions, raw IP leaks, zombie timers, or ping bloat). Fix anything it flags and re-run tests!
+5. Write concise receipts (including the `flash` subagent's verdict!) into `handoff/CHAT2_RESULT.md`, commit cleanly, `git pull --rebase origin main`, and **`git push origin main` ONLY** (DO NOT touch `releases` and DO NOT build APK yet!). Stop and wait for Chat 1's independent audit + Phase 2 (`Task #4B`)!
