@@ -1,7 +1,7 @@
 {
-  "packName": "v1.3.11 Pack v29 (Surgical #10 Only: Deep Angle-Break 235/445 ALL +0ms, Zero Hold, Zero 256+B Leak)",
+  "packName": "v1.3.11 Pack v30 (Surgical #10 Only: Tight Angle-Break 205/235 ALL +0ms, Half Clean Gap!)",
   "updatedAt": "2026-12-27",
-  "notes": "Cloud-only Pack v29 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 (including #8 Zero-Timer Organic 2W/1M and all 4 old winners) untouched! Slot #10 tests pure +0ms ALL-UDP 188-285ms deep silence punches (235/445 +/-50ms, ~34-35% loss, ZERO hold, ZERO 256+B leak, ZERO Download stutter) to empty even slow 20-24Hz server smoothers.",
+  "notes": "Cloud-only Pack v30 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 untouched! Cuts v29 #10 445ms clean OFF gap in HALF (205/235 +/-30ms ALL UDP, +0ms ping, ZERO hold, ZERO 256+B leak, ~45-47% loss, OutU p95 ~220ms) so Team A never gets a 0.45s clean spray window.",
   "presets": [
     {
       "id": "classic_v14_4_exact",
@@ -626,10 +626,10 @@
     },
     {
       "id": "all_traffic_195",
-      "name": "10. ★ NEW: Deep Angle-Break 235/445 ALL (+0ms, Zero Hold)",
-      "shortTag": "#10 Angle235",
+      "name": "10. ★ NEW: Tight Angle-Break 205/235 ALL (+0ms, Half Gap!)",
+      "shortTag": "#10 Tight205",
       "badgeColorHex": 4293870660,
-      "plainEnglishDesc": "SURGICAL #10 ANGLE-BREAK (+0ms ping, ZERO upload hold, ZERO 256+B leak, ZERO screen stutter): Pure ALL-UDP 188-285ms deep silence punches (avg 235ms ON / 445ms OFF +/-50ms anti-adapt spread, ~34-35% total loss safely under 40%) built to empty even slow 20-24Hz server smoothers so Team A shoots at the wrong angle. Tradeoff: occasional dropped bullet or reload re-tap during a 0.23s drop window.",
+      "plainEnglishDesc": "SURGICAL #10 TIGHT ANGLE-BREAK (+0ms ping, ZERO upload hold, ZERO 256+B leak, ZERO screen stutter): Cuts v29's 445ms clean gap in HALF (205ms ON / 235ms OFF +/-30ms ALL UDP, ~2.3 deep 175-255ms punches/sec, OutU p95 ~220ms!) so Team A NEVER gets a 0.45s clean spray window. Tradeoff: ~45-47% upload drop rate pushes hard — watch for occasional reload re-tap or rubber-band.",
       "config": {
         "enabled": true,
         "blackout": true,
@@ -664,9 +664,9 @@
         "direction": "upload",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 235,
-        "pulseOffMs": 445,
-        "pulseJitterMs": 50,
+        "pulseOnMs": 205,
+        "pulseOffMs": 235,
+        "pulseJitterMs": 30,
         "symmetricOnJitter": false,
         "layerPulseOnBase": false,
         "doubleTapOn2Ms": 0,
@@ -690,7 +690,7 @@
         "downLossPercent": 0.0,
         "downBurstCorr": 0.0,
         "presetId": "all_traffic_195",
-        "presetName": "Angle-Break 235/445 ALL ★"
+        "presetName": "Tight Angle 205/235 ALL ★"
       }
     }
   ]
