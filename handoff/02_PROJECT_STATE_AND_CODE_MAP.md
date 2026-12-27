@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-26 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v26b` (`0ce0852`, LIVE on `releases/ai_profiles.json` — TESTED LIVE IN COMMENT `#122` AND FAILED: `<=255B` holding broke gun-switching, `10%` ALL-Down stuttered without breaking aim lock even vs non-flagship; Chat 2 Task #4A PAUSED pending fresh root-cause investigation!)**
+> Updated: 2026-12-27 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v27` (LIVE on `releases/ai_profiles.json` — ZERO APK rebuild! Go `-race` 30/30 PASS across `24Hz`/`37Hz`/`60Hz` + Kotlin tests PASS + Fresh-Eyes `flash` Audit PASS: 6 clean isolated tests + all 4 old winners verbatim; ZERO `>130B` jail, ZERO `256+B` Download snapshot drops!)**
 
 ---
 
@@ -24,9 +24,9 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (LIVE @ `8596176`: Pack v25 — ALL 6 NEW presets `#5..#10` failed live in `#113`–`#115`; `#1..#4` old winners remain verbatim!):**
+* **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` — `Pack v27` Clean Isolated Tests + All 4 Old Winners Verbatim!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`115` live reports uploaded through `2026-12-26 03:54Z`):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`122` live reports uploaded through `2026-12-27 01:20Z`):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 * **External Out-of-the-Box Consult Brief (`handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md`):** Privacy-safe first-principles netcode research dossier (ready if user consults an external model/architect).
 

@@ -974,3 +974,29 @@
 
 
 
+
+---
+
+## 30. Forensic Git + Issue `#1` Proof (`#1`–`#122`) & Clean Isolated `Pack v27` Cloud Launch (ZERO APK Rebuild, Go `-race` 30/30 + Kotlin + Fresh-Eyes Audit PASS!) (2026-12-27)
+
+* **Forensic Check 1 — Git Code Regression Diff (`v1.3.5 / v1.3.6 / v1.3.7 / v1.3.8` → `v1.3.11`):**
+  * **ZERO silent regressions entered `go-engine/` (`impairment.go`, `raw_udp.go`, `netstack.go`, `main.go`) or `vpn/FieldNetVpnService.kt`!**
+  * Live wire proof confirmed identical output for old winners THEN vs NOW: `#3 (v8 #7)` = `31.5%` then vs `32.2%` now (`+0ms`); `#4 (v18 #7)` = `26.9%` (`+9ms`) then vs `27.0%` (`+10ms`) now; `#2 (v15 #6)` = `29.6%` then vs `29.9%` now (`+0ms`).
+* **Forensic Check 2 — Globally Deduplicated Wire Comparison (`#8`, `#28–#47`, `#64–#73` vs `#113–#122`):**
+  * **Upload & Ping unchanged:** Upload rate (`57–61/s`), upload byte mix (`<60B 54–57%`, `60–84B 8–10%`, `85–130B 26–29%`, `>130B 6–7%`), ISP ping (`31–33ms`), and EU ping (`141–145ms`) stayed virtually identical.
+  * **Two real shifts caught:**
+    1. **Server `Down` speed jumped dramatically:** Slow `<35/s` servers dropped from **`57%–79%`** (`#28–#73`) down to **`3%`** (`#113–#115`, `#120–#122`), while fast **`>=45/s` servers (up to `80/s`!)** jumped from `0–6%` to **`18–38%`** (`#116–#122`).
+    2. **Pack v26b's `10%` ALL-Download drop self-sabotaged Team B (`#120–#122`):** Dragged Team B's own Upload rate down from `60/s → 54/s` (`Gap U p95` jumped `22ms → 33–49ms`) while stuttering Team B's screen!
+* **Clean Single-Variable `Pack v27` Cloud-Only Release (`releases/ai_profiles.json` — 1-tap `Pull AI Profiles`, ZERO APK rebuild!):**
+  * **Hard Safety Enforcement (verified by Go `-race` 30/30 across `24Hz`, `37Hz`, & `60Hz Srv #7` + Kotlin `./gradlew testReleaseUnitTest` + Fresh-Eyes `flash` subagent `453050983c307ccfecb4c5b46673e25d` PART A & PART B PASS):**
+    * ZERO `>130B` hold/reverse/swap/wave/bandwidth jail (`>130B = 37/37, pk <= 1.1ms` on all `<=130B` presets → ZERO gun-switch/reload breaks!).
+    * ZERO `256+B` Download snapshot drops (`DnSnap = 100%, pk <= 0.7ms` across ALL 10 presets → ZERO Team B screen stutter!).
+    * All 4 old winners (`#1..#4`) preserved verbatim + Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`) preserved.
+  * **6 Clean Isolated New Tests (`#10` → `#5`, Ranked STRONGEST → MILDEST):**
+    * **`#10` (`all_traffic_195`) — `Combat-Ambush Heavy Split-Rev (105/100 Fight, ~1.5% Walk, <=130B)`:** Uses built-in `CombatSurgeMode` (`Cruise 25/2400ms` = `~1.5%` clean walk so enemy smoother shrinks tight, `<1ms` Gear 2 snap on fight entry — even if enemy shoots first! — to `105/100ms` Split-Rev, `0%` bullet drop, low `7–11%` rolling loss to stop 30s fade!).
+    * **`#9` (`strong_ooo_0loss`) — `0%-Loss Snappy RevClump 68/105 (<=130B, ~+20–24ms)`:** Upgrades `Srv #7`'s only `[★ WORKED]` lever (`0.0%` loss, `13–16 clumps/s`, `87–103 OOO`) while cutting delay ~11ms below `#8`.
+    * **`#8` (`fast_micro_hitch` — Quick Dock) — `CLEAN 0%-Loss RevClump 88/122 (<=130B, Srv #7 Hit Control)`:** Restores `Pack v26 #6` (`0.0%` loss, `16.5–18 clumps/s`, `104–114 OOO`, `+31–34ms`) stripped of Pack v26b's `255B` gun-switch bug & Download stutter.
+    * **`#7` (`jiggle_clump` — Quick Dock) — `Combat-Ambush 0%-Loss Snap (92/95 Fight, +0ms Walk, <=130B)`:** Combines `CombatSurgeMode` (`+0ms` walk, `1.1–1.4%` loss) with `0%`-loss `92/95ms` backwards snaps (`42ms` tail) in Gear 2!
+    * **`#6` (`new_tiny_ack_bidir`) — `Clean Tiny-ACK BiDir (#4 92/125 + 32-55B Down ONLY)`:** Isolates Download shaping strictly to `32–55B` server ACKs (`5–13%` drop, `5–8ms` jitter) while `256+B` snapshots & `75B` pings pass at `0%` drop / `+0.1ms`!
+    * **`#5` (`new_ghost_dup_0ms`) — `0%-Loss Ghost Dup Chaos (+0ms Ping, 25% OOO Dup <=130B)`:** Pure `+0ms` / `0.0%`-loss test sending 25% delayed (`18–36ms`) out-of-order ghost duplicates (`56–85 OOO`) to settle whether stale duplicates disturb tracking.
+  * **Waiting on:** Live `Pack v27` TDM tests (`Comment #123+`) with `[★ WORKED]` / `[✗ MELTED 1ms]` taps!
