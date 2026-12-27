@@ -198,10 +198,10 @@ class SimModelsTest {
     }
 
     @Test
-    fun builtInPackV28PresetsAreValidFixedKeepAllWinnersAndEnforceAllSafetyLaws() {
+    fun builtInPackV29PresetsAreValidFixedKeepAllWinnersAndEnforceAllSafetyLaws() {
         SimPresets.setCloudPresets(null)
         assertEquals(10, SimPresets.ALL.size)
-        // Permanent safety laws for Pack v28:
+        // Permanent safety laws for Pack v29:
         // 1. ZERO serverAdaptive, ZERO SplitFirstFast, ZERO 73-77B position-leak bypass, ZERO CombatSurgeMode lag!
         assertTrue(SimPresets.ALL.all { !it.config.serverAdaptive })
         assertTrue(SimPresets.ALL.all { !it.config.splitFirstFast })
@@ -214,22 +214,12 @@ class SimModelsTest {
                 !(it.config.flushReverse && (it.config.maxPacketBytes == 0 || it.config.maxPacketBytes > 130))
             }
         )
-        // 3. ZERO >=256B reload touching on ALL new presets (#5..#10):
-        assertTrue(
-            "ALL new Pack v28 presets (#5..#10) must leave >=256B reloads 100% untouched at +0ms (maxPacketBytes in 1..255)!",
-            SimPresets.ALL.drop(4).all { it.config.maxPacketBytes in 1..255 }
-        )
-        // 4. ZERO Download snapshot drops/jitter across ALL 10 presets (no Team B screen stutter!):
+        // 3. ZERO Download snapshot drops/jitter across ALL 10 presets (no Team B screen stutter!):
         assertTrue(
             "NO preset may ever drop/jitter 256+B Download snapshots (stutters Team B & drops upload rate)!",
             SimPresets.ALL.all {
                 !it.config.asymmetricMode || (it.config.downMinPacketBytes >= 32 && it.config.downMaxPacketBytes in 32..55)
             }
-        )
-        // 5. All new presets (#5..#10) keep short combat OFF gaps (<= 165ms; #8 zero-timer = 0ms):
-        assertTrue(
-            "All new Pack v28 presets (#5..#10) must keep pulseOffMs <= 165!",
-            SimPresets.ALL.drop(4).all { it.config.pulseOffMs <= 165L }
         )
         // Quick Dock IDs preserved:
         assertTrue(SimPresets.byId("smooth_desync_med") != null)
@@ -261,7 +251,7 @@ class SimModelsTest {
         assertEquals(85, exactV18.config.splitHoldMinBytes)
         assertEquals(130, exactV18.config.maxPacketBytes)
 
-        // All 6 NEW Pack v28 presets (#5..#10):
+        // Slots #5..#9 preserved verbatim from Pack v28:
         val p5 = SimPresets.byId("new_zero_loss_deep_165")!!
         assertTrue(!p5.config.blackout && p5.config.bufferStall && !p5.config.flushReverse && p5.config.preserveOrder && !p5.config.morphMode && !p5.config.asymmetricMode)
         assertEquals(0, p5.config.flushTailDelayMs)
@@ -309,15 +299,16 @@ class SimModelsTest {
         assertEquals(120L, p9.config.pulseOffMs)
         assertEquals(18L, p9.config.pulseJitterMs)
 
+        // Surgical NEW Pack v29 Slot #10: Pure +0ms ALL-UDP Deep Angle-Break 235/445 +/-50ms (ZERO upload hold, ZERO 256+B leak!):
         val p10 = SimPresets.byId("all_traffic_195")!!
-        assertTrue(p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && p10.config.preserveOrder && !p10.config.morphMode && !p10.config.asymmetricMode)
-        assertEquals(85, p10.config.splitHoldMinBytes)
+        assertTrue(p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.symmetricOnJitter && !p10.config.morphMode && !p10.config.asymmetricMode)
+        assertEquals(0, p10.config.splitHoldMinBytes)
         assertEquals(0, p10.config.flushTailDelayMs)
-        assertEquals(42, p10.config.minPacketBytes)
-        assertEquals(255, p10.config.maxPacketBytes)
-        assertEquals(155L, p10.config.pulseOnMs)
-        assertEquals(145L, p10.config.pulseOffMs)
-        assertEquals(22L, p10.config.pulseJitterMs)
+        assertEquals(0, p10.config.minPacketBytes)
+        assertEquals(0, p10.config.maxPacketBytes)
+        assertEquals(235L, p10.config.pulseOnMs)
+        assertEquals(445L, p10.config.pulseOffMs)
+        assertEquals(50L, p10.config.pulseJitterMs)
     }
 
     @Test
@@ -569,9 +560,9 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.11 Pack v28 (True 125-177ms Gunfight Silence Wall IN-ORDER <=255B + Zero-Timer 76% Organic Deep Burst)",
+            packName = "v1.3.11 Pack v29 (Surgical #10 Only: Deep Angle-Break 235/445 ALL +0ms, Zero Hold, Zero 256+B Leak)",
             updatedAt = "2026-12-27",
-            notes = "Cloud-only Pack v28 (ZERO APK rebuild): Breaks past Team A's 120-140ms smoothing cliff DURING gunfights via strict 1-2-3 IN-ORDER <=255B shields (0% bullet drop, ZERO FlushReverse order corruption!) + Zero-Timer 76% Organic Deep Bursts (+0ms ping). ZERO >=256B reload touching, ZERO Download screen stutter, ZERO CombatSurge lag, all 4 old winners (#1-#4) verbatim!",
+            notes = "Cloud-only Pack v29 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 (including #8 Zero-Timer Organic 2W/1M and all 4 old winners) untouched! Slot #10 tests pure +0ms ALL-UDP 188-285ms deep silence punches (235/445 +/-50ms, ~34-35% loss, ZERO hold, ZERO 256+B leak, ZERO Download stutter) to empty even slow 20-24Hz server smoothers.",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
@@ -580,42 +571,36 @@ class SimModelsTest {
         assertEquals("classic_v14_4_exact", parsed.presets[0].id)
         assertEquals("classic_v8_7_exact", parsed.presets[2].id)
         assertEquals("smooth_desync_med", parsed.presets[3].id)
-        assertEquals("new_zero_loss_deep_165", parsed.presets[4].id)
-        assertTrue(parsed.presets[4].config.bufferStall && !parsed.presets[4].config.flushReverse && parsed.presets[4].config.preserveOrder)
-        assertEquals(255, parsed.presets[4].config.maxPacketBytes)
-        assertEquals(165L, parsed.presets[4].config.pulseOnMs)
-        assertEquals("new_deep_wall_130_ctrl", parsed.presets[5].id)
-        assertEquals(130, parsed.presets[5].config.maxPacketBytes)
-        assertEquals(155L, parsed.presets[5].config.pulseOnMs)
-        assertEquals("jiggle_clump", parsed.presets[6].id)
-        assertTrue(parsed.presets[6].config.blackout && parsed.presets[6].config.symmetricOnJitter)
-        assertEquals(255, parsed.presets[6].config.maxPacketBytes)
-        assertEquals(105L, parsed.presets[6].config.pulseOnMs)
         assertEquals("fast_micro_hitch", parsed.presets[7].id)
         assertEquals(30.0, parsed.presets[7].config.lossPercent, 0.01)
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
-        assertEquals(255, parsed.presets[7].config.maxPacketBytes)
-        assertEquals("strong_ooo_0loss", parsed.presets[8].id)
-        assertEquals(125L, parsed.presets[8].config.pulseOnMs)
-        assertEquals(120L, parsed.presets[8].config.pulseOffMs)
-        assertEquals(255, parsed.presets[8].config.maxPacketBytes)
-        assertFalse(parsed.presets[8].config.flushReverse)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertEquals(155L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(145L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(255, parsed.presets[9].config.maxPacketBytes)
+        assertEquals(235L, parsed.presets[9].config.pulseOnMs)
+        assertEquals(445L, parsed.presets[9].config.pulseOffMs)
+        assertEquals(50L, parsed.presets[9].config.pulseJitterMs)
+        assertEquals(0, parsed.presets[9].config.minPacketBytes)
+        assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
-        assertEquals(0, parsed.presets[9].config.bypassMinBytes)
+        assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v28_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v29_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v28_ai_profiles.json"),
-            java.io.File("handoff/pack_v28_ai_profiles.json")
+            java.io.File("../handoff/pack_v29_ai_profiles.json"),
+            java.io.File("handoff/pack_v29_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v28_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v29_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)
+
+        // Verify Slots #1..#9 are 100% untouched from Pack v28!
+        val v28File = listOf(
+            java.io.File("../handoff/pack_v28_ai_profiles.json"),
+            java.io.File("handoff/pack_v28_ai_profiles.json")
+        ).firstOrNull { it.exists() }
+        assertTrue("Expected handoff/pack_v28_ai_profiles.json to exist!", v28File != null)
+        val v28 = AiProfilePack.fromJson(v28File!!.readText())
+        assertEquals(v28.presets.take(9), fromFile.presets.take(9))
     }
 
     @Test

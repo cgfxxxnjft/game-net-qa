@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-27 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v28` (LIVE on `releases/ai_profiles.json` — ZERO APK rebuild! Go `-race` 30/30 PASS across `24Hz`/`37Hz`/`60Hz` + Kotlin tests PASS + Fresh-Eyes `flash` Audit PASS: True `125–177ms` Gunfight Silence Wall IN-ORDER `<=255B` + Zero-Timer `76%` Organic Deep Burst; ZERO `FlushReverse` on `>130B`, ZERO `>=256B` reload touching, ZERO Download stutter, ZERO `CombatSurgeMode` lag, all 4 old winners verbatim!)**
+> Updated: 2026-12-27 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v29` (LIVE on `releases/ai_profiles.json` — ZERO APK rebuild! Surgical Slot `#10` ONLY: `Deep Angle-Break 235/445 ±50ms ALL UDP (+0ms, Zero Hold, Zero 256+B Leak)`; `#1–#9` untouched verbatim! Go `-race` PASS across `20/24/37/60Hz` + Kotlin tests PASS + Fresh-Eyes `flash` Audit PASS!)**
 
 ---
 
@@ -24,9 +24,9 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`)** sit
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` — `Pack v28` True `125–177ms` In-Order `<=255B` Wall + Zero-Timer `76%` Organic Deep Burst + All 4 Old Winners Verbatim!):**
+* **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` — `Pack v29` Surgical `#10` Deep Angle-Break `235/445 ALL +0ms` + `#1–#9` Untouched!):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`126` live reports uploaded through `2026-12-27 03:12Z`):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`130` live reports uploaded through `2026-12-27 04:01Z`):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read latest reports in 1 second via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 * **External Out-of-the-Box Consult Brief (`handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md`):** Privacy-safe first-principles netcode research dossier (ready if user consults an external model/architect).
 

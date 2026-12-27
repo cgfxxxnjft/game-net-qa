@@ -1040,3 +1040,29 @@
   * `go test -v -race -run "TestSimulatePackV28AllTenPresetsReal60Pps|TestSymmetricOnJitterMatchesV130|TestExactByteSizeXRayPrivacySafe" ./...` → **30/30 PASS (`19.8s`, ZERO races, ZERO `>=256B` reload lag, ZERO `256+B` Download drops)**.
   * `./gradlew testReleaseUnitTest --no-daemon` → **BUILD SUCCESSFUL** (1-to-1 JSON/Kotlin parity + all safety laws enforced).
   * Independent Fresh-Eyes `flash` Subagent Audit (`755806406db7bf6355c60da14b861696`) → **PASS** on all 10 presets 3-way parity & all Part B Kill-Checks; dummy port polish (`40001`) applied to `impairment_test.go`.
+
+---
+
+## 32. Pack v28 Live Proof (`#129`–`#130`) & Surgical Pack v29 Slot `#10` (`2026-12-27`)
+
+### A. Live Pack v28 Findings (`#129`–`#130`) + All-Time `#1`–`#130` Deduplicated Scoreboard
+* **Pack v28 Live Scoreboard:**
+  * `#8 Zero-Timer Organic 30/76` (`276s`, `Srv #3` `24Hz`): **`2 WORKED / 1 MELTED`** (`+0ms` ping; both `[★ WORKED]` occurred with real `OutU max = 358ms` and `401ms`!) — immediately became **#2 all-time** behind `Pack v8 #7` (`3W/1M`).
+  * `#10 Deep Wall 155 <=255B` (`82s`): switched off early (`+24ms` avg delay).
+  * `#9 Snappy Wall 125 <=255B` (`161s`, `Srv #1` `20Hz`): **`0 WORKED / 2 MELTED`** (`+19ms` avg delay).
+  * `#7 Pure0 Deep 105/165 <=255B` (`81s`): **`0 WORKED / 1 MELTED`** (`256+B` spiked to `13%` at `22:55:26` and sliced `OutU max` down to `101ms`!).
+  * `#6 Deep Wall 155 <=130B` (`236s`, `Srv #12` `24Hz`): **`0 WORKED / 2 MELTED`** (`256+B` spiked to `17%` at `22:59:02`).
+* **3 Definitive Laws Proven Across ALL 130 Reports (`#1`–`#130`):**
+  1. **Upload holding (`bufferStall` / `splitHoldMinBytes`) is `0 WORKED / 22 MELTED` ALL-TIME.** Replaying held packets delivers Team B's full path intact (`~20ms` late), keeping Team A's aim assist locked while slowing Team B. Pure `+0ms` dropping (zero hold) is **`8 WORKED / 4 MELTED`** all-time!
+  2. **Slow `20–24Hz` servers (`41–50ms`/tick, `Srv #1`, `Srv #3`, `Srv #12`) require `>=200–300ms` pure `+0ms` drop holes** to empty Team A's interpolation buffer and visibly break Team A's aim angle.
+  3. **`256+B` packets spike to `12–17%` during gunfights (`22:47:22`, `22:55:26`, `22:59:02`)**, leaking through `<=255B` filters and cutting real silence holes in half — explaining why `ALL UDP` (`maxPacketBytes = 0`) is required for a true gunfight silence wall.
+
+### B. Surgical Pack v29 (`handoff/pack_v29_ai_profiles.json` — Changes ONLY Slot `#10`!)
+* Per user request (*"don't change all of them let's just focus on one preset at least for now"*), Slots **`#1`–`#9`** remain **100% byte-for-byte identical** to Pack v28 (keeping `#8 Zero-Timer Organic 30/76` and all 4 old winners untouched for direct A/B comparison).
+* **NEW Slot `#10` (`all_traffic_195`) — `Deep Angle-Break 235/445 ALL (+0ms, Zero Hold)`:**
+  * `blackout = true, bufferStall = false, flushReverse = false, splitHoldMinBytes = 0, preserveOrder = false, udpOnly = true, direction = upload, minPacketBytes = 0, maxPacketBytes = 0, pulseOnMs = 235, pulseOffMs = 445, pulseJitterMs = 50, symmetricOnJitter = false`.
+  * Fires `188–285ms` anti-adapt pure `+0ms` ALL-UDP silence punches (`395–495ms` OFF spread, `~34–37%` total loss safely under `40%`, ZERO upload hold, ZERO `256+B` leak, ZERO Download stutter).
+* **Verification Receipts:**
+  * `go test -v -race -run TestSimulatePackV29Slot10Real60Pps ./...` → **PASS (`7.1s`)** across `20Hz / 24Hz / 37Hz / 60Hz` with `13%` `256+B` gunfight traffic (`TotL 34.2–37.2%`, `UpAvg 0.04–0.05ms`, **`8` deep `190–300ms` holes per 6s**, `DnSnap 100%` `+0.1–0.2ms`).
+  * `./gradlew testReleaseUnitTest --no-daemon` → **BUILD SUCCESSFUL** (1-to-1 Pack v29 parity + exact `#1..#9` byte-equality with Pack v28).
+  * Fresh-Eyes `flash` Subagent Audit (`9753771cfe7f3761b902c79bfe2fcdcc`) → **PASS** (`#1..#9` byte-identical, `#10` 3-way parity, Quick Dock IDs, zero secrets/IPs/ports, `field-net-sim` clean).
