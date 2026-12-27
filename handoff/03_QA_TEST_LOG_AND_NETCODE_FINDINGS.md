@@ -1066,3 +1066,21 @@
   * `go test -v -race -run TestSimulatePackV29Slot10Real60Pps ./...` → **PASS (`7.1s`)** across `20Hz / 24Hz / 37Hz / 60Hz` with `13%` `256+B` gunfight traffic (`TotL 34.2–37.2%`, `UpAvg 0.04–0.05ms`, **`8` deep `190–300ms` holes per 6s**, `DnSnap 100%` `+0.1–0.2ms`).
   * `./gradlew testReleaseUnitTest --no-daemon` → **BUILD SUCCESSFUL** (1-to-1 Pack v29 parity + exact `#1..#9` byte-equality with Pack v28).
   * Fresh-Eyes `flash` Subagent Audit (`9753771cfe7f3761b902c79bfe2fcdcc`) → **PASS** (`#1..#9` byte-identical, `#10` 3-way parity, Quick Dock IDs, zero secrets/IPs/ports, `field-net-sim` clean).
+
+---
+
+## 33. Pack v29 Live Proof (`#131`–`#136`) & Surgical Pack v30 Slot `#10` (`2026-12-27`)
+
+### A. Live Pack v29 Results (`#131`–`#136`, `2,295s` = 38 min on `#10`)
+* **`#5 0L Deep Sprint 165/135`** (`#131`): `0 WORKED / 2 MELTED` (`+48–52ms`) — confirms upload holding is `0 WORKED / 24 MELTED` all-time!
+* **`#8 Zero-Timer Organic 30/76`** (`#131`–`#136`): hit another `[★ WORKED]` at `23:05:48` → **`3 WORKED / 1 MELTED` all-time (tied #1!)**, but still drops to `OutU max 69–81ms` whenever `256+B` spikes to `11–17%` (`00:53:48`, `00:54:51`).
+* **`#10 Angle-Break 235/445 ALL`** (`#133`–`#136`, `2,295s`): `1 WORKED / 2 MELTED` (`00:20:32` WORKED; `00:19:33` & `00:52:07` MELTED). User verdict: *"somewhat okay, but still incredibly weak and very inconsistent."*
+* **Exact Wire Root Cause Caught in `#133`–`#136`:**
+  * `pulseOffMs = 445ms` (`395–495ms` clean!) left **almost half a full second completely clean** between every drop — longer than a close-range TDM kill (`~350ms`)!
+  * As a result, **`OutU p95` collapsed to `44–54ms`** on `#10` (`00:19:33 OutU 16/54`, `00:52:07 OutU 17/52`), even though `max` hit `305–322ms`!
+
+### B. Surgical Pack v30 (`handoff/pack_v30_ai_profiles.json` — Changes ONLY Slot `#10`!)
+* **NEW Slot `#10` (`all_traffic_195`) — `Tight Angle-Break 205/235 ALL (+0ms, Half Gap!)`:**
+  * Cuts the clean OFF gap **in half** (`445ms → 235ms ±30ms`) while firing deep **`175–250ms` pure `+0ms` ALL-UDP punches ~2.3×/sec** (`~45–48%` loss, ZERO upload hold, ZERO `256+B` leak, ZERO Download stutter).
+  * Go `-race` (`TestSimulatePackV30Slot10Real60Pps`) across `20Hz / 24Hz / 37Hz / 60Hz`: **`OutU p95 = 199–216ms`** (up from `17–54ms`!), **`13` deep `>=175ms` holes per `6.0s`**, `UpAvg = +0.05ms`, `DnSnap = 100%` (`+0.1–1.5ms`).
+  * Kotlin `./gradlew testReleaseUnitTest` → **BUILD SUCCESSFUL** (exact `#1..#9` byte-identity with Pack v28).

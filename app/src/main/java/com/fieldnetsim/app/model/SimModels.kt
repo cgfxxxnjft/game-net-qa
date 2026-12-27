@@ -448,7 +448,7 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v28 (10 presets: ALL 4 exact proven old winners #1-#4 verbatim + 6 TRUE >120ms deep-hole gunfight weapons #5-#10;
+    // Go-simulated & verified Pack v30 (10 presets: ALL 4 exact proven old winners #1-#4 verbatim + 6 TRUE >120ms deep-hole gunfight weapons #5-#10;
     // ZERO FlushReverse on >130B, ZERO >=256B reload holding/dropping on new presets, ZERO Download snapshot drops, ZERO >165ms combat OFF gaps, ZERO CombatSurge lag!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
@@ -696,10 +696,10 @@ object SimPresets {
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "10. ★ NEW: Deep Angle-Break 235/445 ALL (+0ms, Zero Hold)",
-            shortTag = "#10 Angle235",
+            name = "10. ★ NEW: Tight Angle-Break 205/235 ALL (+0ms, Half Gap!)",
+            shortTag = "#10 Tight205",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "SURGICAL #10 ANGLE-BREAK (+0ms ping, ZERO upload hold, ZERO 256+B leak, ZERO screen stutter): Pure ALL-UDP 188-285ms deep silence punches (avg 235ms ON / 445ms OFF +/-50ms anti-adapt spread, ~34-35% total loss safely under 40%) built to empty even slow 20-24Hz server smoothers so Team A shoots at the wrong angle. Tradeoff: occasional dropped bullet or reload re-tap during a 0.23s drop window.",
+            plainEnglishDesc = "SURGICAL #10 TIGHT ANGLE-BREAK (+0ms ping, ZERO upload hold, ZERO 256+B leak, ZERO screen stutter): Cuts v29's 445ms clean gap in HALF (205ms ON / 235ms OFF +/-30ms ALL UDP, ~2.3 deep 175-255ms punches/sec, OutU p95 ~220ms!) so Team A NEVER gets a 0.45s clean spray window. Tradeoff: ~45-47% upload drop rate pushes hard — watch for occasional reload re-tap or rubber-band.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -715,14 +715,14 @@ object SimPresets {
                 maxPacketBytes = 0,
                 bypassMinBytes = 0,
                 bypassMaxBytes = 0,
-                pulseOnMs = 235L,
-                pulseOffMs = 445L,
-                pulseJitterMs = 50L,
+                pulseOnMs = 205L,
+                pulseOffMs = 235L,
+                pulseJitterMs = 30L,
                 symmetricOnJitter = false,
                 serverAdaptive = false,
                 morphMode = false,
                 presetId = "all_traffic_195",
-                presetName = "Angle-Break 235/445 ALL ★"
+                presetName = "Tight Angle 205/235 ALL ★"
             )
         )
     )

@@ -299,16 +299,16 @@ class SimModelsTest {
         assertEquals(120L, p9.config.pulseOffMs)
         assertEquals(18L, p9.config.pulseJitterMs)
 
-        // Surgical NEW Pack v29 Slot #10: Pure +0ms ALL-UDP Deep Angle-Break 235/445 +/-50ms (ZERO upload hold, ZERO 256+B leak!):
+        // Surgical NEW Pack v30 Slot #10: Tight Angle-Break 205/235 +/-30ms ALL UDP (+0ms, Half Gap, ZERO upload hold, ZERO 256+B leak!):
         val p10 = SimPresets.byId("all_traffic_195")!!
         assertTrue(p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.symmetricOnJitter && !p10.config.morphMode && !p10.config.asymmetricMode)
         assertEquals(0, p10.config.splitHoldMinBytes)
         assertEquals(0, p10.config.flushTailDelayMs)
         assertEquals(0, p10.config.minPacketBytes)
         assertEquals(0, p10.config.maxPacketBytes)
-        assertEquals(235L, p10.config.pulseOnMs)
-        assertEquals(445L, p10.config.pulseOffMs)
-        assertEquals(50L, p10.config.pulseJitterMs)
+        assertEquals(205L, p10.config.pulseOnMs)
+        assertEquals(235L, p10.config.pulseOffMs)
+        assertEquals(30L, p10.config.pulseJitterMs)
     }
 
     @Test
@@ -560,9 +560,9 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.11 Pack v29 (Surgical #10 Only: Deep Angle-Break 235/445 ALL +0ms, Zero Hold, Zero 256+B Leak)",
+            packName = "v1.3.11 Pack v30 (Surgical #10 Only: Tight Angle-Break 205/235 ALL +0ms, Half Clean Gap!)",
             updatedAt = "2026-12-27",
-            notes = "Cloud-only Pack v29 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 (including #8 Zero-Timer Organic 2W/1M and all 4 old winners) untouched! Slot #10 tests pure +0ms ALL-UDP 188-285ms deep silence punches (235/445 +/-50ms, ~34-35% loss, ZERO hold, ZERO 256+B leak, ZERO Download stutter) to empty even slow 20-24Hz server smoothers.",
+            notes = "Cloud-only Pack v30 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 untouched! Cuts v29 #10 445ms clean OFF gap in HALF (205/235 +/-30ms ALL UDP, +0ms ping, ZERO hold, ZERO 256+B leak, ~45-47% loss, OutU p95 ~220ms) so Team A never gets a 0.45s clean spray window.",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
@@ -575,20 +575,20 @@ class SimModelsTest {
         assertEquals(30.0, parsed.presets[7].config.lossPercent, 0.01)
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertEquals(235L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(445L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(50L, parsed.presets[9].config.pulseJitterMs)
+        assertEquals(205L, parsed.presets[9].config.pulseOnMs)
+        assertEquals(235L, parsed.presets[9].config.pulseOffMs)
+        assertEquals(30L, parsed.presets[9].config.pulseJitterMs)
         assertEquals(0, parsed.presets[9].config.minPacketBytes)
         assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
         assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v29_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v30_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v29_ai_profiles.json"),
-            java.io.File("handoff/pack_v29_ai_profiles.json")
+            java.io.File("../handoff/pack_v30_ai_profiles.json"),
+            java.io.File("handoff/pack_v30_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v29_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v30_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)

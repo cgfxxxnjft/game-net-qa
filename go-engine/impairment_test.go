@@ -6760,3 +6760,209 @@ func TestSimulatePackV29Slot10Real60Pps(t *testing.T) {
 		}
 	}
 }
+
+func TestSimulatePackV30Slot10Real60Pps(t *testing.T) {
+	// Live Samsung A15 NA->EU Heavy Gunfight traffic WITH 13% 256+B packets (Comments #131-#136)!
+	// Proves Pack v30 Slot #10 (Tight Angle-Break 205/235 +/-30ms ALL UDP, +0ms, Zero Hold) delivers:
+	// - OutU p95 >= 180ms (fixes v29 #10's 47-54ms OutU p95 caused by 445ms clean OFF gaps!)
+	// - >=11 deep >=175ms holes in 6.0s (~2.3/sec), ZERO 256+B leak, ZERO upload hold (+0ms ping!)
+	// - ZERO Download snapshot drops or stutter across 20Hz / 24Hz / 37Hz / 60Hz servers!
+	fightSizes := []int{
+		45, 46, 48, 50, 52, 54, 56, 58,
+		74, 75, 81,
+		92, 96, 104, 110, 116, 122,
+		148, 164, 188, 212,
+		260, 268, 280,
+	}
+	makeTaggedUpPkt := func(seq int) []byte {
+		sz := fightSizes[seq%len(fightSizes)]
+		p := makeFakeIPv4Packet(17, 51234, 40001, sz-28)
+		binary.BigEndian.PutUint32(p[28:32], uint32(seq))
+		return p
+	}
+
+	cfg := Config{
+		Enabled: true, Blackout: true, BufferStall: false,
+		FlushReverse: false, FlushTailDelayMs: 0, SplitHoldMinBytes: 0, SplitFirstFast: false,
+		UdpOnly: true, MinPacketBytes: 0, MaxPacketBytes: 0, BypassMinBytes: 0, BypassMaxBytes: 0,
+		Direction: "upload", PreserveOrder: false, ServerAdaptive: false,
+		PulseOnMs: 205, PulseOffMs: 235, PulseJitterMs: 30, SymmetricOnJitter: false,
+		MorphMode: false, AsymmetricMode: false,
+		PresetId: "all_traffic_195", PresetName: "Tight Angle 205/235 ALL ★",
+	}
+
+	servers := []struct {
+		label  string
+		tickMs float64
+	}{
+		{"Slow 20Hz (50ms Srv#25)", 50.0},
+		{"Slow 24Hz (41ms Srv#3)", 41.0},
+		{"Fast 37Hz (27ms)", 27.0},
+		{"UltraFast 60Hz (16.7ms)", 16.67},
+	}
+
+	const totalPkts = 360 // 6.0s @ 60 pps
+	var wg sync.WaitGroup
+	type srvOut struct {
+		logLine string
+		errs    []string
+	}
+	outs := make([]srvOut, len(servers))
+
+	for idx, srv := range servers {
+		wg.Add(1)
+		go func(sIdx int, s struct {
+			label  string
+			tickMs float64
+		}) {
+			defer wg.Done()
+			var tsMu sync.Mutex
+			upSendTimes := make([]time.Time, totalPkts)
+			dnSendTimes := make([]time.Time, 0, 512)
+			var upSumUs, upPeakUs, dnSnapPeakUs int64
+			var lastEmit time.Time
+			var maxHoleUs int64
+			var holesOver175 int
+			var upPass, dnSnapSent, dnSnapPass atomic.Int64
+
+			ctrl := NewImpairmentController(
+				func(pkt []byte) {
+					if len(pkt) < 32 {
+						return
+					}
+					now := time.Now()
+					seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+					tsMu.Lock()
+					if !lastEmit.IsZero() {
+						gapUs := now.Sub(lastEmit).Microseconds()
+						if gapUs > maxHoleUs {
+							maxHoleUs = gapUs
+						}
+						if gapUs >= 175_000 {
+							holesOver175++
+						}
+					}
+					lastEmit = now
+					if seq >= 0 && seq < totalPkts && !upSendTimes[seq].IsZero() {
+						dUs := now.Sub(upSendTimes[seq]).Microseconds()
+						if dUs < 0 {
+							dUs = 0
+						}
+						upSumUs += dUs
+						if dUs > upPeakUs {
+							upPeakUs = dUs
+						}
+					}
+					tsMu.Unlock()
+					upPass.Add(1)
+				},
+				func(pkt []byte) {
+					if len(pkt) < 32 {
+						return
+					}
+					now := time.Now()
+					seq := int(binary.BigEndian.Uint32(pkt[28:32]))
+					tsMu.Lock()
+					if seq >= 0 && seq < len(dnSendTimes) && !dnSendTimes[seq].IsZero() {
+						dUs := now.Sub(dnSendTimes[seq]).Microseconds()
+						if dUs < 0 {
+							dUs = 0
+						}
+						if len(pkt) >= 256 && dUs > dnSnapPeakUs {
+							dnSnapPeakUs = dUs
+						}
+					}
+					tsMu.Unlock()
+					if len(pkt) >= 256 {
+						dnSnapPass.Add(1)
+					}
+				},
+				nil,
+			)
+			ctrl.ApplyConfig(cfg)
+
+			var nextSrvMs float64 = s.tickMs
+			ticker := time.NewTicker(16666667 * time.Nanosecond)
+			for i := 0; i < totalPkts; i++ {
+				if i > 0 {
+					<-ticker.C
+				}
+				c, pulse, ep := ctrl.GetConfigAndPulseEpoch()
+				upPkt := makeTaggedUpPkt(i)
+				tsMu.Lock()
+				upSendTimes[i] = time.Now()
+				tsMu.Unlock()
+				ctrl.Upload.SubmitWithEpoch(upPkt, c, pulse, ep)
+
+				clockMs := float64(i) * (1000.0 / 60.0)
+				for clockMs >= nextSrvMs {
+					tickIdx := int(nextSrvMs / s.tickMs)
+					dnSz := 44
+					if tickIdx%4 == 0 {
+						dnSz = 260
+					}
+					dnPkt := makeFakeIPv4Packet(17, 40001, 50000, dnSz-28)
+					tsMu.Lock()
+					dnSeq := len(dnSendTimes)
+					dnSendTimes = append(dnSendTimes, time.Now())
+					tsMu.Unlock()
+					binary.BigEndian.PutUint32(dnPkt[28:32], uint32(dnSeq))
+					if dnSz >= 256 {
+						dnSnapSent.Add(1)
+					}
+					ctrl.Download.SubmitWithEpoch(dnPkt, c, pulse, ep)
+					nextSrvMs += s.tickMs
+				}
+			}
+			ticker.Stop()
+			time.Sleep(120 * time.Millisecond)
+
+			st := ctrl.SnapshotStats(true)
+			ctrl.Stop()
+			tsMu.Lock()
+			upAvgMs := 0.0
+			if up := upPass.Load(); up > 0 {
+				upAvgMs = float64(upSumUs) / float64(up) / 1000.0
+			}
+			upPkMs := float64(upPeakUs) / 1000.0
+			dnSnapPkMs := float64(dnSnapPeakUs) / 1000.0
+			maxHoleMs := float64(maxHoleUs) / 1000.0
+			h175 := holesOver175
+			tsMu.Unlock()
+
+			lossPct := float64(st.PacketsDroppedUp) * 100.0 / float64(totalPkts)
+			var errs []string
+			if st.ServerScalePct != 100 {
+				errs = append(errs, fmt.Sprintf("[%s] expected ServerScalePct==100, got %d", s.label, st.ServerScalePct))
+			}
+			if upAvgMs > 1.5 {
+				errs = append(errs, fmt.Sprintf("[%s] expected +0ms ping (<=1.5ms), got %.2fms", s.label, upAvgMs))
+			}
+			if lossPct < 38.0 || lossPct > 54.0 {
+				errs = append(errs, fmt.Sprintf("[%s] TotL %.1f%% outside expected 38..54%%", s.label, lossPct))
+			}
+			if st.OutUpGapP95Ms < 175 {
+				errs = append(errs, fmt.Sprintf("[%s] expected OutU p95 >= 175ms (fixing v29's 52ms p95!), got %dms", s.label, st.OutUpGapP95Ms))
+			}
+			if h175 < 10 {
+				errs = append(errs, fmt.Sprintf("[%s] expected >=10 deep >=175ms holes in 6s, got %d", s.label, h175))
+			}
+			if dnSnapPass.Load() != dnSnapSent.Load() || dnSnapPkMs > 5.0 {
+				errs = append(errs, fmt.Sprintf("[%s] 256+B Down snapshot hurt: %d/%d pk=%.2fms", s.label, dnSnapPass.Load(), dnSnapSent.Load(), dnSnapPkMs))
+			}
+
+			outs[sIdx] = srvOut{
+				logLine: fmt.Sprintf("[SIM PACK v30 #10 %s] TotL=%4.1f%% | UpAvg/Pk=%4.2f/%4.2fms | OutU=%2d/%3d(max%3d)ms | FgtMax=%5.1fms | Holes>=175ms:%2d/6s | DnSnap=%2d/%2d(pk+%.1fms)",
+					s.label, lossPct, upAvgMs, upPkMs, st.OutUpGapP50Ms, st.OutUpGapP95Ms, st.OutUpMaxHoleMs, maxHoleMs, h175, dnSnapPass.Load(), dnSnapSent.Load(), dnSnapPkMs),
+				errs: errs,
+			}
+		}(idx, srv)
+	}
+	wg.Wait()
+	for _, o := range outs {
+		t.Log(o.logLine)
+		for _, e := range o.errs {
+			t.Error(e)
+		}
+	}
+}
