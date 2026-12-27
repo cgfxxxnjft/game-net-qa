@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-26 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v26` (`96121ff`, LIVE on `releases/ai_profiles.json` — Fresh-Eyes `flash` audited PASS! Keeps `#1..#4` exact old winners + 6 short-gap `#4` upgrades / zero-timer 22K congestion pipe / 0%-loss backwards clump / true BiDir ALL-Download test!)**
+> Updated: 2026-12-26 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v26b` (`0ce0852`, LIVE on `releases/ai_profiles.json` — TESTED LIVE IN COMMENT `#122` AND FAILED: `<=255B` holding broke gun-switching, `10%` ALL-Down stuttered without breaking aim lock even vs non-flagship; Chat 2 Task #4A PAUSED pending fresh root-cause investigation!)**
 
 ---
 
