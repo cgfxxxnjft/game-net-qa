@@ -1000,3 +1000,43 @@
     * **`#6` (`new_tiny_ack_bidir`) — `Clean Tiny-ACK BiDir (#4 92/125 + 32-55B Down ONLY)`:** Isolates Download shaping strictly to `32–55B` server ACKs (`5–13%` drop, `5–8ms` jitter) while `256+B` snapshots & `75B` pings pass at `0%` drop / `+0.1ms`!
     * **`#5` (`new_ghost_dup_0ms`) — `0%-Loss Ghost Dup Chaos (+0ms Ping, 25% OOO Dup <=130B)`:** Pure `+0ms` / `0.0%`-loss test sending 25% delayed (`18–36ms`) out-of-order ghost duplicates (`56–85 OOO`) to settle whether stale duplicates disturb tracking.
   * **Waiting on:** Live `Pack v27` TDM tests (`Comment #123+`) with `[★ WORKED]` / `[✗ MELTED 1ms]` taps!
+
+---
+
+## 31. Pack v27 Live Post-Mortem (`#123`–`#126`) & Pack v28 First-Principles Deep-Hole Redesign (`2026-12-27`)
+
+### A. Live Pack v27 Results (Issue `#1` Comments `#123`–`#126`)
+* **Pack v27 Scoreboard (`#124`, `#126`):**
+  * `#10 Combat-Ambush Split 105` (`142s`, slow `28–32/s` `Srv #1`): **`0 WORKED / 2 MELTED`**
+  * `#9 0%-Loss Snappy 68/105` (`253s`): **`0 WORKED / 2 MELTED`**
+  * `#8 Clean 0L-Rev 88/122` (`212s`, `34–40/s` `Srv #3`): **`0 WORKED / 3 MELTED`**
+  * `#7 Combat-Ambush 0L Snap` (`168s`, `22–28/s` `Srv #4/#7`): **`0 WORKED / 4 MELTED`**
+  * `#6 Clean Tiny-ACK BiDir` (`127s`): **`1 WORKED / 2 MELTED`**
+  * `#5 Ghost Dup 25%`: Untested.
+  * `#123` also re-ran `#1..#4` old winners on a slow `27–31/s` server where `OutU p95` collapsed to `52–102ms` during gunfights.
+* **Three Hard Lessons Locked Permanently:**
+  1. **Short `68–88ms` `0%`-Loss Reverse-Clumping is DEAD (`0 WORKED / 9 MELTED` across `#9/#8/#7`).**
+  2. **`CombatSurgeMode` is PERMANENTLY BANNED:** Putting `CombatSurgeMode` in Pack v27 `#10` & `#7` repeated Pack v14's proven failure (`100–300ms` trigger lag lets Team A melt Team B before Gear 2 fires). Enforced by Kotlin unit test (`!it.config.combatSurgeMode`).
+  3. **Why EVERY `<=130B` & `68–105ms` Preset Failed (`v19–v27`):**
+     * UE4 / PUBG Mobile interpolation buffer on Team A is **`~110–140ms`** wide. An `80–100ms` hole produces only `~14–20cm` strafe error (still inside the chest hitbox).
+     * During every real gunfight (`5s Replay` `#117`–`#126`), **`131–255B` packets explode to `14–20%` (`10–14 pkts/s`, one every `70–95ms`)**, slicing right through every `<=130B` hole and collapsing real wire `OutU` to `52–85ms`!
+     * Meanwhile, `Pack v20` & `Pack v26b` broke gun-switching/reloads ONLY because they combined **`FlushReverse = true` + `FlushTailDelayMs = 34ms`** on `>130B` (scrambling reliable UDP sequence order!) PLUS `10%` Download drops (`Pack v26b` `#10/#9`).
+
+### B. Pack v28 Architecture (`handoff/pack_v28_ai_profiles.json` — Cloud-Only, ZERO APK Rebuild!)
+* **Core Innovation 1 — True `125–177ms` Gunfight Silence Wall, STRICTLY 1-2-3 IN-ORDER (`<=255B`, ZERO `FlushReverse`, `0%` Bullet Drop):**
+  * Drops `<85B` movement while holding `85–255B` combat/gun-switch packets **STRICTLY IN-ORDER (`FlushReverse = false, FlushTailDelayMs = 0, PreserveOrder = true`)** — proven `OOO == 0` across `<=255B` in Go `-race`!
+  * Leaves `>=256B` reloads **100% untouched at `+0ms`** (`maxPacketBytes = 255`) and leaves **Download 100% untouched (`0%` stutter)**.
+* **Core Innovation 2 — Zero-Timer High-Burstiness Organic Chaos (`#8`, `30%` loss / `76%` Gilbert-Elliott burst correlation, `<=255B`, `+0ms`):**
+  * `stayBad = 0.30 + 0.76 * 0.70 = 0.832` → natural `100–299ms` unpredictable organic deep holes at `+0ms` ping with **ZERO repeating timer** for smoothers to adapt to!
+* **Pack v28 Full Lineup (Ranked STRONGEST → MILDEST):**
+  * `#10` (`all_traffic_195`): **Deep Wall `155/145` IN-ORDER Shield (`<=255B`)** — Go `-race`: `TotL 28.6–33.9%`, `UpAvg +20.5–22.4ms`, **`OutU p95 149–150ms (max 185–200ms, FightMax 185–187ms)`**, `OOO 0`, `85–255B 126/126`, `>=256B 13/13 (+0.0–0.1ms)`.
+  * `#9` (`strong_ooo_0loss`): **Snappy Wall `125/120` IN-ORDER Shield (`<=255B`)** — Go `-race`: `TotL 30.8–31.7%`, `UpAvg +15.4–17.8ms`, **`OutU p95 129–133ms (max 151–153ms, FightMax 143–150ms)`**, `OOO 0`, `85–255B 126/126`.
+  * `#8` (`fast_micro_hitch` — Quick Dock): **Zero-Timer Deep Organic Chaos (`30% / 76%` Burst, `<=255B`, `+0ms`)** — Go `-race`: `TotL 16.7–31.1%`, `UpAvg +0.0ms`, **`OutU max 216–266ms`**, `OOO 0`, `>=256B 13/13`.
+  * `#7` (`jiggle_clump` — Quick Dock): **Pure `+0ms` Deep Punch `105/165` (`<=255B`, symmetric `±22ms`)** — Go `-race`: `TotL 36.9–39.2%` (tightened from `115/165` `41.9%` to stay safely under `40%`!), `UpAvg +0.0ms`, **`OutU p95 116–132ms (max 134–150ms)`**, `>=256B 13/13`.
+  * `#6` (`new_deep_wall_130_ctrl`): **A/B Control Deep Wall `155/145` IN-ORDER (`<=130B`)** — exact twin of `#10` capped at `<=130B` to prove head-to-head whether closing `131–255B` in-order is essential.
+  * `#5` (`new_zero_loss_deep_165`): **0%-Loss Deep Stop-and-Sprint `165/135` IN-ORDER (`<=255B`)** — Go `-race`: `TotL 0.0%`, `UpAvg +44.6–47.9ms`, **`OutU max 192–199ms, Clump 28.4–29.6/s`**, `OOO 0`.
+  * `#1`–`#4`: All 4 exact old winners preserved verbatim (`v14 #4`, `v15 #6 1.22x`, `v8 #7`, `v18 #7`).
+* **Verification Receipts:**
+  * `go test -v -race -run "TestSimulatePackV28AllTenPresetsReal60Pps|TestSymmetricOnJitterMatchesV130|TestExactByteSizeXRayPrivacySafe" ./...` → **30/30 PASS (`19.8s`, ZERO races, ZERO `>=256B` reload lag, ZERO `256+B` Download drops)**.
+  * `./gradlew testReleaseUnitTest --no-daemon` → **BUILD SUCCESSFUL** (1-to-1 JSON/Kotlin parity + all safety laws enforced).
+  * Independent Fresh-Eyes `flash` Subagent Audit (`755806406db7bf6355c60da14b861696`) → **PASS** on all 10 presets 3-way parity & all Part B Kill-Checks; dummy port polish (`40001`) applied to `impairment_test.go`.
