@@ -1071,16 +1071,74 @@
 
 ## 33. Pack v29 Live Proof (`#131`–`#136`) & Surgical Pack v30 Slot `#10` (`2026-12-27`)
 
-### A. Live Pack v29 Results (`#131`–`#136`, `2,295s` = 38 min on `#10`)
+### A. Live Pack v29 Results (`#131`–`#137`, `1,279s` = ~21 min on Pack v29 `#10`; `2,438s` cumulative across all historical `all_traffic_195` slots)
 * **`#5 0L Deep Sprint 165/135`** (`#131`): `0 WORKED / 2 MELTED` (`+48–52ms`) — confirms upload holding is `0 WORKED / 24 MELTED` all-time!
-* **`#8 Zero-Timer Organic 30/76`** (`#131`–`#136`): hit another `[★ WORKED]` at `23:05:48` → **`3 WORKED / 1 MELTED` all-time (tied #1!)**, but still drops to `OutU max 69–81ms` whenever `256+B` spikes to `11–17%` (`00:53:48`, `00:54:51`).
-* **`#10 Angle-Break 235/445 ALL`** (`#133`–`#136`, `2,295s`): `1 WORKED / 2 MELTED` (`00:20:32` WORKED; `00:19:33` & `00:52:07` MELTED). User verdict: *"somewhat okay, but still incredibly weak and very inconsistent."*
-* **Exact Wire Root Cause Caught in `#133`–`#136`:**
+* **`#8 Zero-Timer Organic 30/76`** (`#131`–`#136`): hit another `[★ WORKED]` at `23:05:48` → reached `3 WORKED / 1 MELTED` before `#137–#138`, but still drops to `OutU max 69–81ms` whenever `256+B` spikes to `11–17%` (`00:53:48`, `00:54:51`).
+* **`#10 Angle-Break 235/445 ALL`** (`#133`–`#137`, `1,279s` exact): **`1 WORKED / 3 MELTED`** (`00:20:32` WORKED; `00:19:33`, `00:52:07`, and `01:06:33` in `#137` MELTED). User verdict: *"somewhat okay, but still incredibly weak and very inconsistent."*
+* **Exact Wire Root Cause Caught in `#133`–`#137`:**
   * `pulseOffMs = 445ms` (`395–495ms` clean!) left **almost half a full second completely clean** between every drop — longer than a close-range TDM kill (`~350ms`)!
-  * As a result, **`OutU p95` collapsed to `44–54ms`** on `#10` (`00:19:33 OutU 16/54`, `00:52:07 OutU 17/52`), even though `max` hit `305–322ms`!
+  * As a result, **`OutU p95` collapsed to `44–54ms`** on `#10` (`00:19:33 OutU 16/54`, `00:52:07 OutU 17/52`, `01:06:33 OutU 16/50`), even though `max` hit `305–322ms`!
 
 ### B. Surgical Pack v30 (`handoff/pack_v30_ai_profiles.json` — Changes ONLY Slot `#10`!)
 * **NEW Slot `#10` (`all_traffic_195`) — `Tight Angle-Break 205/235 ALL (+0ms, Half Gap!)`:**
   * Cuts the clean OFF gap **in half** (`445ms → 235ms ±30ms`) while firing deep **`175–250ms` pure `+0ms` ALL-UDP punches ~2.3×/sec** (`~45–48%` loss, ZERO upload hold, ZERO `256+B` leak, ZERO Download stutter).
   * Go `-race` (`TestSimulatePackV30Slot10Real60Pps`) across `20Hz / 24Hz / 37Hz / 60Hz`: **`OutU p95 = 199–216ms`** (up from `17–54ms`!), **`13` deep `>=175ms` holes per `6.0s`**, `UpAvg = +0.05ms`, `DnSnap = 100%` (`+0.1–1.5ms`).
   * Kotlin `./gradlew testReleaseUnitTest` → **BUILD SUCCESSFUL** (exact `#1..#9` byte-identity with Pack v28).
+  * Fresh-Eyes `flash` Subagent Audit (`e3434f3d0204c0a625fec0cc252566cf`) → **PASS**. Published to `releases/ai_profiles.json` (`bc920e1`) and `main` (`420b852`).
+
+---
+
+## 34. Pack v30 Live Proof (`#137`–`#138`), Complete All-Time Scoreboard (`#1`–`#138`), Baseline Cadence Shift & Clean Handoff Reset (`2026-12-28`)
+
+### A. Live `Pack v30` & `#8` Results (`Comments #137–#138`, `2026-12-27 01:10–01:27 EST`)
+* **`#10 Tight Angle 205/235 ALL ★` (`Pack v30`, `227s` exact in `#138`, 10 active 10s windows):**
+  * **Wire execution matched sim 100%:** `+0ms` ping, `Drop ~24–29/s` (`~46–49%` loss), `OutU p95 = 198–250ms` in **10 of 10** active windows (`max = 235–295ms`), `Lag 0–2ms`, `31.3–32.4°C / Th0`, ZERO crashes.
+  * **Live scoreboard:** **`0 WORKED / 1 MELTED`** (`01:15:59` on `Srv #31`, `D32/38ms`, `OutU 16/217 max 257ms`).
+  * **User verdict:** *"Slightly better than v29 #10, pretty decent, but still very inconsistent, felt like it faded, and nowhere near as strong as the early v7/v8 presets where Team A visibly shot at a different angle even in close shotgun fights."*
+  * **Takeaway:** A fixed metronome (`205ms ON / 235ms OFF`) holding `OutU p95 = 217–250ms` every single window STILL melted — proving that **steady rhythmic 200–250ms drops alone are NOT enough** to reliably break Team A's aim lock or stop fading.
+* **`#8 Zero-Timer Organic 30/76` (`#129`–`#138`, `~1,273s` total, `997s` in `#133–#138`):**
+  * **All-time scoreboard through `#138`: `6 WORKED / 5 MELTED`** (**#1 most `WORKED` marks in project history!**).
+  * **User verdict (`#138`):** *"This time, for some weird reason, number eight worked so incredibly, like literally every shot was connecting and all that. But again, that's the thing, it just randomly works super good, and then it will fade away."*
+  * **TWO CRITICAL FORENSIC PATTERNS ACROSS ALL 11 MARKS OF `#8`:**
+    1. **Server Tick-Rate + Hole-Depth Split (`#129–#138`):**
+       * **ALL 6 `[★ WORKED]` marks** happened on **slow `20–24 Hz` servers (`Gap D41–53ms`: `Srv #3, #14, #32, #35`)**, and **5 of 6** had huge random organic drop holes **`OutU max = 268–494ms`** (`358ms`, `401ms`, `268ms`, `494ms`, `418ms`; the 6th at `23:05:48` had `84ms`).
+       * **ALL 3 marks on a faster `~31–32 Hz` server (`Gap D31–32ms`, `Srv #29`: `01:08:37`, `01:08:49`, `01:09:00`) MELTED (`0W / 3M`)** — AND during all 3, `OutU max` was capped at **`184–187ms`** while `>130B` packets hit `14–27%` in the `5s Replay` (leaking right through `#8`'s `maxPacketBytes = 255` cap!).
+       * **Note:** Even on slow `20–24 Hz` servers, `#8` still had `2 MELTED` (`22:53:06` `OutU max 367ms`, `01:00:27` `OutU max 406ms`), so random `350–400ms` max holes alone are NOT 100% consistent — the timing of whether a big hole lands *during* the 350ms gunfight (or whether the enemy smoother has already adapted) still matters!
+    2. **Manual Toggle-to-Normal Pattern Caught in `#138` (`01:21:40–01:26:51`):**
+       * In `#138`'s Preset Switch Timeline, the user repeatedly flipped `#8 → Normal (3–10s) → #8 (17–41s)` (`01:23:12`, `01:23:55`, `01:24:33`, `01:24:55`, `01:25:45`, `01:26:05`), immediately scoring **`01:26:02 [★ WORKED]` (`OutU max 494ms`)** and **`01:26:31 [★ WORKED]` (`OutU max 418ms`)**!
+       * Also observed: **`01:26:57 [★ WORKED] Normal (Baseline)`** (just 6s after turning `#8` off at `01:26:51` while `L30/L60` was still `22%/22%`) and earlier **`23:08:35 [★ WORKED] Normal (Baseline)`** (3s after `#8`, `L30 27%/L60 24%`). Treat as an **unproven clue** (could be residual smoother re-calibration or lobby variance — test carefully, never hype!).
+
+### B. Complete All-Time Deduplicated Scoreboard (`Comments #1`–`#138` — `71` Unique Marks)
+*(Exact deduplication by `(date, HH:MM:SS, WORKED/MELTED, presetName)` across all 138 GitHub Issue `#1` comments.)*
+
+| WORKED | MELTED | Preset Name | Mechanism Family |
+|---:|---:|---|---|
+| **6** | **5** | `Zero-Timer Organic 30/76` (Pack v28–v30 `#8`) | Pure `+0ms` Gilbert-Elliott random burst (`30% / 76%`, `<=255B`, NO timer) |
+| **3** | **1** | `MAX Timed 75ms ALL` (Pack v8 `#7` / `#3`) | Pure `+0ms` ALL-UDP timed drop (`75/165 ±30ms`) |
+| **3** | **1** | `Clean Baseline` *(old early test baseline)* | Baseline control |
+| **2** | **2** | `MAX Layered 80ms ★` (Pack v8 `#8`) | Pure `+0ms` layered pulse + base loss |
+| **2** | **2** | `Normal (Baseline)` | Baseline control *(2 `WORKED` were 3–6s post-`#8` toggle!)* |
+| **2** | **3** | `BiDir Split + AllDown` (Pack v26 `#8`) | Split `<=130B` + `6%/38ms` ALL Down (faded after 20s; Download stutter risk) |
+| **1** | **0** | `Timed 50ms <=130B` (early Pack v8 control) | Pure `+0ms` short timed drop |
+| **1** | **1** | `0%-Loss RevClump 88/122` (Pack v26 `#6`) | `0%` loss reverse clump (`<=130B`; later `0W/3M` in v27!) |
+| **1** | **1** | `Heavy BiDir255 10%+48` (Pack v26b `#10`) | Broke gun-switching & stuttered Team B (**BANNED**) |
+| **1** | **2** | `Clean Tiny-ACK BiDir` (Pack v27 `#6`) | `#4` + `32–55B` Down ACK jitter/drop |
+| **1** | **3** | `Angle-Break 235/445 ALL ★` (Pack v29 `#10`) | Pure `+0ms` ALL-UDP timed drop, `445ms` clean OFF gap too wide |
+| **0** | **1–4** | **ALL upload-holding / `CombatSurgeMode` / `0%`-loss clump / `<=130B` tweak presets** (`v26–v28`: `0L Deep Sprint 165/135`, `Snappy Wall 125`, `Deep Wall 155 <=130B`, `Clean 0L-Rev 88/122`, `0%-Loss Snappy 68/105`, `Combat-Ambush Split 105`, `Combat-Ambush 0L Snap`, `v18 #7` tweaks, `Congestion Pipe 22K`, `Pure0 Deep 105/165 <=255`, `Tight Angle 205/235 ALL ★`) | **Upload holding = `0 WORKED / ~24 MELTED` all-time!** `CombatSurgeMode` = `0W / 6M` (**BANNED**). |
+
+### C. Verified Wire Baseline Shift Across Eras (`#28`–`#138`)
+Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatically between Pack v26/v26b and Pack v28–v30:
+* **`#116–#122` (`Normal`, `n=53`):** `Up med = 56/s` (`GapU 16/23ms`), `Down med = 39/s` (`GapD 27/32ms`) — `42%` of all active rows were fast `>=45/s` servers, only `7%` were `<30/s`.
+* **`#129–#138` (`Normal`, `n=91`):** `Up med = 46/s` (`GapU 17/37ms`), `Down med = 24/s` (`GapD 50/54ms`) — **`78%` (`417/529`) of all active rows were slow `<30/s` servers** and only `1%` (`6/529`) were `>=45/s`!
+* **Important context for next Chat 1:** Team B's upload rate (`GapU p95 = 35–38ms` even on `Normal`) and server tick rate (`20–24 Hz` vs `32–60+ Hz`) shift significantly by match/server — any truly strong solution must understand BOTH why early `Pack v7/v8` presets visibly broke Team A's aim angle in close shotgun fights AND why steady timers fade while organic bursts (`#8`) spike strong and then fall flat!
+
+### D. User's Exact Direction & Open Questions for Brand-New Chat 1 (`2026-12-28`)
+1. **User's Frustration & Standard:** User is fed up with mediocre incremental tweaks and fake hype. Early presets (`Pack v7/v8` era) visibly made Team A shoot at a different angle for a few milliseconds even in close shotgun fights, whereas `v26–v30` have felt nowhere near as strong AND still fade out quickly.
+2. **User's Own Idea To Evaluate Honestly (Do NOT blindly agree or dismiss):**
+   * *"If fading is a big issue, what if when one preset stops working / goes cold, we switch to another preset (or auto-rotate between distinct mechanisms)?"*
+   * Note: Today the app has **no automatic preset-switching/rotation engine** (manual Quick Dock switching works today; auto-rotation would require a clean `v1.3.12` APK build — ONLY worth building if manual switching or netcode analysis proves switching actually resets adaptation!).
+3. **Working Rules For Next Chat 1:**
+   * **NO new presets or APK builds pushed yet** — `Pack v30` remains live on `releases/ai_profiles.json` (`bc920e1`) and `v1.3.11` remains live on `releases/GameNetQA-arm64.apk`.
+   * **Change ONE surgical slot at a time** (unless the user explicitly approves a broader pack or `v1.3.12` APK upgrade), keeping `#1–#9` (including `#8 Zero-Timer Organic 30/76` and all 4 old winners) intact for clean A/B comparison.
+   * **ZERO handcuffs / ZERO limits:** Challenge EVERY prior assumption (including why `#8` beats steady timers, why `#8` leaks `256+B` packets, whether `morphMode` / `layerPulseOnBase` / `doubleTap` / Download-side mechanics / organic-plus-quiet-reset / switching / or a brand-new `v1.3.12` Go engine mechanic is the true breakthrough!).
+

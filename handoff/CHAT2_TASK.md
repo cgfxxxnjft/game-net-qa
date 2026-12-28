@@ -1,11 +1,12 @@
-# CHAT 2 TASK QUEUE — PAUSED BY USER (2026-12-26)
+# CHAT 2 TASK QUEUE — PAUSED BY USER (Updated 2026-12-28)
 
-> **STATUS: PAUSED!** Do **NOT** execute Task #4A (`v1.3.12`) until the brand-new **Chat 1** finishes its fresh root-cause audit of `Comments #116`–`#122` (`Pack v26` & `Pack v26b` live failures) and aligns with the user on a new plan!
+> **STATUS: PAUSED!** Do **NOT** launch Chat 2 or build a `v1.3.12` APK until the brand-new **Chat 1** finishes its fresh root-cause analysis of `Comments #1–#138` (especially `Pack v28–v30`, `#8 Zero-Timer Organic 30/76` vs `#10 Tight Angle 205/235 ALL`, and the user's preset-switching / anti-fade idea) and the **user explicitly approves** an APK upgrade!
 >
-> **Why Paused:**
-> - Live test of `Pack v26b` (`Comment #122`, `0ce0852`) proved:
->   1. Holding/reversing `131–255B` (`maxPacketBytes = 255`) **broke gun-switching taps** (just like Pack v20 broke reloads!).
->   2. `10%` burst + `48ms` jitter across ALL Download UDP (`256+B` snapshots) **caused heavy local stuttering** while still failing to break Team A's aim assist (even against a non-flagship opponent!).
->   3. Even old winners (`#4`, `#3`, `#1`) struggled across `#117–#122`, so building `v1.3.12` before diagnosing **WHY** everything stopped working would waste usage!
+> **Current Workflow Mode:**
+> - **Cloud-only preset updates (`releases/ai_profiles.json` — ZERO APK rebuild):** Handled directly by Chat 1 (1 chat, no Chat 2 needed!), changing **ONE surgical slot at a time** (default `#10`) after Go `-race` sim + Kotlin tests + Fresh-Eyes `flash` subagent audit.
+> - **Full APK rebuild (`v1.3.12`, signed with `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` → `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`):** Only wake Chat 2 if a genuinely new Go/Kotlin engine capability (e.g., new shaper mode, auto preset-switching/rotation, or engine bug fixes) is proven necessary AND approved by the user.
 >
-> **Note:** Old `Task #4A` engine-bug fix list (fixing `morphPhaseConfig` clearing `AsymmetricMode`, `FlushNowEpoch` heap isolation, real deadline lag, `TopUdpServer` local IP removal, circular `Fight` classifier, `EchoPing` `45B` noise, per-preset `OutU` header, and `131–255B` vs `>=256B` split) is preserved in git commit `482af6f` whenever Chat 1 + user decide to resume a clean APK upgrade.
+> **Preserved `v1.3.12` Engine Cleanup Backlog (Saved in git commit `482af6f`):**
+> - Fix `morphPhaseConfig` (`impairment.go:1751`) clearing `AsymmetricMode = false`.
+> - `FlushNowEpoch` heap isolation + real emit deadline lag + remove `TopUdpServer` local JSON IP field.
+> - Fix circular `inFight` classifier, `EchoPing` single-slot `45B` noise, per-preset `OutU` summary header, `udpExactSizesWin` reset on switch, `131–255B` vs `>=256B` X-Ray split, and stale `Built-in Pack v26` fallback label in `FieldNetVpnService.kt`.
