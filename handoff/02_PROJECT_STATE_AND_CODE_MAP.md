@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-28 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v30` (LIVE on `releases/ai_profiles.json` @ `bc920e1` — ZERO APK rebuild! Surgical Slot `#10` ONLY: `Tight Angle-Break 205/235 ±30ms ALL UDP (+0ms)`; Slots `#1–#9` byte-identical to Pack v28, keeping `#8 Zero-Timer Organic 30/76` and all 4 old winners untouched!)** | Telemetry: **`138` live reports on Issue `#1` through `2026-12-27T06:27:29Z`** | Chat 2: **PAUSED**
+> Updated: 2026-12-28 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v31` (LIVE on `releases/ai_profiles.json` — ZERO APK rebuild! Surgical Slot `#10` ONLY: `Organic Chaos 30/78 ALL +0ms, Zero 256+B Leak!`, `blackout = false` -> ZERO NotificationManager spam; Slots `#1–#9` byte-identical to Pack v28/v30!)** | Telemetry: **`138` live reports on Issue `#1` through `2026-12-27T06:27:29Z`** | Active Game Plan: **Path A — Step 1 (Pack v31 live 1–2 match test) → Step 2 (`v1.3.12` APK upgrade)** | Chat 2: **PAUSED**
 
 ---
 
@@ -12,7 +12,7 @@
 | `https://github.com/cgfxxxnjft/field-net-sim` | Original Construction / Field VPN (`FieldNet Sim v1.2.1`) — `applicationId = "com.fieldnetsim.app"` | **DO NOT TOUCH** (live client uses it + its updater) |
 
 * **Studio & Roadmap Context (Do NOT make user repeat):** Indie developer studio building an unreleased mobile-first Third-Person Shooter (PUBG Mobile is a direct competitor; netcode works closely like **PUBG Mobile / Unreal Engine 4**; TDM Arena first, later heavy skins/cosmetics & maps, eventually PC). User is testing over Christmas break to solve this before devs return — **never tell the user to wait on studio devs or lecture about private rooms.** Multiple AIs work on different systems — **this track owns ONLY `GameNet QA` / Network QA.** Never ask for or touch custom game engine code.
-* **Privacy Lock (`v1.3.7+` → `v1.3.11`):** Because the game is unreleased, `QaSessionRecorder` strips ALL real game server IPs & UDP ports — replacing them with anonymous local session tags **`Srv #1`, `Srv #2`, `Srv #3`...** and blind byte-size/timing counts only (`<42B/42-51B/52-59B/60-84B/85-130B/>130B`, `Exact Byte X-Ray`, `Quiet vs Fight Bytes`, `5s Replay`, `Gap p50/p95 ms`, plus `v1.3.11` `OutU` post-shaping gaps/max hole/clump/s, `DnB` 10s Download bytes, and `Echo Ping Bytes`). Zero packet payloads, zero app/package names, zero real IPs/ports ever leave the phone.
+* **Privacy Lock (`v1.3.7+` → `v1.3.11`):** `QaSessionRecorder` strips ALL real game server IPs & UDP ports from GitHub reports — replacing them with anonymous local session tags **`Srv #1`, `Srv #2`, `Srv #3`...** and blind byte-size/timing counts only. *(Note for `v1.3.12`: also strip `TopUdpServer` / `TopUdpPort` from local `control.sock` JSON so even local IPC carries zero real IPs/ports!)*
 
 ---
 
@@ -24,84 +24,78 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB R
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
 * **In-App Auto-Updater Manifest (cache-busted):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` @ `bc920e1` — `Pack v30`):**
+* **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` — `Pack v31`):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
 * **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`138` live reports through `2026-12-27T06:27:29Z`):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read all reports cleanly via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 
-### Current Live `Pack v30` Lineup (`releases/ai_profiles.json` == `handoff/pack_v30_ai_profiles.json`)
-*(Slots `#1–#9` are 100% byte-identical to Pack v28; ONLY Slot `#10` changed in Pack v29 → Pack v30.)*
+### Current Live `Pack v31` Lineup (`releases/ai_profiles.json` == `handoff/pack_v31_ai_profiles.json`)
+*(Slots `#1–#9` are 100% byte-identical to Pack v28/v30; ONLY Slot `#10` changed in Pack v31.)*
 
 | Slot | Preset ID | Name | Exact Key Config (`v1.3.11` Wire) | Live Track Record (`#1–#138`) |
 |---:|---|---|---|---|
-| `#1` | `classic_v14_4_exact` | `OLD WINNER: Pack v14 #4 Classic Morph` | `<=130B`, `morphStyle="classic"`, `+2ms` | Old winner (preserved verbatim) |
-| `#2` | `classic_v15_6_locked` | `OLD WINNER: Pack v15 #6 Locked 1.22x` | `<=130B`, `morphStyle="pure0ms"` (`122%` scale), `+0ms` | Old winner (preserved verbatim) |
-| `#3` | `classic_v8_7_exact` | `OLD WINNER: Exact Pack v8 #7 (75/165 ALL)` | `ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` | **`3W / 1M`** (early Dec 16–17 benchmark!) |
-| `#4` | `smooth_desync_med` *(Quick Dock)* | `OLD WINNER: Pack v18 #7 Split Morph` | `<=130B`, `morphStyle="split_morph"`, `flushReverse`, `34ms` | Old winner (`0W/2M` in recent `#117–#123`) |
+| `#1` | `classic_v14_4_exact` | `OLD WINNER: Pack v14 #4 Classic Morph` | `<=130B`, `morphStyle="classic"`, `+2ms` | Old winner *(note: lost `v1.3.4` double-drop glue holes in `v1.3.5`)* |
+| `#2` | `classic_v15_6_locked` | `OLD WINNER: Pack v15 #6 Locked 1.22x` | `<=130B`, `morphStyle="pure0ms"` (`122%` scale), `+0ms` | Old winner *(note: `DoubleTapGapMs` not scaled by `122%`)* |
+| `#3` | `classic_v8_7_exact` | `OLD WINNER: Exact Pack v8 #7 (75/165 ALL)` | `ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` | **`3W / 1M`** (true 1-to-1 wire timing; untested on slow Dec 27 servers!) |
+| `#4` | `smooth_desync_med` *(Quick Dock)* | `OLD WINNER: Pack v18 #7 Split Morph` | `<=130B`, `morphStyle="split_morph"`, `flushReverse`, `34ms` | Old winner *(note: M2 tail silently clamped `34→24ms` in `v1.3.8`; `0W/2M` recent)* |
 | `#5` | `new_zero_loss_deep_165` | `0%-Loss Deep Stop-and-Sprint 165/135` | `<=255B`, `bufferStall`, `165/135 ±20ms`, `IN-ORDER` | **`0W / 2M`** (upload holding dead!) |
 | `#6` | `new_deep_wall_130_ctrl` | `A/B Control: Deep Wall 155/145 <=130B` | `<=130B`, split-hold `85–130B`, `155/145 ±22ms` | **`0W / 2M`** (upload holding dead!) |
 | `#7` | `jiggle_clump` *(Quick Dock)* | `Pure +0ms Deep Punch 105/165 <=255B` | `<=255B`, `blackout`, `105/165 ±22ms`, `+0ms` | **`0W / 1M`** (`256+B` leaked!) |
-| `#8` | `fast_micro_hitch` *(Quick Dock)* | `Zero-Timer Deep Organic Chaos (30/76)` | `42–255B`, `loss=30%`, `burstCorr=76%`, `+0ms`, NO timer | **`6W / 5M`** (**#1 most `WORKED` all-time!** `6W/2M` slow `20–24Hz`, `0W/3M` fast `31–32Hz` where `256+B` leaked!) |
+| `#8` | `fast_micro_hitch` *(Quick Dock)* | `Zero-Timer Deep Organic Chaos (30/76)` | `42–255B`, `loss=30%`, `burstCorr=76%`, `+0ms`, `blackout=false` | **`6W / 5M`** (**#1 all-time!** `6W/2M` slow `20–24Hz`, `0W/3M` fast `Srv #29` where `256+B` leaked; `4W/0M` fresh `<=35s` vs `2W/5M` `>=60s`!) |
 | `#9` | `strong_ooo_0loss` | `Snappy Wall 125/120 IN-ORDER <=255B` | `<=255B`, split-hold `85–255B`, `125/120 ±18ms` | **`0W / 2M`** (upload holding dead!) |
-| `#10` | `all_traffic_195` | `Tight Angle-Break 205/235 ALL (+0ms)` | `ALL UDP`, `blackout`, `205/235 ±30ms`, `+0ms` | **`0W / 1M`** (`227s` in `#138`; steady `OutU p95 198–250ms` still melted & faded!) |
+| `#10` | `all_traffic_195` | `Organic Chaos 30/78 ALL (+0ms, Zero 256+B Leak!)` | `ALL UDP` (`0..0`), `loss=30%`, `burstCorr=78%`, `+0ms`, `blackout=false` | **NEW (`Pack v31`, Step 1 live test — closes `#8`'s `7.5×` `256+B` recovery leak, zero notification spam!)** |
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes
 * **Permanent Project-Attached Release Keystore (`v1.3.11+` FOREVER!):**
   * Signed with `signing/gamenetqa-release.jks` (**`SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`**).
-  * **Attached privately to this Cloud Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (NEVER in public git!)** — `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every release build! Because the user already installed `v1.3.11` (`4994ce76...`), EVERY future APK (`v1.3.12+`) automatically signs with `4994ce76...` → **1-tap In-App Auto-Update with ZERO uninstall and ZERO token re-entry forever!**
-  * `verify_apk.sh` **strictly enforces** `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788` and exits with code `1` if a Debug or mismatched signature ever occurs!
-* **1-Second Cloud Pack Updates (`releases/ai_profiles.json`):** Whenever no Go/Kotlin engine change is needed, update ONLY `releases/ai_profiles.json` (via a temporary git worktree on `origin/releases`) so the user taps **`Pull AI Profiles`** (zero APK rebuild!).
+  * **Attached privately to this Cloud Antigravity project at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (NEVER in public git!)** — `app/build.gradle.kts` automatically decodes it into gitignored `signing/gamenetqa-release.jks` on every release build!
+  * `verify_apk.sh` **strictly enforces** `SHA-256: 4994ce76...22788` and exits `1` on any mismatch.
+  * `verify_pack.sh` **strictly enforces** Pack safety laws, Quick Dock IDs, `#1–#9` surgical lock, zero hype strings, zero IPs/tokens, and `field-net-sim` cleanliness before every cloud publish.
+* **1-Second Cloud Pack Updates (`releases/ai_profiles.json`):** Whenever no Go/Kotlin engine change is needed, update ONLY `releases/ai_profiles.json` via a temporary git worktree on `origin/releases`.
 * **NEVER bake a GitHub PAT into git or APK** (`cgfxxxnjft/game-net-qa` is PUBLIC!).
-* **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so` (Go binary).
+* **ZERO Shizuku dependency:** `GameNet QA` runs purely via Android `VpnService` + `libnetengine.so`.
 
 ---
 
-## 3. Complete Code Map (`cgfxxxnjft/game-net-qa`)
+## 3. Complete Code Map (`cgfxxxnjft/game-net-qa`) & `v1.3.12` Fix Backlog
 
 ### A. Go Packet-Shaping Engine (`go-engine/`) — `v1.3.11`
 Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnetengine.so`.
-* `go-engine/raw_udp.go` — **Fast-Path Raw IPv4 UDP NAT Relay + MTU Fragmentation:** Bypasses `gVisor` for standard non-fragmented IPv4 UDP gameplay traffic (`256KB` OS socket buffers, RFC-exact IPv4 & UDP checksums, clean `>MTU` IPv4 reply fragmentation, and `wg.Wait()` clean shutdown). `Normal` baseline = `+0ms`. *(Forensically diffed `v1.3.0 → HEAD`: ZERO silent regressions!)*
-* `go-engine/main.go` — Control socket server (`250ms` stats tick, lock-free `BroadcastStatsNow` snapshot).
-* `go-engine/impairment.go` — Core packet shaper, controller & real-time telemetry:
-  * **Existing Shaping Weapons Available Today (Cloud-Only JSON, ZERO APK Rebuild!):**
-    * **Gilbert-Elliott Random Burst Loss:** `lossPercent` + `burstCorrelation` (what powers `#8 Zero-Timer Organic 30/76`! Note: `maxPacketBytes=0` makes it ALL UDP instead of leaking `256+B`!).
-    * **Timed Blackout / Double-Tap / Layered Base+Pulse:** `blackout`, `pulseOnMs`, `pulseOffMs`, `pulseJitterMs`, `symmetricOnJitter` (note: `nextPulseOnDurLocked` floors ON shrink at 80% when `symmetricOnJitter=false`), `doubleTapOn2Ms`, `doubleTapGapMs`, `layerPulseOnBase` (layers timed pulses ON TOP of base Gilbert-Elliott loss!).
-    * **Multi-phase Morphs:** `morphMode`, `morphStyle` (`"classic"`, `"pure0ms"`, `"pure0ms_max"`, `"pure0ms_fixed"`, `"split_morph"`, `"anti_fade_morph"`, `"anti_fade_pulse"`, `"v8_v15_fusion"`, `"buffer_trap_hybrid"`, `"buffer_trap_clump"`), `morphOnScalePct`, `morphOffScalePct`, `morphMinSec`, `morphMaxSec`. *(Note: `morphPhaseConfig` at `impairment.go:1751` clears `AsymmetricMode = false` in `v1.3.11`!)*
-    * **Asymmetric Download Pipe:** `asymmetricMode`, `downMinPacketBytes..downMaxPacketBytes`, `downLatencyMs`, `downJitterMs`, `downLossPercent`, `downBurstCorr`, `downBandwidthKbps` (NEVER drop/jitter `256+B` Download snapshots — causes Team B local screen stutter!).
-    * **Other Existing Knobs:** `dupPercent` (ghost packet dup), `upBandwidthKbps` / `queueBacklogMs`, `latencyMs` / `jitterMs` / `bimodalJitter` / `spikeProbPercent`, `wavePeriodMs` / `wavePeakMs` / `waveShape`, `bypassMinBytes..bypassMaxBytes`.
-    * **PROVEN DEAD / BANNED KNOBS:** `combatSurgeMode` (**BANNED**, `0W/6M`, Kotlin test enforces `!combatSurgeMode`), `bufferStall` / `splitHoldMinBytes` upload holding (`0W/~24M` all-time!), `flushReverse` on `>130B` (breaks gun-switching & reloads!), `splitFirstFast` (proven weak), `serverAdaptive` (keep `false`!).
-  * **All Live Privacy-Safe Sensors (`v1.3.10` + `v1.3.11`):**
-    * `Exact Byte X-Ray` + `Quiet vs Fight Bytes` + per-10s `TopB[...]` & `DnB[...]`.
-    * `Gap U../.. D../..ms` (pre-shaping Rx cadence) + `OutU p50/p95(max X)ms` & `Clump X/s` (post-shaping wire holes & bursts) + `5s Replay:` under `[★ WORKED]` / `[✗ MELTED 1ms]`.
-  * **Known `v1.3.11` APK Bugs / Features Ready ONLY If/When `v1.3.12` Is Approved (Saved in commit `482af6f`):**
-    1. `morphPhaseConfig` (`impairment.go:1751`) clears `AsymmetricMode = false`.
-    2. `FlushNowEpoch` heap isolation + real emit deadline lag + `TopUdpServer` local JSON IP cleanup.
-    3. `EchoPing` single-slot `45B` noise + circular `inFight` classifier + per-preset `OutU` summary header + reset `udpExactSizesWin` on preset switch + `131–255B` vs `>=256B` X-Ray split.
-    4. **No built-in auto preset-switching / rotation engine yet** (user asked about switching presets when one fades; manual Quick Dock switching works today — only build auto-rotation into `v1.3.12` if justified!).
-* `go-engine/impairment_test.go` & `go-engine/savedmove_sim_test.go` — Go `-race` unit tests, 60-pps multi-Hz sims (`TestSimulatePackV28AllTenPresetsReal60Pps`, `TestSimulatePackV29Slot10Real60Pps`, `TestSimulatePackV30Slot10Real60Pps`), and `SavedMove` + adaptive observer simulator. *(WARNING: Multiple packs passed the old simulator and still failed live TDM — always calibrate against real `[★ WORKED]` vs `[✗ MELTED]` wire rows!)*
+* `go-engine/raw_udp.go` — Fast-Path Raw IPv4 UDP NAT Relay + MTU Fragmentation. *(v1.3.12 fixes needed: check `SetRead/WriteBuffer` errors, count write errors, global atomic IPv4 fragment ID, and match `0x3fff` fragment mask in `impairment.go:213`!)*
+* `go-engine/netstack.go` — gVisor fallback & `tunReadLoop`. *(v1.3.12 fix needed: stop synchronous `getOrCreateFlow → protectSocket` from stalling `tunReadLoop` on 60 Hz gameplay packets!)*
+* `go-engine/main.go` — Control socket server (`250ms` stats tick).
+* `go-engine/impairment.go` — Core packet shaper, controller & telemetry:
+  * **Cloud-Only Shaping Weapons Today (`v1.3.11`):** Gilbert-Elliott (`lossPercent` + `burstCorrelation`), Timed Blackout (`blackout`, `pulseOnMs/OffMs/JitterMs`, `doubleTapOn2Ms/GapMs`, `layerPulseOnBase`), Multi-phase Morphs (`morphMode` — note `morphPhaseConfig` clears `AsymmetricMode=false`), Asymmetric Download (`downMinPacketBytes..downMaxPacketBytes`), Dup/Bandwidth/Latency/Wave.
+  * **ALL Verified `v1.3.11` Bugs & New Engine Features Queued for Step 2 (`v1.3.12` APK Upgrade):**
+    1. **NEW Engine Weapon #1 — "No-Drought Heavy-Tail Chaos" (`ALL UDP`, `+0ms`, `~30%` loss):** Independent bounded clean gap (`120–270ms`, ZERO `1–2s` dead droughts!) + heavy-tail hole mixture (`70%` light `30–65ms` keeping `OutU p95` LOW + `30%` deep surprise `220–380ms`, capped `<=400ms` so zero rubber-band freezes!).
+    2. **NEW Engine Weapon #2 — Smart Between-Fight Clean Breath (`4–6s`) + Optional Multi-Style Auto-Switch:** Runs full power ~25–30s → waits for a calm respawn/walking lull (NEVER mid-gunfight!) → takes a `4–6s` `0%`-loss clean reset breath to drain Team A's smoother → snaps back full power or rotates distinct styles (aborts breath immediately on combat!).
+    3. **Kill `NotificationManager` 2–4×/s Spam (`FieldNetVpnService.kt:498-502`):** Stop calling `updateNotification()` on `blackoutActive` pulse edges (only update on preset/enable changes!), batch `SimPrefs` disk writes (every 10s instead of 3× every 2s), and move `recordForensicMarker` off Main Thread.
+    4. **Fix `tunReadLoop` Socket-Protect Stall + True `time.Now()` Scheduler Watchdog + `0x3fff` IPv4 Fragment Guard + `TUN MTU` safety.**
+    5. **Fix Telemetry Lies:** Synchronize Go/Kotlin 10s snapshot window (eliminate `9.5s` vs `10.0s` wipe bug!), remove `<=600ms` silent hole truncation, raise `OutU` histogram cap above `250ms`, use monotonic `time.Since` under clean sync (exclude `isDup` from `OutU`/`packetsPassed`), strip `TopUdpServer`/`TopUdpPort` from local `control.sock` JSON, fix circular `inFight` classifier, reset `udpExactSizesWin`/`gapHistMs` on preset switch & `Clear`, add `131–255B` vs `>=256B` split, and isolate `QaSessionRecorder` stats across cloud packs!
+    6. **Fix `FlushNowEpoch` heap epoch filtering & `morphPhaseConfig` `AsymmetricMode` clear + restore exact `DoubleTapGapMs` scaling.**
+* `go-engine/impairment_test.go` & `go-engine/savedmove_sim_test.go` — Go `-race` tests including `TestSimulatePackV31Slot10Real60Pps` (`20/24/37/60Hz`, `17%` `256+B` gunfight recovery traffic, dummy port `40001`).
 
-### B. Android App, Privacy-Safe Telemetry, Auto-Updater & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
-* `update/AppUpdater.kt` — Built-in **1-tap In-App APK Auto-Updater** (`releases/latest.json` → `GameNetQA-arm64.apk`) + **1-tap Cloud `Pull AI Profiles`** (`releases/ai_profiles.json`, cache-busted!).
-* `update/CloudReportUploader.kt` — Posts telemetry reports to `https://api.github.com/repos/cgfxxxnjft/game-net-qa/issues/1/comments` using user's local device PAT.
-* `model/SimModels.kt` — `ImpairmentConfig`, `EngineStats`, and `SimPresets.BUILT_IN` (**10-preset Pack v30**, Quick Dock IDs preserved: `smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`).
-* `model/SimPrefs.kt` — Auto-clears stale cached cloud packs pulled on older APK `versionCode`s + stores `overlayScale`.
-* `overlay/FloatingOverlayManager.kt` — Floating Field Pill & Stream Deck overlay with Button Size adjuster, `#1..#10` badges, and `[★ WORKED]` / `[✗ MELTED 1ms]` quick taps.
-* `model/QaSessionRecorder.kt` — Privacy-Locked 10s Forensic Slices (`Srv #1..#35+`, zero real IPs/ports) + `Exact Byte X-Ray` + `Quiet vs Fight Bytes` + `Gap` + `OutU` + `Clump` + `TopB` + `DnB` + `Echo Ping` + `5s Replay` + `Preset Switch Timeline`. *(Note: cumulative seconds in the preset summary header accumulate across different packs that share the same `presetId`, e.g., `all_traffic_195` or `fast_micro_hitch` — always subtract the prior report's total to compute exact per-pack runtime!)*
-* `vpn/FieldNetVpnService.kt` — `lifecycleLock` + `startGen` + `sockSeq` + `waitForToken` timeout + 60s Auto-Send dedup *(fallback label strings at lines 701/761 still say `Built-in Pack v26` — harmless cosmetic note for next APK)*.
-* `app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt` — Full Kotlin unit tests (`builtInPackV29PresetsAreValidFixedKeepAllWinnersAndEnforceAllSafetyLaws` [asserts Pack v30 `#10` = `205/235/30` + `!combatSurgeMode`] + `aiProfilePackJsonRoundTripWorks` [checks `handoff/pack_v30_ai_profiles.json` and verifies `#1..#9` byte-equality with `handoff/pack_v28_ai_profiles.json`]).
+### B. Android App, Telemetry, Auto-Updater & Overlay (`app/src/main/java/com/fieldnetsim/app/`)
+* `update/AppUpdater.kt` — 1-tap In-App APK Auto-Updater + 1-tap Cloud `Pull AI Profiles`.
+* `update/CloudReportUploader.kt` — Posts reports to Issue `#1` using local device PAT.
+* `model/SimModels.kt` — `ImpairmentConfig`, `EngineStats`, and `SimPresets.BUILT_IN` (**10-preset Pack v31**, Quick Dock IDs preserved: `smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`).
+* `model/SimPrefs.kt` & `model/QaSessionRecorder.kt` — Persistence & Privacy-Locked forensic logging.
+* `overlay/FloatingOverlayManager.kt` — Floating Field Pill & Stream Deck overlay.
+* `vpn/FieldNetVpnService.kt` — VPN lifecycle, Go binary launcher, protect IPC server, notification bar.
+* `app/src/test/java/com/fieldnetsim/app/model/SimModelsTest.kt` — Kotlin unit tests enforcing 1-to-1 `handoff/pack_v31_ai_profiles.json == SimPresets.BUILT_IN`, `#1..#9` byte-equality with `pack_v28_ai_profiles.json`, and all permanent safety laws.
 
 ---
 
 ## 4. Complete `handoff/` Directory Index (`main` Branch)
 
-1. `handoff/01_NEW_CHAT_LAUNCH_PROMPT.md` — **READ FIRST!** Up-to-date (`2026-12-28`) launch prompt, communication rules, complete dead-end/winner map through `#138`, and ZERO-HANDCUFFS mandate.
-2. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` — **This file** (live `v1.3.11` + `Pack v30` state, all 10 live slots, code map, rebuild commands, safety laws).
-3. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` — Full chronological record Pack v1 → v30, Comments `#1`–`#138` (**read Sections 28–34 first** to save context — includes the complete all-time 71-mark deduped scoreboard and `#137–#138` forensics!).
-4. `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` — Privacy-safe first-principles netcode dossier (historical brief from Pack v24 era).
-5. `handoff/05_INDEPENDENT_NETCODE_REVIEW.md` — ChatGPT 6.3 Astra's earlier independent audit *(note: Astra received minimal context to save usage, so treat with context)*.
-6. `handoff/CHAT2_TASK.md` & `handoff/CHAT2_RESULT.md` — Chat 2 bridge (`PAUSED` until user + Chat 1 approve an APK build; cloud-only packs are handled directly by Chat 1).
-7. `handoff/pack_v24_ai_profiles.json` … `handoff/pack_v30_ai_profiles.json` — Historical pack archives + **`pack_v30_ai_profiles.json` (LIVE on `releases`)**.
-8. `handoff/GEMINI_PACK_1_PROJECT_AND_CODE.txt` & `handoff/GEMINI_PACK_2_LIVE_REPORTS.txt` — **OUTDATED Dec 23 (`v1.3.6` / Comment `#59`) 578KB snapshot bundles — DO NOT waste tokens reading these!** Use `01`, `02`, `03`, and live `gh api` Issue `#1` instead.
+1. `handoff/01_NEW_CHAT_LAUNCH_PROMPT.md` — **READ FIRST!** Up-to-date (`2026-12-28`) launch prompt, communication rules, newly caught bugs, `Pack v31` → `v1.3.12` game plan, and mechanical gates.
+2. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` — **This file** (live `v1.3.11` + `Pack v31` state, all 10 live slots, `v1.3.12` fix backlog, verification commands).
+3. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` — Full chronological record Pack v1 → v31, Comments `#1`–`#138` (**read Sections 33–35 first**).
+4. `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` & `handoff/05_INDEPENDENT_NETCODE_REVIEW.md` — Earlier external review archive.
+5. `handoff/CHAT2_TASK.md` & `handoff/CHAT2_RESULT.md` — Chat 2 bridge (`PAUSED` until Step 2 `v1.3.12` begins).
+6. `handoff/pack_v24_ai_profiles.json` … `handoff/pack_v31_ai_profiles.json` — Historical pack archives + **`pack_v31_ai_profiles.json` (LIVE on `releases`)**.
+7. `verify_pack.sh` & `verify_apk.sh` — Permanent mechanical pre-release gates (zero verbal-only promises!).
+8. `handoff/GEMINI_PACK_1_PROJECT_AND_CODE.txt` & `handoff/GEMINI_PACK_2_LIVE_REPORTS.txt` — **OUTDATED Dec 23 snapshots — DO NOT waste tokens reading!**
 
 ---
 
@@ -109,31 +103,31 @@ Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnet
 
 ### Cloud-Only Profile Update (ZERO APK Rebuild — Standard for Preset Changes)
 ```bash
-# 1. Verify Go engine sim with -race (use dummy UDP port e.g. 40001, NEVER a real port!)
-cd go-engine && go test -v -race -run TestSimulatePackV30Slot10Real60Pps ./...
-# 2. Verify Kotlin unit tests & 1-to-1 JSON/Kotlin parity
+# 1. Automated safety, privacy, anti-hype, #1-#9 surgical lock & field-net-sim gate
+bash verify_pack.sh handoff/pack_v31_ai_profiles.json handoff/pack_v28_ai_profiles.json
+# 2. Verify Go engine sim with -race (use dummy UDP port 40001, NEVER a real port!)
+cd go-engine && go test -v -race -run TestSimulatePackV31Slot10Real60Pps ./...
+# 3. Verify Kotlin unit tests & 1-to-1 JSON/Kotlin parity
 cd .. && ./gradlew testReleaseUnitTest --no-daemon
-# 3. After Fresh-Eyes `flash` subagent PASS & main push, publish ONLY ai_profiles.json to releases:
+# 4. After Fresh-Eyes `flash` subagent PASS & main push, publish ONLY ai_profiles.json to releases:
 git fetch origin releases:refs/remotes/origin/releases
 rm -rf /tmp/gamenetqa_releases_wt
 git worktree add /tmp/gamenetqa_releases_wt origin/releases
 cp handoff/pack_vNN_ai_profiles.json /tmp/gamenetqa_releases_wt/ai_profiles.json
 git -C /tmp/gamenetqa_releases_wt add ai_profiles.json
-git -C /tmp/gamenetqa_releases_wt commit -m "Publish Pack vNN cloud AI profiles (ZERO APK rebuild)"
+git -C /tmp/gamenetqa_releases_wt commit -m "Publish Pack vNN cloud AI profiles (Surgical #10 only, ZERO APK rebuild)"
 git -C /tmp/gamenetqa_releases_wt push origin HEAD:releases
 git worktree remove --force /tmp/gamenetqa_releases_wt
 ```
 
-### Full APK Rebuild (ONLY When Go/Kotlin Engine Changes Are Approved by User!)
+### Full APK Rebuild (ONLY When Go/Kotlin Engine Changes Are Approved by User — Step 2 `v1.3.12`)
 ```bash
 cd go-engine && go test -v -race -skip "TestSimulatePackV(16|17|18|19|20|21|22|23|24|25|26|27)|TestSimulateRestoredClassic" ./... && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libnetengine.so .
-cd .. && ./gradlew testReleaseUnitTest assembleRelease --no-daemon && bash verify_apk.sh
+cd .. && ./gradlew testReleaseUnitTest assembleRelease --no-daemon && bash verify_apk.sh && bash verify_pack.sh handoff/pack_vNN_ai_profiles.json
 ```
 
 **Hard Technical & Quality Safety Rules (NEVER VIOLATE):**
-1. **MANDATORY TWO-PART FRESH-EYES `flash` AUDIT BEFORE EVERY PUSH TO `releases`:**
-   - **Part A (Code & Sim Audit):** Verify Go `-race` tests across `20/24/37/60Hz`, 3-way JSON-vs-Kotlin-vs-Go-sim parity, Quick Dock IDs (`smooth_desync_med`, `fast_micro_hitch`, `jiggle_clump`), `serverAdaptive = false`, `!combatSurgeMode`, zero secrets/IPs/real ports, `field-net-sim` clean, and keystore SHA-256 (`4994ce76...22788` via `verify_apk.sh` whenever APK changes).
-   - **Part B (Proven-Winner vs Proven-Failure Kill-Check):** Check against ALL proven winners AND ALL proven dead ends (`v1–v30`) before shipping!
+1. **MANDATORY MECHANICAL + FRESH-EYES GATES BEFORE EVERY PUSH TO `releases`:** `verify_pack.sh` + Go `-race` (`20/24/37/60Hz`, dummy port `40001`) + `./gradlew testReleaseUnitTest` + Fresh-Eyes `flash` subagent audit (Part A parity/safety + Part B kill-check) + `verify_apk.sh` whenever APK changes.
 2. **SURGICAL DISCIPLINE:** Change **ONE slot at a time** (default `#10`) unless the user explicitly asks for more, keeping `#8 Zero-Timer Organic 30/76` and all 4 old winners (`#1–#4`) untouched for clean comparison.
 3. **NEVER touch `cgfxxxnjft/field-net-sim`**, NEVER ask for or touch game engine code, and **NEVER commit/print any GitHub PAT or `.jks` file** into the public repo.
-4. **ALWAYS simulate in Go `-race` BEFORE pushing**, **ALWAYS rank presets STRONGEST → MILDEST in plain everyday English**, and **CONTINUOUSLY update `handoff/01`, `02`, and `03`** at every milestone!
+4. **ALWAYS rank presets STRONGEST → MILDEST in plain everyday English**, and **CONTINUOUSLY update `handoff/01`, `02`, and `03`** at every milestone!

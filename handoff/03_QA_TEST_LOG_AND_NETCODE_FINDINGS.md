@@ -1138,7 +1138,51 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
    * *"If fading is a big issue, what if when one preset stops working / goes cold, we switch to another preset (or auto-rotate between distinct mechanisms)?"*
    * Note: Today the app has **no automatic preset-switching/rotation engine** (manual Quick Dock switching works today; auto-rotation would require a clean `v1.3.12` APK build — ONLY worth building if manual switching or netcode analysis proves switching actually resets adaptation!).
 3. **Working Rules For Next Chat 1:**
-   * **NO new presets or APK builds pushed yet** — `Pack v30` remains live on `releases/ai_profiles.json` (`bc920e1`) and `v1.3.11` remains live on `releases/GameNetQA-arm64.apk`.
-   * **Change ONE surgical slot at a time** (unless the user explicitly approves a broader pack or `v1.3.12` APK upgrade), keeping `#1–#9` (including `#8 Zero-Timer Organic 30/76` and all 4 old winners) intact for clean A/B comparison.
-   * **ZERO handcuffs / ZERO limits:** Challenge EVERY prior assumption (including why `#8` beats steady timers, why `#8` leaks `256+B` packets, whether `morphMode` / `layerPulseOnBase` / `doubleTap` / Download-side mechanics / organic-plus-quiet-reset / switching / or a brand-new `v1.3.12` Go engine mechanic is the true breakthrough!).
+   * **NO new presets or APK builds pushed yet** — superseded by Section 35 below!
+
+---
+
+## 35. Deep First-Principles Forensics (`#1`–`#138`), 4 Newly Caught Hidden `v1.3.11` Bugs, `7.5×` `256+B` Recovery Leak Proof, & Approved Path A (`Pack v31` Step 1 → `v1.3.12` Step 2) (`2026-12-28`)
+
+### A. Four Major Findings Missed By Previous AIs (Verified via Python Across All 138 Reports + Deep Read-Only Code Audit)
+1. **BRAND-NEW WIRE DISCOVERY — `7.5×` `256+B` Recovery-Packet Leak (`#129–#138`):**
+   * On **`Normal (Baseline)`** (`0%` drops), `256+B` appeared in Top-4 upload sizes in only **`4` of `98` active windows (`4%`)**.
+   * On **`#8 Zero-Timer Organic 30/76`** (`maxPacketBytes = 255`), `256+B` jumped **`7.5×`** to **`37` of `124` windows (`30%`)** (`22/104 = 21%` on `v29 #10`, `3/9 = 33%` on `v30 #10`).
+   * **Root cause:** `256+B` packets are NOT just reloads — once packets drop, the game client detects missing ACKs and packs missed movement steps into giant `256+B` recovery bundles! `#8`'s `maxPacketBytes = 255` leaked 100% of them untouched at `+0ms`, killing `#8` on faster `31–32 Hz` `Srv #29` (`0W/3M`, `98 pkts/s` flood, `OutU max` capped at `184–187ms`) while `#8` scored `6W/2M` on slower `20–24 Hz` servers.
+2. **EXACT 45–60s FADE PROOF ON `#8` (Time-On-Preset Forensics Across All 11 Marks):**
+   * **First `35s` after turning ON / resetting (`age = 11s, 16s, 19s, 35s`):** **`4 WORKED / 0 MELTED`**!
+   * **After `60s+` nonstop (`age = 61s, 73s, 73s, 84s, 116s`):** **`2 WORKED / 5 MELTED`**!
+   * **AND `#8`'s memoryless clean droughts:** right before melting at `01:00:27` (`Srv #26`) and `01:08:37/49/00` (`Srv #29`), `5s Replay` showed `3–5` drops/sec dead-clean seconds.
+   * **AND manual toggle proof (`#138`):** flipping `#8 → Normal (3–10s) → #8` immediately produced back-to-back `[★ WORKED]` (`age 16s`, `age 19s`, `OutU max 494ms / 418ms`).
+3. **FOUR HIDDEN `v1.3.11` APP & SENSOR BUGS CAUGHT BY DEEP CODE AUDIT (`33611690cb51fb81a163852d585ee915`):**
+   * **`NotificationManager` Spam 2–4×/sec (`FieldNetVpnService.kt:498-502`):** Every timed blackout preset (`#1–#4, #6, #7, #9, #10`) flips `blackoutActive` 2–4×/sec and calls `updateNotification()` (4 `PendingIntent`s + SystemUI Binder IPC) 2–4×/sec nonstop on the 4GB A15 — plus 3× XML disk writes every 2s and main-thread marker recording! **`#8` (`blackout = false`) was the ONLY drop preset with ZERO notification spam!**
+   * **Synchronous `tunReadLoop` Upload Stall (`netstack.go:179-203` + `raw_udp.go:106-135`):** Opening any new UDP flow blocks the single 60 Hz upload goroutine on `protectSocket` IPC (`1500ms` timeout) to Kotlin's single-threaded `runProtectServer`, while `schedWatchdogLoop` (`Lag 0ms`) falsely reports `0ms` because it reads the scheduled timer timestamp instead of `time.Now()`!
+   * **`9.5s` vs `10.0s` Telemetry Window Wipe (`impairment.go:3320-3354` vs `QaSessionRecorder.kt:582`):** Go wiped `OutU`/`TopB`/`Gap` every `9.5s` while Kotlin logged `[10s]` every `10.0s` — overwriting 9.5s of real data with a tiny `0.5s` scrap right before Kotlin saved it! Plus `impairment.go:460` silently discarded all `>600ms` holes, `impairment.go:468` capped `OutU p95` at `250ms`, `inFight` was circular, `TopUdpServer` still emitted raw IP:port over local `control.sock`, and `raw_udp.go:236-266` + `impairment.go:213` (`0x1fff` vs `0x3fff`) split `>MTU` IPv4 fragments across `UdpOnly`.
+   * **Old-Winner Engine Drift (`#1`, `#2`, `#4` NOT 1-to-1 Identical!):** Only `#3 (v8 #7)` matched exact original wire timing (and was never tested on slow Dec 27 servers). `#1 (v14 #4)` lost its accidental `120–190ms` double-drop super-holes to the `v1.3.5` Glue Guard; `#2 (v15 #6)` forgot to scale `DoubleTapGapMs` (`48ms` vs `59ms`); `#4 (v18 #7)` silently clamped M2's `34ms` reverse tail down to `24ms` in `v1.3.8`.
+4. **Why Steady `205/235 ALL` (`v30 #10`) Melted While `#8` Hit `6W/5M`:**
+   * `v30 #10` crossed the `40%+` shot-killing cliff (`46–49%` loss) AND gave zero surprise (`OutU p95 = 217–250ms` vs `max = 257ms` → `1.1×` ratio), training Team A's adaptive smoother up to `~240ms` in 2–3s.
+   * `#8` kept `OutU p95` low (`54–107ms`) and safe `~29%` loss while slamming `268–494ms` surprise holes (`3×–7×` bigger than `p95`!) straight past Team A's tight buffer.
+
+### B. Approved Path A Game Plan (`2026-12-28`) & Live Surgical `Pack v31` Launch (Step 1)
+* **User Approved Path A (Step 1 Cloud Proof First → Step 2 `v1.3.12` Full Engine + Bug-Fix Upgrade) + Permanent Background Handoff & Anti-Bug Prevention:**
+* **Step 1 — LIVE `Pack v31` (`handoff/pack_v31_ai_profiles.json`, Cloud-Only ZERO APK Rebuild, Slot `#10` ONLY — `#1–#9` Byte-Identical to Pack v28/v30):**
+  * **NEW Slot `#10` (`all_traffic_195`) — `Organic Chaos 30/78 ALL (+0ms, Zero 256+B Leak!)`:**
+    * `enabled = true, blackout = false, bufferStall = false, flushReverse = false, udpOnly = true, direction = "upload", minPacketBytes = 0, maxPacketBytes = 0, lossPercent = 30.0, burstCorrelation = 78.0, pulseOnMs = 0, pulseOffMs = 0, pulseJitterMs = 0, morphMode = false, serverAdaptive = false, combatSurgeMode = false, asymmetricMode = false`.
+    * Closes `#8`'s `7.5×` `256+B` recovery-packet leak at strict `+0ms` ping, safe `~30%` loss, ZERO upload hold, ZERO metronome timer, ZERO Download stutter, and ZERO `NotificationManager` spam!
+    * **Honest tradeoffs disclosed:** `~30%` drops on `256+B` may cause an occasional reload re-tap; random `~1s` clean droughts still exist in `v1.3.11`; and it may still fade after ~45–60s unless briefly tapped to `Normal` for 4–6s between spawns.
+  * **Permanent Mechanical Pre-Release Gate Added (`verify_pack.sh`):** Mechanically rejects banned knobs (`combatSurgeMode`, `serverAdaptive`, `flushReverse` on `>130B`, `256+B` Download drops), missing Quick Dock IDs, `#1–#9` surgical drift, banned hype words, IP/token leaks, and dirty `field-net-sim` — so future chats cannot rely on verbal promises!
+  * **Verification Receipts (`Pack v31`):**
+    * `bash verify_pack.sh handoff/pack_v31_ai_profiles.json handoff/pack_v28_ai_profiles.json` → **PASS** (and `field-net-sim` 100% clean).
+    * `go test -v -race -run TestSimulatePackV31Slot10Real60Pps ./...` (`17%` `256+B` gunfight traffic, dummy port `40001`, 4 server speeds `20/24/37/60Hz`) → **PASS (`11.1s`, ZERO races!)**:
+      * `Slow 20Hz`: `TotL 25.3%`, `256+B Drop 29/100`, `UpAvg +0.03ms`, `OutU 16/49 (max 284ms)`, `4` holes `>=180ms`, `DnSnap 49/49 (+0.0ms)`, `Blackout=false`
+      * `Slow 24Hz`: `TotL 16.8%`, `256+B Drop 19/100`, `UpAvg +0.03ms`, `OutU 16/20 (max 317ms)`, `3` holes `>=180ms`, `DnSnap 60/60 (+0.0ms)`, `Blackout=false`
+      * `Fast 37Hz (Srv#29)`: `TotL 28.2%`, `256+B Drop 40/100`, `UpAvg +0.03ms`, `OutU 16/50 (max 384ms)`, `4` holes `>=180ms`, `DnSnap 92/92 (+0.1ms)`, `Blackout=false`
+      * `UltraFast 60Hz`: `TotL 24.5%`, `256+B Drop 28/100`, `UpAvg +0.03ms`, `OutU 16/49 (max 199ms)`, `3` holes `>=180ms`, `DnSnap 149/149 (+0.1ms)`, `Blackout=false`
+    * Independent Fresh-Eyes `flash` Subagent Audit (`e5255d9f237faaba4e162bc74b3cc2af`) → **PART A & PART B PASS** (exact 3-way parity across JSON/Kotlin/Go, `#1–#9` byte-identical to v28/v30, all safety & kill-checks clean).
+    * `./gradlew testReleaseUnitTest --no-daemon` → verified green before pushing `main` & `releases`.
+* **Step 2 (Queued Next — `GameNet QA v1.3.12` APK Upgrade After 1–2 Live Pack v31 Matches):**
+  1. New **No-Drought Heavy-Tail Chaos** Go shaper (`ALL UDP`, `+0ms`, `~30%` loss, clean gaps capped `<=270ms`, surprise holes `220–380ms` capped `<=400ms`).
+  2. **Smart Between-Fight Clean Breath (`4–6s`) + Optional Multi-Style Auto-Switch** (runs only on calm respawn/walking lulls, aborts instantly if combat starts!).
+  3. **Fix ALL 4 hidden `v1.3.11` bugs** (kill `NotificationManager` 2–4×/s spam, stop `tunReadLoop` `protectSocket` stalls, fix `9.5s vs 10s` sensor wipe + `>600ms` hole drop + `OutU` 250ms cap + `time.Now()` lag watchdog + `TopUdpServer` local JSON privacy + `0x3fff` fragment mask + `FlushNowEpoch` heap epoch guard + recorder cross-pack isolation).
+
 

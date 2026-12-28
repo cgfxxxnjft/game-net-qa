@@ -448,8 +448,8 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v30 (10 presets: ALL 4 exact proven old winners #1-#4 verbatim + 6 TRUE >120ms deep-hole gunfight weapons #5-#10;
-    // ZERO FlushReverse on >130B, ZERO >=256B reload holding/dropping on new presets, ZERO Download snapshot drops, ZERO >165ms combat OFF gaps, ZERO CombatSurge lag!)
+    // Go-simulated & verified Pack v31 (10 presets: Slots #1-#9 byte-identical to Pack v28/v30, keeping all 4 exact proven old winners #1-#4 + #8 Organic 30/76;
+    // Surgical Slot #10 ONLY: ALL-UDP Zero-Timer Organic 30/78 +0ms closing #8's 7.5x 256+B recovery leak, ZERO hold, ZERO reverse, ZERO notification spam, ZERO CombatSurge!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "classic_v14_4_exact",
@@ -696,13 +696,13 @@ object SimPresets {
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "10. ★ NEW: Tight Angle-Break 205/235 ALL (+0ms, Half Gap!)",
-            shortTag = "#10 Tight205",
+            name = "10. ★ NEW: Organic Chaos 30/78 ALL (+0ms, Zero 256+B Leak!)",
+            shortTag = "#10 Org78-ALL",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "SURGICAL #10 TIGHT ANGLE-BREAK (+0ms ping, ZERO upload hold, ZERO 256+B leak, ZERO screen stutter): Cuts v29's 445ms clean gap in HALF (205ms ON / 235ms OFF +/-30ms ALL UDP, ~2.3 deep 175-255ms punches/sec, OutU p95 ~220ms!) so Team A NEVER gets a 0.45s clean spray window. Tradeoff: ~45-47% upload drop rate pushes hard — watch for occasional reload re-tap or rubber-band.",
+            plainEnglishDesc = "SURGICAL #10 ALL-UDP ORGANIC (+0ms ping, ZERO hold, ZERO timer, ZERO notification spam, ZERO screen stutter): Upgrades #8 (6W/5M) by closing its 256+B recovery-packet leak (ALL UDP, 30% loss / 78% burst) so faster servers stop slicing deep holes in half. Honest tradeoffs: ~30% drops on 256+B may cause an occasional reload re-tap, random ~1s clean droughts still exist in v1.3.11, and may fade after ~45-60s (brief 4-6s Normal tap between spawns helps test reset).",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                blackout = false,
                 bufferStall = false,
                 flushReverse = false,
                 flushTailDelayMs = 0,
@@ -715,14 +715,16 @@ object SimPresets {
                 maxPacketBytes = 0,
                 bypassMinBytes = 0,
                 bypassMaxBytes = 0,
-                pulseOnMs = 205L,
-                pulseOffMs = 235L,
-                pulseJitterMs = 30L,
+                lossPercent = 30.0,
+                burstCorrelation = 78.0,
+                pulseOnMs = 0L,
+                pulseOffMs = 0L,
+                pulseJitterMs = 0L,
                 symmetricOnJitter = false,
                 serverAdaptive = false,
                 morphMode = false,
                 presetId = "all_traffic_195",
-                presetName = "Tight Angle 205/235 ALL ★"
+                presetName = "Organic 30/78 ALL ★"
             )
         )
     )

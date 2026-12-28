@@ -299,16 +299,18 @@ class SimModelsTest {
         assertEquals(120L, p9.config.pulseOffMs)
         assertEquals(18L, p9.config.pulseJitterMs)
 
-        // Surgical NEW Pack v30 Slot #10: Tight Angle-Break 205/235 +/-30ms ALL UDP (+0ms, Half Gap, ZERO upload hold, ZERO 256+B leak!):
+        // Surgical NEW Pack v31 Slot #10: Organic Chaos 30/78 ALL UDP (+0ms, ZERO timer, ZERO notification spam, ZERO upload hold, ZERO 256+B leak!):
         val p10 = SimPresets.byId("all_traffic_195")!!
-        assertTrue(p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.symmetricOnJitter && !p10.config.morphMode && !p10.config.asymmetricMode)
+        assertTrue(!p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.symmetricOnJitter && !p10.config.morphMode && !p10.config.asymmetricMode)
         assertEquals(0, p10.config.splitHoldMinBytes)
         assertEquals(0, p10.config.flushTailDelayMs)
         assertEquals(0, p10.config.minPacketBytes)
         assertEquals(0, p10.config.maxPacketBytes)
-        assertEquals(205L, p10.config.pulseOnMs)
-        assertEquals(235L, p10.config.pulseOffMs)
-        assertEquals(30L, p10.config.pulseJitterMs)
+        assertEquals(30.0, p10.config.lossPercent, 0.01)
+        assertEquals(78.0, p10.config.burstCorrelation, 0.01)
+        assertEquals(0L, p10.config.pulseOnMs)
+        assertEquals(0L, p10.config.pulseOffMs)
+        assertEquals(0L, p10.config.pulseJitterMs)
     }
 
     @Test
@@ -560,9 +562,9 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.11 Pack v30 (Surgical #10 Only: Tight Angle-Break 205/235 ALL +0ms, Half Clean Gap!)",
-            updatedAt = "2026-12-27",
-            notes = "Cloud-only Pack v30 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 untouched! Cuts v29 #10 445ms clean OFF gap in HALF (205/235 +/-30ms ALL UDP, +0ms ping, ZERO hold, ZERO 256+B leak, ~45-47% loss, OutU p95 ~220ms) so Team A never gets a 0.45s clean spray window.",
+            packName = "v1.3.11 Pack v31 (Surgical #10 Only: Organic Chaos 30/78 ALL +0ms, Zero 256+B Leak!)",
+            updatedAt = "2026-12-28",
+            notes = "Cloud-only Pack v31 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 byte-identical to Pack v28/v30! Upgrades #8 (6W/5M) by closing its 7.5x 256+B recovery-packet leak (ALL UDP, 30% loss / 78% burst, +0ms ping, ZERO hold, ZERO timer, ZERO notification spam, ZERO screen stutter).",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
@@ -575,20 +577,23 @@ class SimModelsTest {
         assertEquals(30.0, parsed.presets[7].config.lossPercent, 0.01)
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertEquals(205L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(235L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(30L, parsed.presets[9].config.pulseJitterMs)
+        assertFalse(parsed.presets[9].config.blackout)
+        assertEquals(30.0, parsed.presets[9].config.lossPercent, 0.01)
+        assertEquals(78.0, parsed.presets[9].config.burstCorrelation, 0.01)
+        assertEquals(0L, parsed.presets[9].config.pulseOnMs)
+        assertEquals(0L, parsed.presets[9].config.pulseOffMs)
+        assertEquals(0L, parsed.presets[9].config.pulseJitterMs)
         assertEquals(0, parsed.presets[9].config.minPacketBytes)
         assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
         assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v30_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v31_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v30_ai_profiles.json"),
-            java.io.File("handoff/pack_v30_ai_profiles.json")
+            java.io.File("../handoff/pack_v31_ai_profiles.json"),
+            java.io.File("handoff/pack_v31_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v30_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v31_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)
