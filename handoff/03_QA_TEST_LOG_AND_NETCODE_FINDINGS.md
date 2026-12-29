@@ -1265,3 +1265,15 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
        - Plus always-on `SplitOoo` (`impairment.go:831-834`).
     3. `v1.3.12` APK rebuild is ONLY needed AFTER Cloud `Pack v33` if we still need **Smart Fight-Burst Mode**, **fixed `MorphMode`+BiDir**, and the **4 new privacy-safe sensors** (`0.1s` fight strip, live Download drops/size bands, shot-vs-movement drop split, live echo-RTT).
 - **Chat 2 Mission #2 Dispatched (`handoff/CHAT2_TASK.md`):** Independent audit of `#146–#149`, ruthless challenge of `385ms` gap / `56-84B` Download safety / Sawtooth Wave / `SplitOoo` interactions in `v1.3.11`, top 2 genuinely distinct Cloud-Only `Pack v33` candidates, real `v1.3.11` Go `-race` wire tape-measure (`go-engine/pack_v33_wire_test.go`), and honest verdict on cloud headroom vs `v1.3.12` trigger.
+
+---
+## Section 40 — Chat 2 Mission #2 Audit & Pack v33 Live Launch (2-Slot Cloud-Only A/B, Dec 29)
+- **Chat 2 Mission #2 (`595a409`, `handoff/CHAT2_RESULT.md`) Independent Audit by Chat 1 (ALL VERIFIED):**
+  - Re-ran `TestWireTapeMeasurePackV33Candidates` (`go test -race`) independently -> **PASS (`49.6s`, zero races, `0` drops/delays on `>=85B` and `256+B` Download)**.
+  - **3 Traps Caught by Chat 2:** (1) `SplitOoo` (`impairment.go:831-834`) returns BEFORE `Blackout`, disabling drops on `>=85B` and resurrecting dead `<85B`-only mode; (2) `DupPercent` fails UE4 `InPacketId` deduplication, while `Sawtooth Wave (preserveOrder:false)` creates real `2.1–3.4/s` unseen-`PacketId` OOO velocity cliffs; (3) naive single-pulse gap-closing drops `CV` to `0.08` (metronome fade).
+  - **Bonus `#148–#149` Catch:** User was at `Up = 44–56/s` (not locked `61/s`) and 3 of 5 melts coincided with A15 frame hitches (`Gap U95 = 67–69ms`) or multi-player brawls (`156k` Down).
+- **User Approved Pushing BOTH Side-by-Side (`Pack v33`, Cloud-Only, ZERO APK Rebuild!):**
+  - **Slots `#1–#8`:** 100% byte-identical to `Pack v28 / v32`.
+  - **Slot `#9` (`strong_ooo_0loss`, replacing dead `0W/2M` `Wall125`):** **`Sawtooth280 + 32-55B ★`** (`wavePeriodMs=280, wavePeakMs=36, sawtooth, preserveOrder=false, blackout=true, 84/190 ±26ms sym, layerPulseOnBase=true, asymmetricMode=true, down 32–55B 38%/70%/56ms bimodal 50%`). Cuts clean gap `409ms -> 230–241ms`, `2.1–3.4/s` OOO cliffs, `OutU max 131–160ms`, `+18–20ms` avg Up delay, `0.0%` touch on `>=56B`/`256+B`.
+  - **Slot `#10` (`all_traffic_195`):** **`TightDbl + 32-84B ★`** (`blackout=true, 82/36/68/285 ±24ms sym, layerPulseOnBase=false, +0ms Up, asymmetricMode=true, down 32–84B 38%/70%/56ms bimodal 50%`). Cuts clean gap `409ms -> 328–340ms`, `CV=0.54`, `OutU max 121–132ms`, `0.0%` touch on `>=85B`/`256+B`.
+- **Concrete `v1.3.12` APK Trigger:** Test `#9` and `#10` across `>=10` live TDM marks (including `>=4` on fast `gD50 < 35ms` servers). Stay cloud-only if either hits strong win rates on fast + slow servers; trigger `v1.3.12` APK (Smart Fight-Burst + Morph-with-BiDir + 4 new privacy-safe sensors + 6 bug fixes) if BOTH stay `<=40%` on fast servers.

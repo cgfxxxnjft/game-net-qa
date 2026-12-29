@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACK_JSON="${1:-handoff/pack_v31_ai_profiles.json}"
+PACK_JSON="${1:-handoff/pack_v33_ai_profiles.json}"
 BASE_JSON="${2:-handoff/pack_v28_ai_profiles.json}"
 
 if [[ ! -f "$PACK_JSON" ]]; then
@@ -53,8 +53,8 @@ for i, p in enumerate(presets, 1):
         errors.append(f"Slot #{i} ({pid}): flushReverse on >130B is PERMANENTLY BANNED (breaks reloads/gun-switch)!")
     if c.get("asymmetricMode", False):
         dmin, dmax = c.get("downMinPacketBytes", 0), c.get("downMaxPacketBytes", 0)
-        if not (dmin >= 32 and 32 <= dmax <= 55):
-            errors.append(f"Slot #{i} ({pid}): asymmetricMode Download shaping MUST stay strictly inside 32..55B (zero 256+B snapshot stutter)!")
+        if not (dmin >= 32 and 32 <= dmax <= 84):
+            errors.append(f"Slot #{i} ({pid}): asymmetricMode Download shaping MUST stay strictly inside 32..84B (zero >=85B/256+B snapshot stutter)!")
     desc = (p.get("plainEnglishDesc") or "").lower()
     for banned_hype in ("guaranteed", "100% fixed", "never fades"):
         if banned_hype in desc:
@@ -66,12 +66,12 @@ if re.search(r"\b(?:ghp|github_pat)_[A-Za-z0-9_]{10,}\b", raw):
 if re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", raw):
     errors.append("CRITICAL: IPv4 address detected in pack JSON!")
 
-# 4. Verify Slots #1..#9 remain untouched vs base pack (when base exists)
+# 4. Verify Slots #1..#8 remain untouched vs base pack (user explicitly approved Pack v33 2-slot #9 + #10 A/B)
 try:
     with open(base_path) as f:
         base = json.load(f)
-    if base.get("presets", [])[:9] != presets[:9]:
-        errors.append(f"Slots #1-#9 drifted from {base_path}! Surgical rule requires explicit approval to touch #1-#9.")
+    if base.get("presets", [])[:8] != presets[:8]:
+        errors.append(f"Slots #1-#8 drifted from {base_path}! Surgical rule requires explicit approval to touch #1-#8.")
 except FileNotFoundError:
     pass
 
@@ -81,7 +81,7 @@ if errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"OK: {pack_path} passed ALL safety, privacy, anti-hype, Quick Dock, and #1-#9 surgical lock checks!")
+print(f"OK: {pack_path} passed ALL safety, privacy, anti-hype, Quick Dock, and #1-#8 surgical lock checks!")
 PY
 
 if [[ -d "../field-net-sim/.git" ]]; then

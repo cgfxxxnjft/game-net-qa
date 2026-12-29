@@ -1,4 +1,4 @@
-> UPDATE Dec 29 (149 reports): Pack v32 live on Slot #10 (`4W/5M`; `4W/1M` Srv #12 zero fade at 4m26s; `0W/2M` fast Srv #11; `0W/2M` Srv #14; zero aim-lag). DECISION: CLOUD-FIRST (`Pack v33`, ZERO APK rebuild!) BEFORE any `v1.3.12` APK rebuild — verified `v1.3.11` ALREADY supports gap-closing (`385ms->~170ms`), Sawtooth Velocity-Warp (`WavePeriodMs/WavePeakMs`), wider `32-84B` Download ACK band, & `SplitOoo` in cloud JSON! Chat 2 Mission #2 ACTIVE in `handoff/CHAT2_TASK.md`. See Section 38-39 of `handoff/03`.
+> UPDATE Dec 29 (149 reports): **Pack v33 LIVE (User-Approved 2-Slot A/B, ZERO APK rebuild!)**: Slot `#9` = `Sawtooth Velocity-Warp 280/36 + 84/190 + Strict 32-55B BiDir` (zero clean OFF gaps); Slot `#10` = `Tight Asymmetric Double-Tap 82/36/68/285 + Surgical 32-84B BiDir` (+0ms Up, >=85B/256+B untouched); `#1-#8` byte-identical to Pack v28/v32. See Section 40 of `handoff/03`.
 
 # GameNet QA — Project State & Complete Code Map
 

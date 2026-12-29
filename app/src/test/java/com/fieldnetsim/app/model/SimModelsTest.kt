@@ -218,7 +218,7 @@ class SimModelsTest {
         assertTrue(
             "NO preset may ever drop/jitter 256+B Download snapshots (stutters Team B & drops upload rate)!",
             SimPresets.ALL.all {
-                !it.config.asymmetricMode || (it.config.downMinPacketBytes >= 32 && it.config.downMaxPacketBytes in 32..55)
+                !it.config.asymmetricMode || (it.config.downMinPacketBytes >= 32 && it.config.downMaxPacketBytes in 32..84)
             }
         )
         // Quick Dock IDs preserved:
@@ -289,32 +289,38 @@ class SimModelsTest {
         assertEquals(0L, p8.config.pulseOnMs)
         assertEquals(0L, p8.config.pulseOffMs)
 
+        // Pack v33 Slot #9 (User-Approved 2-Slot A/B): Sawtooth Velocity-Warp 280/36 + Tight 84/190 + Strict 32-55B BiDir
         val p9 = SimPresets.byId("strong_ooo_0loss")!!
-        assertTrue(p9.config.blackout && !p9.config.bufferStall && !p9.config.flushReverse && p9.config.preserveOrder && !p9.config.morphMode && !p9.config.asymmetricMode)
-        assertEquals(85, p9.config.splitHoldMinBytes)
-        assertEquals(0, p9.config.flushTailDelayMs)
-        assertEquals(42, p9.config.minPacketBytes)
-        assertEquals(255, p9.config.maxPacketBytes)
-        assertEquals(125L, p9.config.pulseOnMs)
-        assertEquals(120L, p9.config.pulseOffMs)
-        assertEquals(18L, p9.config.pulseJitterMs)
+        assertTrue(p9.config.blackout && p9.config.asymmetricMode && p9.config.symmetricOnJitter && p9.config.layerPulseOnBase)
+        assertTrue(!p9.config.bufferStall && !p9.config.flushReverse && !p9.config.preserveOrder && !p9.config.morphMode && !p9.config.serverAdaptive && !p9.config.combatSurgeMode)
+        assertEquals(TrafficDirection.BOTH, p9.config.direction)
+        assertEquals(0, p9.config.splitHoldMinBytes)
+        assertEquals(0, p9.config.maxPacketBytes)
+        assertEquals(32, p9.config.downMinPacketBytes)
+        assertEquals(55, p9.config.downMaxPacketBytes)
+        assertEquals(280, p9.config.wavePeriodMs)
+        assertEquals(36, p9.config.wavePeakMs)
+        assertEquals("sawtooth", p9.config.waveShape)
+        assertEquals(84L, p9.config.pulseOnMs)
+        assertEquals(190L, p9.config.pulseOffMs)
+        assertEquals(26L, p9.config.pulseJitterMs)
 
-        // Pack v32 Slot #10: BiDir TinyACK + 60FPS Double-Tap (ALL-UDP up, tiny 32-55B ACK shaping down)
+        // Pack v33 Slot #10: Tight Asymmetric Double-Tap 82/36/68/285 + Surgical 32-84B BiDir (+0ms Up)
         val p10 = SimPresets.byId("all_traffic_195")!!
-        assertTrue(p10.config.blackout && p10.config.asymmetricMode && p10.config.symmetricOnJitter && p10.config.layerPulseOnBase)
+        assertTrue(p10.config.blackout && p10.config.asymmetricMode && p10.config.symmetricOnJitter && !p10.config.layerPulseOnBase)
         assertTrue(!p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.morphMode && !p10.config.serverAdaptive && !p10.config.combatSurgeMode)
         assertEquals(TrafficDirection.BOTH, p10.config.direction)
         assertEquals(0, p10.config.splitHoldMinBytes)
         assertEquals(0, p10.config.maxPacketBytes)
         assertEquals(32, p10.config.downMinPacketBytes)
-        assertEquals(55, p10.config.downMaxPacketBytes)
-        assertEquals(4.0, p10.config.lossPercent, 0.01)
+        assertEquals(84, p10.config.downMaxPacketBytes)
+        assertEquals(0.0, p10.config.lossPercent, 0.01)
         assertEquals(0.0, p10.config.burstCorrelation, 0.01)
-        assertEquals(78L, p10.config.pulseOnMs)
-        assertEquals(385L, p10.config.pulseOffMs)
-        assertEquals(22L, p10.config.pulseJitterMs)
-        assertEquals(84L, p10.config.doubleTapOn2Ms)
-        assertEquals(48L, p10.config.doubleTapGapMs)
+        assertEquals(82L, p10.config.pulseOnMs)
+        assertEquals(285L, p10.config.pulseOffMs)
+        assertEquals(24L, p10.config.pulseJitterMs)
+        assertEquals(68L, p10.config.doubleTapOn2Ms)
+        assertEquals(36L, p10.config.doubleTapGapMs)
     }
 
     @Test
@@ -582,22 +588,22 @@ class SimModelsTest {
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
         assertEquals("all_traffic_195", parsed.presets[9].id)
         assertTrue(parsed.presets[9].config.blackout)
-        assertEquals(4.0, parsed.presets[9].config.lossPercent, 0.01)
+        assertEquals(0.0, parsed.presets[9].config.lossPercent, 0.01)
         assertEquals(0.0, parsed.presets[9].config.burstCorrelation, 0.01)
-        assertEquals(78L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(385L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(22L, parsed.presets[9].config.pulseJitterMs)
+        assertEquals(82L, parsed.presets[9].config.pulseOnMs)
+        assertEquals(285L, parsed.presets[9].config.pulseOffMs)
+        assertEquals(24L, parsed.presets[9].config.pulseJitterMs)
         assertEquals(0, parsed.presets[9].config.minPacketBytes)
         assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
         assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v32_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v33_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v32_ai_profiles.json"),
-            java.io.File("handoff/pack_v32_ai_profiles.json")
+            java.io.File("../handoff/pack_v33_ai_profiles.json"),
+            java.io.File("handoff/pack_v33_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v32_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v33_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)
@@ -609,7 +615,7 @@ class SimModelsTest {
         ).firstOrNull { it.exists() }
         assertTrue("Expected handoff/pack_v28_ai_profiles.json to exist!", v28File != null)
         val v28 = AiProfilePack.fromJson(v28File!!.readText())
-        assertEquals(v28.presets.take(9), fromFile.presets.take(9))
+        assertEquals(v28.presets.take(8), fromFile.presets.take(8))
     }
 
     @Test
