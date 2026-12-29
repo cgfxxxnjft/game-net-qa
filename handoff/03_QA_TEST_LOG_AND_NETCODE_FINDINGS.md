@@ -1220,3 +1220,12 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
 
 
 
+
+---
+## Section 37 — Comments #142–#145, Chat 2 Mission #1 result, Pack v32 (Dec 28–29)
+- #142–#145 = re-sends/extensions of #141. Pack v31 Slot #10 final: **0 WORKED / 5 MELTED**. Team-B aim-lag stalls (`OutU max` 472–573ms) confirmed.
+- Chat 2 (`handoff/CHAT2_RESULT.md`, commit 58a5b87) challenges, all accepted by Chat 1: (1) Chat 1 misread post-death `5s Replay` seconds as fight seconds; real fight seconds show #10 dropping 41–54% and still melting; (2) `OutU p95=35ms` was partly the 9.5s/10.0s sensor bug (impairment.go ~3321/3347 vs QaSessionRecorder.kt ~582); (3) the 4–6s clean "breath" is a trap in instant-respawn TDM; (4) on fast servers (gD50<35ms) pure upload drops were 0W/10M while BiDir (upload + tiny 32–55B ACK shaping) was 3W/4M.
+- Chat 1 re-ran the wire test (PASS, -race): max hole Pack v31 427ms vs Cand A 131ms vs Cand B 131ms. Hand audit of Cand B vs impairment.go: Download >=56B untouched, pulse blackout never hits Download, verify_pack OK. Fresh-eyes subagent audit failed (quota), hand audit substituted.
+- **Pack v32 = Slot #10 only → Candidate B** `BiDir TinyACK + 60FPS DblTap ALL` (file `handoff/pack_v32_ai_profiles.json`): ALL-UDP up, pulse 78/385±22, double-tap 84/gap 48, loss 4 BC 0, down 32–55B only: loss 32 BC 65 jitter 48 bimodal 45. #1–#9 identical to v28/v31. Risks: ping readout bump, notification spam (blackout), reload re-tap, unproven on fast servers.
+- Candidate A (upload-only, same backbone, `direction=upload`, no down fields) kept as one-minute swap/ablation.
+- Next: user tests v32 on slow + fast servers, marks WORKED/MELTED. Only if v32 fails by design consider v1.3.12 APK (fix sensor bug). Chat 2 must be opened inside the same Project (else git push 403).

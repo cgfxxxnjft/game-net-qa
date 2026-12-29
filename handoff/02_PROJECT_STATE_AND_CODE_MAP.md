@@ -1,3 +1,5 @@
+> UPDATE Dec 29: Pack v32 (Slot #10 = BiDir TinyACK DblTap, Chat 2 Cand B) is the live/target pack; see Section 37 of handoff/03. 145 reports.
+
 # GameNet QA — Project State & Complete Code Map
 
 > Updated: 2026-12-28 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v31` (LIVE on `releases/ai_profiles.json` — Slot `#10` tested live in `#141`: `0W/3M` on `49–62/s` `Srv #3` at locked 60 FPS!)** | Telemetry: **`141` live reports on Issue `#1` through `2026-12-29T00:03:56Z` (`74` deduped marks: `23W / 51M`)** | Active Workflow: **Two-Chat Boss (Chat 1) + Independent Peer Challenger (Chat 2 — ACTIVE on Mission #1 in `handoff/CHAT2_TASK.md`, skill `gamenet-qa-chat2-challenger`)**

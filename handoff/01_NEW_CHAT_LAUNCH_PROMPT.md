@@ -1,3 +1,5 @@
+> UPDATE Dec 29: Pack v32 (Slot #10 = BiDir TinyACK DblTap, Chat 2 Cand B) is the live/target pack; see Section 37 of handoff/03. 145 reports.
+
 # Launch Prompts for Chat 1 (Boss/Auditor) & Chat 2 (Peer Challenger/Engineer) — Clean Handoff `2026-12-29`
 
 > **ONE-TIME CHECK IF USING A NEW ANTIGRAVITY ACCOUNT:**

@@ -299,18 +299,22 @@ class SimModelsTest {
         assertEquals(120L, p9.config.pulseOffMs)
         assertEquals(18L, p9.config.pulseJitterMs)
 
-        // Surgical NEW Pack v31 Slot #10: Organic Chaos 30/78 ALL UDP (+0ms, ZERO timer, ZERO notification spam, ZERO upload hold, ZERO 256+B leak!):
+        // Pack v32 Slot #10: BiDir TinyACK + 60FPS Double-Tap (ALL-UDP up, tiny 32-55B ACK shaping down)
         val p10 = SimPresets.byId("all_traffic_195")!!
-        assertTrue(!p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.symmetricOnJitter && !p10.config.morphMode && !p10.config.asymmetricMode)
+        assertTrue(p10.config.blackout && p10.config.asymmetricMode && p10.config.symmetricOnJitter && p10.config.layerPulseOnBase)
+        assertTrue(!p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.morphMode && !p10.config.serverAdaptive && !p10.config.combatSurgeMode)
+        assertEquals(TrafficDirection.BOTH, p10.config.direction)
         assertEquals(0, p10.config.splitHoldMinBytes)
-        assertEquals(0, p10.config.flushTailDelayMs)
-        assertEquals(0, p10.config.minPacketBytes)
         assertEquals(0, p10.config.maxPacketBytes)
-        assertEquals(30.0, p10.config.lossPercent, 0.01)
-        assertEquals(78.0, p10.config.burstCorrelation, 0.01)
-        assertEquals(0L, p10.config.pulseOnMs)
-        assertEquals(0L, p10.config.pulseOffMs)
-        assertEquals(0L, p10.config.pulseJitterMs)
+        assertEquals(32, p10.config.downMinPacketBytes)
+        assertEquals(55, p10.config.downMaxPacketBytes)
+        assertEquals(4.0, p10.config.lossPercent, 0.01)
+        assertEquals(0.0, p10.config.burstCorrelation, 0.01)
+        assertEquals(78L, p10.config.pulseOnMs)
+        assertEquals(385L, p10.config.pulseOffMs)
+        assertEquals(22L, p10.config.pulseJitterMs)
+        assertEquals(84L, p10.config.doubleTapOn2Ms)
+        assertEquals(48L, p10.config.doubleTapGapMs)
     }
 
     @Test
@@ -577,23 +581,23 @@ class SimModelsTest {
         assertEquals(30.0, parsed.presets[7].config.lossPercent, 0.01)
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertFalse(parsed.presets[9].config.blackout)
-        assertEquals(30.0, parsed.presets[9].config.lossPercent, 0.01)
-        assertEquals(78.0, parsed.presets[9].config.burstCorrelation, 0.01)
-        assertEquals(0L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(0L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(0L, parsed.presets[9].config.pulseJitterMs)
+        assertTrue(parsed.presets[9].config.blackout)
+        assertEquals(4.0, parsed.presets[9].config.lossPercent, 0.01)
+        assertEquals(0.0, parsed.presets[9].config.burstCorrelation, 0.01)
+        assertEquals(78L, parsed.presets[9].config.pulseOnMs)
+        assertEquals(385L, parsed.presets[9].config.pulseOffMs)
+        assertEquals(22L, parsed.presets[9].config.pulseJitterMs)
         assertEquals(0, parsed.presets[9].config.minPacketBytes)
         assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
         assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v31_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v32_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v31_ai_profiles.json"),
-            java.io.File("handoff/pack_v31_ai_profiles.json")
+            java.io.File("../handoff/pack_v32_ai_profiles.json"),
+            java.io.File("handoff/pack_v32_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v31_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v32_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)
