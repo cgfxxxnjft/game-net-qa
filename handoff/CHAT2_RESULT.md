@@ -1,117 +1,155 @@
-# CHAT 2 PEER CHALLENGE & ARCHITECTURE PROPOSAL — MISSION #1 (`2026-12-28`)
+# CHAT 2 PEER CHALLENGE & ARCHITECTURE PROPOSAL — MISSION #2: CLOUD-FIRST `Pack v33` (`2026-12-29`)
 
 > **Author:** Chat 2 (Independent Peer Challenger & Heavy Go/Kotlin Netcode Engineer)
-> **Scope:** Forensic `git diff v1.3.0..HEAD`, full Issue `#1` telemetry audit (`#1–#143`, `76` deduped marks including brand-new `#142/#143`!), ruthless critique of Chat 1's diagnosis & draft `v1.3.12` plan, Go `-race` wire tape-measure receipts, ready-to-test **Cloud-Only `Pack v32`** A/B candidates (`ZERO` APK rebuild), and longer-term `v1.3.12` architecture.
+> **Scope:** Independent audit of live Pack v32 reports `#146–#149`, ruthless critique of Chat 1's Cloud-First diagnosis & all 4 `v1.3.11` weapon ideas, 2 genuinely distinct Cloud-Only `Pack v33` candidates (`ZERO` APK rebuild), live Go `-race` wire tape-measure (`go-engine/pack_v33_wire_test.go` PASS), and concrete `v1.3.12` APK-rebuild trigger.
 > **Safety Audit:** Zero edits to `field-net-sim`, zero edits to `origin/releases`, zero APK build, zero secrets/tokens/real IPs/ports.
 
 ---
 
-## 1. WHERE CHAT 1 WAS RIGHT vs. WHERE CHAT 1 MISSED / WAS WRONG
+## 1. INDEPENDENT AUDIT OF `#146–#149` & RUTHLESS CHALLENGE TO CHAT 1
 
-### What Chat 1 Got Right (Verified Independently)
-1. **Fast Servers (`gD50 < 35ms`, ~31–62 Hz) Are the #1 Wall for Pure Upload Drops:**
-   - Across all `63` deduped `v1.3.11` marks (updated through **Comment `#143`**, `14W / 49M`):
-     - **Organic pure Upload G-E (`#8 30/76` + `#10 30/78`)**:
-       - Slow servers (`gD50 >= 35ms`): **`6W / 2M (75.0%)`** (actually **`7W / 2M = 77.8%`** counting `#131 23:08:35` where the user switched to Normal 1s before tapping WORKED!).
-       - Fast servers (`gD50 < 35ms`): **`0W / 8M (0.0%)`** — **zero wins out of eight fights**!
-     - **Pure Upload Timed Drops (`Angle-Break 235/445`, `Tight 205/235`, `Pure0 105/165`) on Fast Servers**: **`0W / 2M (0.0%)`**.
-     - **`BiDir` (Upload + Download shaping) on Fast Servers (`gD50 < 35ms`)**: **`3W / 4M (42.9%)`** — the **ONLY** family in `v1.3.11` that consistently broke fast servers!
-2. **Fade Past 90 Seconds Is Real:**
-   - Elapsed-time fade curve across all non-Normal `v1.3.11` marks:
-     - `0–30s`: `6W / 10M (37.5%)`
-     - `31–60s`: `1W / 7M (12.5%)`
-     - `61–90s`: `4W / 11M (26.7%)`
-     - **`91–150s`: `0W / 12M (0.0%)`**
-     - `151–600s`: `1W / 6M (14.3%)`
-3. **Per-Packet Gilbert-Elliott Shrinks at Locked 60 FPS (`Up = 61/s`)** — verified mathematically (`16.4ms/pkt` vs `20–22ms/pkt` shrinks burst ms by `~20–26%`).
-4. **All 4 `v1.3.11` Sensor/Code Bugs Chat 1 Flagged Are Real** (with important severity corrections in Section 2 below).
+### What Our Audit Confirmed
+- **Pack v32 Slot `#10` (`BiDir TinyACK DblTap ★`):** Confirmed **`4W / 5M`** across `#148–#149` (plus 1 `Normal` melt `23:31:19` 3s after user toggled OFF):
+  - `Srv #12` (`gD50 = 39ms`, 25 Hz): **`4W / 1M`** across a continuous `320s` run, winning at `t=54s`, `190s`, `199s`, and **`266s (4m26s)`** — genuine anti-fade breakthrough!
+  - `Srv #11` (`gD50 = 27ms`, 37 Hz fast server): **`0W / 2M`** (`t=45s`, `80s`).
+  - `Srv #14` (`gD50 = 47ms`, 21 Hz slow server): **`0W / 2M`** (`t=110s`, `63s`).
+- **Team-B Aim-Lag Freezes = 100% Gone:** `OutU max` stayed `121–152ms` on marked events (vs `472–573ms` on v31 `#10`), `Added Ping = +0.6 to +1.9ms`, device cool (`23.5–27.3°C / Th0`).
+- **Chat 1's `385ms` Clean OFF Gap Finding Is Real:** Pack v32's `385 ± 22ms` OFF window (`maxClean = 426–440ms`) leaves `~20–21%` of `350ms` close-range duels with **zero** `>=75ms` hole (`350ms` hit rate is only `77–80%`), and the `4.0% / BC=0.0` memoryless layer only drops isolated single packets (`33ms` gap) that UE4 `ServerMoveDual` heals in 1 tick.
 
-### Four Major Places Where Chat 1 Missed or Was Wrong (Brutally Honest!)
+### Five Critical Catches & Challenges Where Chat 1 Missed or Was Wrong!
 
-#### Catch #1 — Chat 1 Misread Post-Death Idle Seconds (`-1s` / `0s`) as "Mid-Fight Clean Droughts"!
-- **Chat 1 claimed:** "`<60B` (`45B+46B`) hit `85–89%` right during the 3 melt seconds on `Srv #3`" and blamed naked clean droughts (`-1s: 4/61d`, `0s: 0/32d`) for `#141`'s melts.
-- **Hard Proof Across ALL 63 `v1.3.11` 5s Replays (`14W / 49M`, including NEW `#142/#143` where `#10` went `0W / 5M` total!):**
-  - On **MELTED (`n = 49`)**:
-    - `-4s`: `85-130B = 33.7%`, `<60B = 48.8%` *(active gunfight!)*
-    - `-3s`: `85-130B = 29.7%`, `<60B = 48.3%` *(active gunfight!)*
-    - `-2s`: `85-130B = 19.6%`, `<60B = 59.7%` *(dying / eliminated)*
-    - **`-1s`: `85-130B = 6.2%`, `<60B = 81.2%`** *(ALREADY DEAD — thumb lifted to tap `[✗ MELTED]`!)*
-    - **`0s`: `85-130B = 3.6%`, `<60B = 84.4%`** *(button tap)*
-  - On **WORKED (`n = 14`)**:
-    - Player stayed alive, so `85-130B` stayed **`37.9% → 35.9% → 40.0% → 31.1%`** all the way through `-1s`!
-- **Why this matters:** Look at the **ACTUAL gunfight seconds (`-4s` to `-2s`)** in `#141` and **brand-new `#143`** (`Organic 30/78 ALL ★`, `Srv #5`, `gD50 = 27ms`, `0W / 2M` more -> **`0W / 5M` total**):
-  - `#141` Melt 2: actual fight `-3s: 24/59 (41%)`, `-2s: 22/44 (50%)` -> **STILL MELTED** (`-1s: 4/61` had `89% <60B` = already dead!).
-  - `#143` Melt 1 (`t = 13s`, ZERO fade!): actual fight `-3s: 30/68 (44%)`, `OutU max = 256ms` -> **STILL MELTED**!
-  - `#143` Melt 2 (`t = 76s`): actual fight `-4s: 37/68 (54%)`, `-3s: 25/61 (41%)`, `OutU max = 567ms` -> **STILL MELTED** (`-2s: 2/57` had `84% <60B` = already dead!).
-- **Verdict:** Eliminating clean droughts alone will **NOT** magically fix fast `35–62 Hz` servers! `Organic 30/78` STILL got melted in 1ms even while dropping **41–54% of ALL UDP packets** during the actual fight at `t = 13s`!
+#### Catch #1 — User Was NOT Running 60 FPS GFX in `#148–#149`, and 3 of 5 Melts Coincided With A15 Frame Hitches (`Gap U95 = 67–69ms`) or Heavy Multi-Player Bursts!
+- Look at `Gap U` across ALL 9 Pack v32 marks (`#148–#149`): `Gap U95` was **`34–69ms`** (`Up = 44–56/s`), NOT locked 60 FPS (`16/22ms`).
+- On 3 of the 5 melts, client frame hitches or multi-player bursts hit simultaneously:
+  - `23:09:06` (`Srv #11`): **`Gap U17/67ms`**, `Up 46/s` (dropped `23/53 = 43%` at `-4s`, still melted).
+  - `23:13:42` (`Srv #12`): **`Gap U16/67ms`**, `Down 34/s (118k)` (`85-130B` crashed to `2%` by `-3s` = already dead!).
+  - `23:25:42` (`Srv #14`): **`Gap U17/69ms`**, `Up` crashed `62 → 40/s` (dropped `18/40 = 45%` at `-3s`, still melted).
+  - `23:33:11` (`Srv #14`): `Down` surged to **`40/s (156k)`**, `256+B = 28%` (heavy multi-player brawl), `-2s: 12/58 (20.7%)`.
+- **Implication:** Cutting the `385ms` OFF gap is necessary (raises `350ms` fight coverage from `79% → 89–98%`), **but** on `Srv #11` (`23:08:31`: `-4s 30%, -3s 27%, -2s 40%`), Team B got melted *even while dropping 30–40% during the actual fight* — proving fast `37+ Hz` servers STILL need either **stronger BiDir ACK starvation** OR a **non-drop timing attack (`Sawtooth Velocity-Warp`)**!
 
-#### Catch #2 — Chat 1 Was Fooled by Its Own `9.5s vs 10.0s` Sensor Bug on `#141`'s `OutU p95 = 35ms`!
-- **Chat 1 claimed:** "`OutU p95` median collapsed to `35ms` (vs `79.5ms` on `#8` at `50/s`)" on `#141`.
-- **Code + Live Proof (`impairment.go:3321,3347` vs `QaSessionRecorder.kt:582`):**
-  - At `9.5s`, Go computes the real 9.5s `OutU p95`/`maxHole` and wipes the histogram to zero.
-  - At `9.95s` (just `450ms` later, `~25` packets -> `n >= 5`!), line 3347 **overwrites** `outUpGapP95Ms` and `outUpMaxHoleMs` with a **0.5-second scrap** right before Kotlin logs `[10s]` at `10.0s`!
-  - Look at `#143`'s `[10s]` slices: `19:21:14 OutU 16/20(max 67)ms`, `19:21:24 OutU 15/49(max 54)ms`, `19:21:34 OutU 15/27(max 87)ms` — mathematically impossible for 600 packets of G-E `30/78` (`P < 10^-6`), **100% caused by 0.5s scrap overwrites**!
-  - On mid-window marked events (not synced to `10.0s`), real `OutU p95` was **`52–67ms`** (`max 256–567ms`), matching exact G-E theory (`49ms` at `61 pps` vs `60–67ms` at `45–50 pps`).
-- **The REAL 60-FPS Math Problem:**
-  1. At `61 pps`, `GE 30/78` has `enterBad = 6.6%`, so `93.4%` of surviving gaps are `16ms` and it only produces **`1.25` holes/sec `>=100ms`** (`P(2× >=75ms in 600ms fight) = 27%`!).
-  2. **Hidden 60-FPS Wire-Quantization Offset (Even on Millisecond Timers!):** A wire hole equals `pulseOnMs + next_packet_wait`, quantized to `dt = 1000/pps`. At `48 pps` (`20.8ms/pkt`), `Pack v8 #7 (75/165 ±30ms)` hits **`2.25/s` `>=100ms` holes** (`86%` in 600ms). At `61 pps` (`16.4ms/pkt`), the **EXACT SAME** millisecond timer drops to **`1.05/s` `>=100ms` holes** (`52%` in 600ms)! Moving to GFX 60 FPS shaves `~12–18ms` off EVERY timed pulse hole!
+#### Catch #2 — HARD REJECT Chat 1's Weapon `(D)` (`SplitOoo` & `DupPercent`) — Hidden Bypass Bug & UE4 Protocol Reality!
+- **`SplitOoo` (`impairment.go:831-834`) HAS A SHOWSTOPPING INTERACTION WITH `Blackout`:**
+  ```go
+  if hasSplitOoo && pktLen >= cfg.SplitHoldMinBytes {
+      p.submitSplitOoo(pkt, pktLen, cfg.SplitOooDelayMs, now)
+      return
+  }
+  ```
+  `submitSplitOoo` returns **BEFORE** `if cfg.Blackout && pulsePhaseOn` (`line 882`)! Turning on `SplitOoo` completely disables blackout drops on ALL `>=85B` packets (`85–130B` combat + `131–255B` + `256+B`), silently reverting the preset back to **`<85B`-only drops + OOO swap — ALREADY PROVEN DEAD (`0W`)!**
+- **`DupPercent` (`impairment.go:1036-1064`) Fails UE4 Protocol Physics:** Exact UDP duplicates share the **same `InPacketId`**, so UE4's `UNetConnection::ReceivedRawPacket` sliding-window deduplicator discards the late clone at the transport layer before `UCharacterMovementComponent` ever sees it.
+- **By contrast, `Sawtooth Wave (PreserveOrder: false)` (`impairment.go:973-995`) IS REAL ON UE4:** At every Sawtooth cliff (`36ms → 0ms`), newer Packet `k+1` (`+1ms`) arrives BEFORE older Packet `k` (`+36ms`), and BOTH carry **distinct, unseen `PacketId`s** inside UE4's receive window — creating genuine `1.5–3.5/sec` out-of-order velocity-snap cliffs (`0.87×` slow ramp → `1.8×` snap) with ZERO `135ms` hold walls!
 
-#### Catch #3 — Chat 1's Draft `4–6s` Between-Fight Clean Breath Is a Trap in Instant-Respawn TDM!
-- In chaotic instant-respawn TDM, Team B respawns immediately and re-engages in `2–4s`.
-- A `4–6s` 0%-drop clean breath reproduces the exact failure mode of `CombatSurgeMode` (`0W / 6M`) and `AutoGuard` cooling: Team B gets caught naked mid-push or spawn-peeled and melted in 1ms. Plus `inGunfight` (`impairment.go:3272`) lags behind actual duels.
-- **Better anti-fade principle:** **Never go 0% naked.** Break smoother lock-on continuously via **chaotic non-periodic dual-process timing** (`CV >= 0.55`, combining millisecond Double-Tap + layered OFF-gap G-E chaos, and in `v1.3.12` continuous non-stationary duty drift `22% ↔ 33%`).
+#### Catch #3 — Naive Gap-Closing With Single-Pulse (`94/195 ±28ms`) Would RE-INTRODUCE 60-Second Fade (`CV = 0.08`)!
+- Chat 1 proposed cutting `pulseOffMs` to `155–190ms`. If you do that with a plain single pulse (`94/195 ±28ms`), our Monte Carlo shows **`CV = 0.08–0.09` (a rigid metronome!)** — Team A's adaptive smoother would learn it in seconds and fade right back to `0W` past 60s!
+- **Two proven ways to cut the `385ms` OFF gap WITHOUT losing Pack v32's 4m26s anti-fade:**
+  1. **Tight Asymmetric Double-Tap (`82 / 36 / 68 / 285 ±24ms`, `sym=true`, `+0ms` Upload):** Cuts `maxClean` by **`-100 to -120ms`** (`440ms → 320ms`), boosts `350ms` fight hit rate from `77–79% → 87–93%`, keeps **`CV = 0.54` (chaotic anti-fade!)**, keeps Upload loss at **`31.7%`** (strictly `<36%` cliff!), and keeps **`maxHole <= 140ms`** (EVEN cleaner than Pack v32's `260ms` on `50 pps`!).
+  2. **Incommensurate `Sawtooth Wave (280ms/36ms)` + Tight Single-Pulse (`84/190 ±26ms`, `LayerPulseOnBase: true`):** Cuts `maxClean` in **HALF (`440ms → 230–240ms`)**, AND because the `280ms ±12%` wave period precesses continuously against the `84/190 ±26ms` pulse cycle, **anti-fade `CV` jumps from `0.08 → 0.49` at 61 pps** while warping **100% of OFF-gap packets**!
 
-#### Catch #4 — Chat 1's Draft `v1.3.12` Plan Ignored Fast-Server UE4 Physics & Overlooked `BiDir Tiny-ACK` (`32–55B`)!
-- **Why Pure Upload Drops Struggle Structurally on `40–62 Hz` Servers (`gD50 = 15–27ms`):**
-  - In UE4 (`UCharacterMovementComponent`), Team B's client bundles unacknowledged `FSavedMove`s (`ServerMoveDual` / packed moves) until the server sends back a tiny **`ClientAckGoodMove` (`36–50B` Download!)**.
-  - On a **slow `20 Hz` server (`gD50 = 49ms`)**, one `100–150ms` upload drop stalls `2–3` server snapshots (`100–150ms`) -> Team A's interpolation buffer starves -> Team A dead-reckons off Team B's hitbox -> aim assist pulls to the wrong angle (`7W / 2M` on `#8`!).
-  - On a **fast `40–62 Hz` server (`gD50 = 15–27ms`)**, the very first surviving upload packet after a single hole updates the server, and the server snaps Team B's replicated transform back to truth on Team A's screen **`16–27ms` later** — before aim assist breaks lock!
-- **Why `BiDir` Was the ONLY `v1.3.11` Family to Win on Fast Servers (`3W / 4M = 42.9%` vs `0W / 10M` Pure Upload!):**
-  - Dropping/jittering **`32–55B` Download ACK/sync packets ONLY** (`0.0%` loss / `+0.0ms` delay on ALL `>=56B` and `256+B` world snapshots -> **ZERO Team B screen stutter!**) starves Team B's client of `ClientAckGoodMove` & server sync ACKs (`36B, 38B, 47B, 48B, 49B, 50B` = `~16–20%` of Download traffic in `#141–#143`!), causing `SavedMove` re-bundling + server RTT/jitter-estimator oscillation **without** touching Team B's visual snapshots!
-  - Why Pack v27 `Clean Tiny-ACK BiDir` (`#126`, `1W / 2M`) was **NOT** a fair test: (1) its Upload side was the **dead `#4 Split-Rev (<=130B)`** holding/reversing preset, (2) `downLossPercent: 14%` only dropped `~0.8` ACKs/sec (too weak to create multi-ACK starvation!), and (3) it was only tested once on a slow `20 Hz` server (`gD50 = 49ms`), **never** on a fast server!
+#### Catch #4 — Brutally Honest Audit of `32–84B` Download (`DnB` Per-Server Proof From `#148–#149`!)
+Measuring visible Top-4 `DnB` shares across all `90` Pack v32 slices in `#148–#149`:
+- **`Srv #11` (`gD50 = 27ms`, 37 Hz fast server, `Dn = 38.4/s`):** `32–55B = 12.4%` | `56–84B = 1.2%` | `85–255B = 1.0%` | `256+B = 7.6%`
+- **`Srv #12` (`gD50 = 39ms`, 25 Hz, `4W/1M`):** `32–55B = 3.1%` | `56–84B = 4.7%` | `85–255B = 1.8%` | `256+B = 22.6%`
+- **`Srv #14` (`gD50 = 47ms`, 21 Hz, `0W/2M`):** `32–55B = 5.4%` | **`56–84B = 8.8%`** | `85–255B = 5.0%` | `256+B = 12.4%`
+
+**What this proves (both upside AND honest risk!):**
+1. **Why `Srv #14` starved to `0.67` down drops/sec:** Slow `21–25 Hz` servers bundle ACKs/control into **`75B, 76B, 77B`** (`56–84B` is **1.6× larger** than `32–55B` on `Srv #14`!). Expanding `55B → 84B` + raising `32%/65%/48ms → 38%/70%/56ms` **more than doubles Download ACK drops (`1.25 → 2.95/s` @ Dn24; `2.46 → 5.40/s` @ Dn45)** while leaving **`85–255B` and `256+B` (all multi-actor visual snapshots!) `100.0%` untouched (`0.0%` drop, `+0.0ms` delay)**.
+2. **Honest Risk of `56–84B`:** `75–77B` NEVER appeared in `Echo Ping Bytes` across `#139–#149` (good!), *but* `78–82B` occasionally appeared (`1–3%`) and `56–84B` *can* occasionally hold a tiny single-actor delta in quiet 1v1 corners. So `32–84B` carries a **mild** risk of slight 1v1 enemy micro-jitter or a `+3–8ms` ping readout bump (still zero heavy `256+B` screen stutter!).
+3. **Why `Srv #11` (`37 Hz`) STILL needs more than `56–84B`:** On `Srv #11`, `56–84B` was only `1.2%`! That's why we pair **Candidate 1 (`+0ms` Up + `32–84B` BiDir)** with **Candidate 2 (`Sawtooth 280/36 Velocity-Warp` + `84/190` + strict `32–55B` BiDir)** — attacking fast servers from a completely different physics angle!
+
+#### Catch #5 — Verify `Wave` + `Blackout` (`LayerPulseOnBase: true`) In `impairment.go:973-995`
+Confirmed line-by-line AND in live Go `-race`:
+- During `pulsePhaseOn == true`: `Blackout` drops packets at line 882 before reaching Wave.
+- During `pulsePhaseOn == false`: `LayerPulseOnBase == true` falls through line 835 directly into Stage 4 (`Wave`, lines 973–995), while `isAsymDown == true` skips Wave (line 973 `!isAsymDown`) so Download `>=56B` stays at `+0.0ms`!
+- Measured live Go `-race` Upload delay of `WavePeriodMs=280, WavePeakMs=36`: **`+17.5ms` avg / `+38ms` peak** (`@ Up50`) and **`+19.8ms` avg / `+40ms` peak** (`@ Up61`), `OutU max = 135–148ms` (zero `300ms+` aim lag!), and **`1.5–3.5/s` unseen-`PacketId` OOO cliffs**!
 
 ---
 
-## 2. FORENSIC `git diff` AUDIT: `v1.3.0` (`dd74b4c`) / `v1.3.1` (`32c563b`) → `HEAD` (`v1.3.11`)
+## 2. TOP 2 DISTINCT CLOUD-ONLY `Pack v33` CANDIDATES FOR `v1.3.11` (`ZERO` APK REBUILD!)
 
-### Key Verdict: **ZERO Fatal Wire Regression Blocking Cloud-Only `Pack v32` Testing!**
+All hard bans strictly obeyed (`ZERO` upload holding, `ZERO` `flushReverse`, `ZERO` `SplitOoo`, `ZERO` `>=85B`/`256+B` Download touch, `ZERO` `CombatSurgeMode`, `ZERO` `serverAdaptive`, `ZERO` `73–77B` upload bypass, `ZERO` `MorphMode`+BiDir, Upload loss strictly `29.5–32.0%`, `OutU max <= 148ms`).
 
-| Subsystem | `v1.3.0`/`v1.3.1` (`dd74b4c` / `32c563b`) | `v1.3.11` (`HEAD`) | Blocks Cloud `Pack v32`? |
-|---|---|---|---|
-| **Core `Pack v8 #7` wire path** (`blackout`, `SymmetricOnJitter`, `nextPulseDurLocked`, `SubmitWithEpoch`) | Symmetric `[base-jit .. base+jit]`, `+0ms` OFF fast path | **100% wire-identical** when `symmetricOnJitter: true` (`impairment.go:1638, 835`) | **NO** |
-| **Core `LayerPulseOnBase` + `AsymmetricMode` + `DoubleTap`** | `LayerPulseOnBase` & `AsymmetricMode` present; no `DownMaxPacketBytes` filter | Full `DownMin/MaxPacketBytes` isolation (`impairment.go:796-806`) + `DoubleTap` (`2362-2397`) + `BimodalJitter` on Download (`997`) | **NO (Actually BETTER!)** |
-| **`updateNotification()` spam (`FieldNetVpnService.kt:498-502`)** | **WORSE in `v1.3.1`!** `togglePulse` called `cb()` (`~8×/sec`) + `120ms` broadcastLoop -> fired `updateNotification()` ~8×/sec! | `togglePulse` no longer calls `cb()`; `250ms` broadcastLoop -> `~2–4×/sec` (A15 stays `28–29°C / Th0 / 600–700M RAM / 61 pps`) | **NO** (Clean up in `v1.3.12`) |
-| **2s XML `SimPrefs` writes (`FieldNetVpnService.kt:490-495`)** | **Already existed in `v1.3.1`** (`32c563b:FieldNetVpnService.kt:392-397`, exact same 3 writes every 2s!) | Identical (slightly larger forensic log strings) | **NO** (Clean up in `v1.3.12`) |
-| **`9.5s` vs `10.0s` histogram wipe (`impairment.go:3321` vs `QaSessionRecorder.kt:582`)** | Did not exist (no `OutU` sensor yet) | **Confirmed real telemetry bug** — overwrites 9.5s `[10s]` `OutU p95`/`maxHole` with 0.5s scrap (`n >= 5`). **Does NOT affect wire packets**, only `[10s]` log readout! | **NO** (Read marked events + `5s Replay`, fix in `v1.3.12`) |
-| **`schedWatchdogLoop` (`impairment.go:1419`) & `protectSocket` (`protect.go:15-42`)** | No watchdog; same blocking `protectSocket` on new UDP flow | `timer.C` timestamp misses goroutine runqueue lag; `protectSocket` only blocks on *new* UDP 4-tuple creation (game uses 1 steady flow per match) | **NO** (Fix in `v1.3.12`) |
-| **IPv4 `>MTU` fragment mask (`raw_udp.go:258` vs `impairment.go:213`)** | No >MTU fragmenter | `0x1fff` vs `0x3fff` can shape Frag 0 while bypassing Frag 1+ — **100% safe** when `downMaxPacketBytes <= 55` (Frag 0 is MTU-sized!) | **NO** (Fix in `v1.3.12`) |
-| **`morphPhaseConfig` (`impairment.go:1751, 1759-1760`)** | No Morph yet | **NEW CATCH:** `morphPhaseConfig` hard-zeroes `AsymmetricMode`, `LossPercent`, and `BurstCorrelation`! So `v1.3.11` cannot combine `MorphMode` with `LayerPulseOnBase` or `AsymmetricMode` in cloud JSON. | **NO** (Use `morphMode: false` + `DoubleTap` + `LayerPulseOnBase` + `AsymmetricMode`!) |
-| **Old-Winner Drift (`#1/#2/#4`) & `#8` Dec 16 `Clean Baseline` Wins** | `#8` `Clean Baseline` had `3W/1M` — 2 of those 3 (`22:44:19`, `22:55:36`) occurred 1s after switching OFF timed presets (same tap-lag artifact as `#131`!) | `#1` lost morph double-drop glue; `#2` doesn't scale `DoubleTapGapMs`; `#4` clamps M2 tail `34→24ms` | **NO** (Leave `#1–#9` untouched) |
+### Candidate 1 (PRIMARY FOR SURGICAL SLOT `#10` — STRICT `+0ms` Upload + Tight-Gap Asymmetric Double-Tap + Surgical `32–84B` BiDir)
+**`10. ★ NEW: Tight Asym-DblTap (82/36/68/285) + Surgical 32-84B BiDir (+0ms Up)`**
+- **What it upgrades over Pack v32:**
+  - Cuts clean OFF window **`385ms → 285ms`** (`maxClean: 440ms → 320ms`), raising `350ms` close-range hit rate from `77–79% → 87–93%`.
+  - Preserves Pack v32's anti-fade (`CV = 0.54`), strict `+0.0ms` Upload delay, `~31.7%` Upload loss (`<36%` cliff), and hard-capped `OutU max <= 140ms` (zero Team-B aim lag!).
+  - Expands Download ACK/control shaping from `32–55B (32%/65%/48ms)` → **`32–84B (38%/70%/56ms bimodal 50%)`**, `2.2–2.4×` more ACK drops across slow & fast servers while keeping **`>=85B` and `256+B` visual snapshots `100.0%` untouched (`0.0%` drop, `+0.0ms` delay)**.
+- **Guard-File Flag (Explicit!):** Live `v1.3.11` APK accepts `downMaxPacketBytes: 84` immediately from cloud JSON, **but** publishing Candidate 1 requires a 1-line guard update in `verify_pack.sh:52` and `SimModelsTest.kt:221` (`32..55 → 32..84`, still strictly blocking `>=85B` & `256+B` snapshots!). *(Verified: Candidate 1 passed every single OTHER check in `verify_pack.sh`!)*
+- **Honest Risks:** `56–84B` could cause slight 1v1 enemy micro-jitter or a `+3–8ms` ping readout bump if any server puts tiny single-actor deltas or `78–82B` echoes there (1-field instant rollback: set `downMaxPacketBytes: 77` or `55`).
+- **Complete `ImpairmentConfig` JSON (Slot `#10`, `id: "all_traffic_195"`):**
+```json
+{
+  "enabled": true,
+  "blackout": true,
+  "bufferStall": false,
+  "stallKeepLatest": 0,
+  "flushReverse": false,
+  "flushTailDelayMs": 0,
+  "splitHoldMinBytes": 0,
+  "splitFirstFast": false,
+  "splitOooDelayMs": 0,
+  "udpOnly": true,
+  "minPacketBytes": 0,
+  "maxPacketBytes": 0,
+  "bypassMinBytes": 0,
+  "bypassMaxBytes": 0,
+  "downMinPacketBytes": 32,
+  "downMaxPacketBytes": 84,
+  "latencyMs": 0,
+  "jitterMs": 0,
+  "bimodalJitter": true,
+  "spikeProbPercent": 50.0,
+  "wavePeriodMs": 0,
+  "wavePeakMs": 0,
+  "waveShape": "sawtooth",
+  "maxAddedDelayMs": 0,
+  "lossPercent": 0.0,
+  "burstCorrelation": 0.0,
+  "dupPercent": 0.0,
+  "downBandwidthKbps": 0,
+  "upBandwidthKbps": 0,
+  "queueBacklogMs": 0,
+  "direction": "both",
+  "preserveOrder": false,
+  "autoRecoverMs": 0,
+  "pulseOnMs": 82,
+  "pulseOffMs": 285,
+  "pulseJitterMs": 24,
+  "symmetricOnJitter": true,
+  "layerPulseOnBase": false,
+  "doubleTapOn2Ms": 68,
+  "doubleTapGapMs": 36,
+  "combatSurgeMode": false,
+  "cruiseOnMs": 0,
+  "cruiseOffMs": 0,
+  "surgeHoldMs": 0,
+  "morphMode": false,
+  "morphStyle": "hybrid",
+  "morphOnScalePct": 100,
+  "morphOffScalePct": 100,
+  "morphMinSec": 0,
+  "morphMaxSec": 0,
+  "serverAdaptive": false,
+  "autoGuardMaxLoss60s": 0.0,
+  "autoGuardResumeLoss60s": 0.0,
+  "asymmetricMode": true,
+  "downLatencyMs": 0,
+  "downJitterMs": 56,
+  "downLossPercent": 38.0,
+  "downBurstCorr": 70.0,
+  "presetId": "all_traffic_195",
+  "presetName": "TightDbl + 32-84B ★"
+}
+```
 
----
-
-## 3. TOP 2 READY-TO-TEST CLOUD-ONLY `Pack v32` PRESET CANDIDATES FOR `v1.3.11` (ZERO APK REBUILD!)
-
-> **CRITICAL LIVE-FEEDBACK UPDATE (Team-B Own Aim Lag on Pack v31 `#10`):**
-> The user reported that `Pack v31 #10` (`GE 30/78 ALL`) **lagged badly right in front of Team A and messed up Team B's OWN aim** — caused by unbounded `344–567ms` ALL-UDP holes (`#143` live logs: `max 472ms` and `567ms`!).
-> **How Pack v32 Eliminates That Completely:** Instead of bursty `burstCorrelation: 62–78%` (whose unbounded geometric tail glues pulses into `344–567ms` aim-ruining freezes), Pack v32 uses **hard-bounded millisecond Double-Tap (`78 / 48 / 84 / 385ms ±22ms` symmetric)** layered with **memoryless Bernoulli `4.0%` micro-drops (`burstCorrelation: 0.0`)**!
-> - **Hard Ceiling on ALL-UDP Holes:** `max` wire hole across 300 seconds (`18,300` packets) at `61 pps` drops from **`656ms` (`Pack v31 #10`) → `148ms`** (`115–131ms` in live Go `-race` runs — identical crisp feel to `Pack v8 #7`'s `131–132ms` max, **ZERO `344–472ms` aim-lag stalls!**).
-> - *(1-field safety lever if needed: if even `<=148ms` ALL-UDP holes touch reloads, setting `maxPacketBytes: 255` immediately keeps `256+B` clean while preserving the exact same `<=148ms` cap!)*
-
-Both candidates use **100% existing `v1.3.11` knobs**, obey **ALL hard bans** (`ZERO` upload holding, `ZERO` reverse-flush, `ZERO` `256+B` download touch, `ZERO` `CombatSurgeMode`, `ZERO` `serverAdaptive`, `ZERO` `73–77B` bypass, Upload loss locked right at **`~30%`** strictly below the `36–40%` bullet-eating cliff!), and **PASS `bash verify_pack.sh` cleanly**!
-
-They form a **clean 1-variable scientific A/B pair** sharing the **exact same 60-FPS-proof `+0ms` Upload backbone** (`78 / 48 / 84 / 385ms ±22ms` symmetric Double-Tap + `LayerPulseOnBase: true` `4.0% / BC=0.0` on `ALL UDP`):
-- **Why Double-Tap (`ON1 → 48ms Glimpse → ON2 → OFF`) + Memoryless Layered `4.0%` (`BC=0.0`) beats BOTH `Pack v31 #10 (GE 30/78)` AND rigid metronomes:**
-  1. **Zero Team-B Aim-Lag Freezes:** Every drop burst is hard-bounded to `56–106ms` (`max <= 148ms` on wire at `61 pps` — **ZERO** `344–472ms` stalls!).
-  2. **Velocity-Extrapolation Double-Break:** `ON1` (`56–100ms`) drops initial strafe -> `48ms` glimpse lets 2–3 packets through right as Team B changes direction -> `ON2` (`62–106ms`) kills updates immediately after so Team A's client extrapolates along the stale transient vector off-hitbox!
-  3. **3.4× Higher Double-Hole Combat Hit Rate at 60 FPS:** `600ms P(2× >=75ms)` jumps from **`27%` (`Pack v31 #10`) → `91%` at `61 pps` (`94%` at `48 pps`)**!
-  4. **5× Shorter Max Clean Drought & Anti-Adapt Chaos (`CV = 0.56`):** `maxClean` drops from **`2033ms` (`Pack v31 #10`) → `426ms`**, while memoryless `4.0%` (`BC=0.0`) breaks metronome periodicity inside OFF gaps without EVER gluing `300ms+` freezes!
-
-### Candidate B (RECOMMENDED FIRST FOR SURGICAL SLOT `#10` — Highest-Upside Fast-Server Test!)
-**`10. ★ NEW: BiDir Tiny-ACK (32-55B) + 60-FPS DblTap ALL (+0ms Up)`**
-- **Exact Mechanism:** Identical `+0ms` ALL-UDP Double-Tap + Memoryless Layered Upload (`~30%` loss, hard-capped `<=148ms` max hole!) **PLUS** `asymmetricMode: true, direction: "both"` targeting **STRICTLY `32–55B` Download ACKs ONLY** (`downLossPercent: 32.0, downBurstCorr: 65.0, downJitterMs: 48, bimodalJitter: true, spikeProbPercent: 45.0`).
-- **Why Test Candidate B FIRST:** Pure Upload went `0W / 10M` on fast `gD50 < 35ms` servers while `BiDir` went `3W / 4M`. Because `downMaxPacketBytes: 55` leaves **100% of `>=56B` and `256+B` Download snapshots at `0.0%` loss and `+0.0ms` delay**, this cleanly tests whether Tiny-ACK starvation cracks fast `35–62 Hz` servers **with ZERO screen stutter and ZERO `344–472ms` Upload aim-lag freezes**!
-- **Exact JSON Config (Slot `#10`, `id: "all_traffic_195"`):**
+### Candidate 2 (GENUINELY DISTINCT A/B CHALLENGER — Continuous Sawtooth Velocity-Warp + Tight `84/190` Drops + Strict `32–55B` BiDir!)
+**`9/10. ★ CHALLENGER: Sawtooth Velocity-Warp (280/36) + 84/190 + Strict 32-55B BiDir`**
+- **Truly Distinct Mechanism (NOT a clone of Candidate 1!):**
+  - **ZERO clean OFF window:** Cuts `maxClean` almost in HALF (`440ms → 230–240ms`), AND inside those `190ms` OFF gaps, **100% of packets are continuously velocity-warped** by a `280ms (±12% fuzz)` `0 → 36ms` Sawtooth ramp that snaps back to `0ms` (`preserveOrder: false`), firing **`1.5–3.5/sec` genuine unseen-`PacketId` out-of-order velocity cliffs** directly at fast `37–62 Hz` servers!
+  - **Incommensurate Anti-Fade Beat:** Wave (`280ms`) + jittered pulse (`84/190 ±26ms`) produces `CV = 0.49` at `61 pps` (kills single-pulse `CV = 0.08` metronome fade!), `30.6%` Upload loss, `OutU max = 135–148ms` (zero aim-lag freezes!), and **`350ms` hit = `98%` / `600ms 2×>=75ms = 93%` at `Up61/Dn45`!**
+  - **Passes EXISTING `verify_pack.sh` VERBATIM (ZERO guard changes!):** Keeps Download strictly inside `32–55B` (`38%/70%/56ms bimodal 50%`), leaving **`>=56B`, `>=85B`, and `256+B` `100.0%` untouched**!
+- **Honest Risk:** Adds `+17–20ms` avg / `+38–40ms` peak Upload delay (much lighter than dead `135ms` hold walls — barely 1 frame at 60 FPS — *but* could feel slightly less snappy on Team B's shots than Candidate 1's `+0ms` Upload). Ideal either side-by-side in dead Slot `#9` (`0W/2M`, if user approves 2-slot test) OR swapped straight into Slot `#10`!
+- **Complete `ImpairmentConfig` JSON (Slot `#10` `id: "all_traffic_195"` or Slot `#9` `id: "strong_ooo_0loss"`):**
 ```json
 {
   "enabled": true,
@@ -133,12 +171,12 @@ They form a **clean 1-variable scientific A/B pair** sharing the **exact same 60
   "latencyMs": 0,
   "jitterMs": 0,
   "bimodalJitter": true,
-  "spikeProbPercent": 45.0,
-  "wavePeriodMs": 0,
-  "wavePeakMs": 0,
+  "spikeProbPercent": 50.0,
+  "wavePeriodMs": 280,
+  "wavePeakMs": 36,
   "waveShape": "sawtooth",
   "maxAddedDelayMs": 0,
-  "lossPercent": 4.0,
+  "lossPercent": 0.0,
   "burstCorrelation": 0.0,
   "dupPercent": 0.0,
   "downBandwidthKbps": 0,
@@ -147,13 +185,13 @@ They form a **clean 1-variable scientific A/B pair** sharing the **exact same 60
   "direction": "both",
   "preserveOrder": false,
   "autoRecoverMs": 0,
-  "pulseOnMs": 78,
-  "pulseOffMs": 385,
-  "pulseJitterMs": 22,
+  "pulseOnMs": 84,
+  "pulseOffMs": 190,
+  "pulseJitterMs": 26,
   "symmetricOnJitter": true,
   "layerPulseOnBase": true,
-  "doubleTapOn2Ms": 84,
-  "doubleTapGapMs": 48,
+  "doubleTapOn2Ms": 0,
+  "doubleTapGapMs": 0,
   "combatSurgeMode": false,
   "cruiseOnMs": 0,
   "cruiseOffMs": 0,
@@ -169,67 +207,42 @@ They form a **clean 1-variable scientific A/B pair** sharing the **exact same 60
   "autoGuardResumeLoss60s": 0.0,
   "asymmetricMode": true,
   "downLatencyMs": 0,
-  "downJitterMs": 48,
-  "downLossPercent": 32.0,
-  "downBurstCorr": 65.0,
+  "downJitterMs": 56,
+  "downLossPercent": 38.0,
+  "downBurstCorr": 70.0,
   "presetId": "all_traffic_195",
-  "presetName": "BiDir TinyACK DblTap ★"
+  "presetName": "Sawtooth280 + 32-55B ★"
 }
 ```
-- **Honest Risks (Candidate B):**
-  - Dropping/jittering `32–55B` Download packets (`36B, 38B, 47B, 49B, 50B`) could mildly bump the in-game ping readout (if ping probes use `50B`) or cause slight `ClientAdjustPosition` micro-snaps if a burst drops 4+ ACKs in a row.
-  - Because `blackout: true`, `v1.3.11` still does `~2–4×/sec` notification updates (proven harmless to A15 temps/FPS in `#138`).
-  - `30%` ALL-UDP Upload drops can occasionally require a reload re-tap (though without `#10`'s `344–567ms` stalls, reloads and local aim stay crisp!).
-
-### Candidate A (CLEAN UPLOAD-ONLY ABLATION / FALLBACK FOR SLOT `#10` — Zero Download Touch!)
-**`10. ★ NEW: 60-FPS Layered Double-Tap ALL (+0ms, Zero 344ms Stalls)`**
-- **Exact JSON Delta vs Candidate B:** Identical Upload parameters (`78/48/84/385ms ±22ms + L4.0%/BC=0.0`), with `direction: "upload"`, `asymmetricMode: false`, `bimodalJitter: false`, `spikeProbPercent: 35.0`, `downMinPacketBytes: 0`, `downMaxPacketBytes: 0`, `downJitterMs: 0`, `downLossPercent: 0.0`, `downBurstCorr: 0.0`, `presetName: "60FPS Layered DblTap ★"`.
-- **When to use Candidate A:** Immediately swap to Candidate A if Candidate B causes any unwanted ping-readout bump or rubberbanding — OR put Candidate A & B back-to-back if the user approves a 2-slot test (e.g., replacing dead `0W/2M` Slot `#9` + Slot `#10`).
-- **Honest Risk (Candidate A):** Pure Upload may still face uphill resistance on ultra-fast `50–62 Hz` (`gD50 = 15–24ms`) servers if fast servers snap back in 1 tick without ACK starvation.
-
-### Wire Tape-Measure Receipts (NOT Live-Game Proof — Proves VPN Wire Behavior Only!)
-1. **Real `v1.3.11` Go Engine (`go test -race -v -run TestWireTapeMeasurePackV32Candidates .` in `go-engine/pack_v32_wire_test.go` — `PASS` in `30.42s`, zero races):**
-
-| Scenario (`Up = 61/s`, 6s live Go engine run) | Up Loss | Up Added Delay | WireGap `p50 / p95 / p99 / max` | `Dn >=56B` Untouched | `Dn 32–55B` Loss | Engine Stats Added Ping |
-|---|---:|---:|---:|---:|---:|---:|
-| `Pack v31 #10 (GE 30/78 ALL) @ Dn56` | `34.2%` | `+0.04ms (pk +0.2ms)` | `16 / 98 / 196 / 312ms` *(uncontrolled!)* | `291/291 (0 delayed)` | `0.0%` | `+0ms (pk +0ms)` |
-| `Pack v8 #7 (75/165±30 ALL) @ Dn56` | `31.1%` | `+0.06ms (pk +1.5ms)` | `16 / 83 / 115 / 132ms` | `291/291 (0 delayed)` | `0.0%` | `+0ms (pk +0ms)` |
-| **`Cand A (Up-Only Layered DblTap) @ Dn56`** | **`29.2%`** | **`+0.04ms (pk +0.3ms)`** | **`16 / 98 / 115 / 115ms`** | **`291/291 (0 delayed)`** | **`0.0%`** | **`+0ms (pk +0ms)`** |
-| **`Cand B (BiDir 32–55B + DblTap) @ Dn56`** | **`29.0%`** | **`+0.04ms (pk +0.2ms)`** | **`16 / 83 / 115 / 131ms`** | **`291/291 (0 delayed)`** | **`37.8%`** *(300s MC: 28.6%)* | **`+1ms (pk +55ms)`** |
-| **`Cand B (BiDir 32–55B + DblTap) @ Dn23`** | **`30.1%`** | **`+0.05ms (pk +0.6ms)`** | **`17 / 98 / 115 / 116ms`** | **`115/115 (0 delayed)`** | **`26.1%`** *(300s MC: 24.3%)* | **`+1ms (pk +53ms)`** |
-
-2. **300s Steady-State Python Monte Carlo (exact `impairment.go` mirror):**
-   - `Pack v31 #10 (GE 30/78)` @ `61 pps`: `Loss = 30.8%`, `p95 = 49ms`, **`max = 656ms` (aim-lag!)**, `600ms P(2x>=75ms) = 27%`, `dr>=400ms = 33.6/min`, **`maxClean = 2033ms`**.
-   - **`Cand A / B Upload Backbone (78/48/84/385±22 + L4.0/BC=0)`** @ `61 pps`: **`Loss = 30.3%`**, `p95 = 98ms`, `p99 = 115ms`, **`max = 148ms` (ZERO `>150ms` stalls!)**, **`600ms P(2x>=75ms) = 91%`**, **`CV = 0.56`**, **`maxClean = 426ms`**.
-   - **`Cand A / B Upload Backbone`** @ `48 pps`: **`Loss = 30.3%`**, `p95 = 104ms`, `p99 = 125ms`, `600ms P(>=100ms) = 91%`, `600ms P(2x>=75ms) = 94%`, `CV = 0.56`.
-   - **`Cand B Download (32–55B ONLY)`**: At `Down = 56/s`, `TotalDownDrop = 5.1%`, **`>=56B` Drop = `0.0%` / Delay = `+0.0ms`**, `32–55B` ACK gap `p95 = 464ms` (`0.77/s` `>=300ms` ACK holes), `AllDownAvgDelay = +3.0ms`.
-3. **`verify_pack.sh` Gate:** Both updated Candidate A and Candidate B JSONs tested against `handoff/pack_v28_ai_profiles.json` -> **`OK: passed ALL safety, privacy, anti-hype, Quick Dock, and #1-#9 surgical lock checks!`**
 
 ---
 
-## 4. LONGER-TERM `v1.3.12` ENGINE PROPOSALS & BUG-FIX SCOPE (ONLY IF CLOUD `Pack v32` PROVES WE NEED AN APK REBUILD!)
+## 3. REAL `v1.3.11` GO `-race` WIRE TAPE-MEASURE RECEIPTS (`go-engine/pack_v33_wire_test.go`)
 
-Do **NOT** build `v1.3.12` until we see live TDM logs from Cloud-Only `Pack v32` (`Cand B` and/or `Cand A`)! If live TDM confirms we still need engine-level fixes (e.g., if `Cand B` works for 60–90s and then fades, or if `32–55B` misses `74–76B` ACKs, or if we want clean telemetry), here is the exact prioritized `v1.3.12` engineering scope:
+> **Disclaimer:** Wire tape-measure ONLY (proves our VPN emits exact intended ms gaps, OOO cliffs, and 0% `>=85B`/`256+B` snapshot touch without races/bugs — **NOT** proof of live TDM performance!).
+> **Command:** `go test -race -v -run TestWireTapeMeasurePackV33Candidates .` -> **`PASS (48.59s)`**, zero races, all hard safety assertions passed!
 
-### Ranked First-Principles `v1.3.12` Engine Mechanisms
-1. **Rank #1 — Continuous Non-Stationary BiDir Regime Drift (Fixes 60–90s Fade WITHOUT Naked 4–6s Breaths!):**
-   - Fix `morphPhaseConfig` (`impairment.go:1751`) so Morph **preserves** `AsymmetricMode` (Tiny-ACK Download) and `LayerPulseOnBase` instead of zeroing them out!
-   - Add a **Zero-Naked Continuous Anti-Fade Walk** that randomly drifts Upload duty between `22%` and `33%` AND rotates between Single-Wild (`95/250ms`), Double-Tap (`74/44/80/380ms`), and Millisecond Heavy-Tail Renewal (`clean <= 280ms`, heavy-tail `85–240ms` bursts) every `6–12s` — **never** dropping to `0%` naked!
-2. **Rank #2 — Millisecond-Clocked Renewal Gilbert-Elliott (True FPS-Independent Organic Chaos):**
-   - Replace per-packet `shouldDropLocked` state stepping with **wall-clock millisecond transitions** (`stayBadMs`, `cleanMaxMs <= 280ms`, Pareto/heavy-tail `100–240ms` bursts) so `Organic` chaos has **zero shrink at 60 FPS** AND **zero 1–2s clean droughts** AND **`CV > 0.70`** (unlike timed timers, zero `blackoutActive` notification flapping!).
-3. **Rank #3 (Wildcard — Evaluate Only If #1/#2 Plateau) — Zero-Hold Sawtooth Phase-Warp (`wavePeakMs: 36–44ms`, `preserveOrder: false`) + Micro-Drops:**
-   - Warps packet arrival velocity (`0.88×` ramp → `1.5×` snap cliff every `~360ms`) without `135ms` holding walls. **Honest caution:** adds `~+12–16ms` avg Upload delay, which historically felt sluggish on Team B's own shots; only pursue if `+0ms` Upload mechanisms plateau on `50–62 Hz` servers.
+| Scenario (8s live `v1.3.11` Go engine) | Up Loss | Up Avg / Peak Delay | `OutU` `p50 / p95 / p99 / max` | `maxCln` | `350ms` Hit (`>=75`) | `600ms` Hit (`>=75` / `2×>=75`) | OOO Cliffs | `Dn` Drop `[32-55 / 56-84 / 85-255 / 256+]` | `Dn >=85B` Delayed | Engine Stats Ping |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Pack v32 @ Up50/Dn24` | `32.0%` | `+0.0 / 0ms` | `20 / 101 / 121 / 140ms` | `440ms` | `77%` | `100% / 94%` | `0.0/s` | `11.5 / 0.0 / 0.0 / 0.0%` | **`0`** | `+1ms (pk +54)` |
+| `Pack v32 @ Up61/Dn45` | `29.9%` | `+0.0 / 0ms` | `16 / 98 / 115 / 115ms` | `426ms` | `79%` | `100% / 82%` | `0.0/s` | `50.0 / 0.0 / 0.0 / 0.0%` | **`0`** | `+1ms (pk +56)` |
+| **`Cand 1 (TightAsym+32-84B) @ Up50/Dn24`** | **`32.0%`** | **`+0.0 / 0ms`** | **`20 / 100 / 121 / 140ms`** | **`320ms`** | **`89%`** | **`100% / 88%`** | `0.0/s` | **`65.4 / 52.0 / 0.0 / 0.0%`** | **`0`** | `+2ms (pk +65)` |
+| **`Cand 1 (TightAsym+32-84B) @ Up61/Dn45`** | **`30.7%`** | **`+0.0 / 0ms`** | **`17 / 98 / 115 / 116ms`** | **`329ms`** | **`87%`** | **`100% / 74%`** | `0.0/s` | **`47.8 / 50.0 / 0.0 / 0.0%`** | **`0`** | `+2ms (pk +63)` |
+| **`Cand 2 (Sawtooth+32-55B) @ Up50/Dn24`** | **`29.5%`** | **`+17.5 / 38ms`** | **`22 / 92 / 113 / 135ms`** | **`240ms`** | **`84%`** | **`93% / 74%`** | **`1.5/s`** | **`26.9 / 0.0 / 0.0 / 0.0%`** | **`0`** | `+12ms (pk +63)` |
+| **`Cand 2 (Sawtooth+32-55B) @ Up61/Dn45`** | **`31.4%`** | **`+19.8 / 40ms`** | **`18 / 96 / 132 / 148ms`** | **`230ms`** | **`98%`** | **`100% / 93%`** | **`3.5/s`** | **`23.9 / 0.0 / 0.0 / 0.0%`** | **`0`** | `+11ms (pk +64)` |
 
-### Exact `v1.3.12` Bug-Fix Checklist (Verified From `git diff`)
-1. **Telemetry / Sensor Fixes (High ROI — Stops Poisoned Diagnosis!):**
-   - Sync Go window reset (`impairment.go:3321`: `9500ms` → snapshot-on-read or exact `10000ms` ring/double-buffer) with `QaSessionRecorder.kt:582` so `OutU p95` & `maxHole` NEVER get overwritten by 0.5s scraps.
-   - Raise `OutU` histogram cap `250ms → 600ms` and `maxHole` cap `600ms → 1500ms` (`impairment.go:460-470`).
-   - Stop emitting raw `TopUdpServer` IP:port over `control.sock` (`impairment.go:3499`) — anonymize inside Go too.
-   - Key `QaSessionRecorder` stats by `(packName, presetId)` so different packs sharing `all_traffic_195` never merge.
-   - Add **explicit `Down 32–55B` drop counter** so we can verify Tiny-ACK starvation directly in live `[10s]` logs!
-2. **CPU / Latency Hygiene Fixes:**
-   - Remove `lastNotifBlackout != stats.blackoutActive` from `FieldNetVpnService.kt:498` (keep notification update strictly on `impairmentActive` / preset change -> kills 100% of 2–4×/sec SystemUI Binder IPC!).
-   - Debounce `SimPrefs` XML writes (`2s → 15s` + on preset switch / marker tap / stop) and move `recordForensicMarker` battery/RAM reads off the UI thread.
-   - Fix `schedWatchdogLoop` (`impairment.go:1419`) to measure `time.Now().Sub(expected)` instead of `<-timer.C`.
-   - Fix IPv4 fragment mask (`impairment.go:213`: `& 0x3fff != 0`) so `>MTU` fragmented packets are never split-shaped.
-   - Make `protectSocket` non-blocking / off the `tunReadLoop` hot path for newly opened UDP flows.
+*(300s steady-state Monte Carlo confirms: `Cand 1` Upload = `31.7%` loss, `CV=0.54`, `max=131–140ms`, `Dn` drops `2.95/s @ Dn24` & `5.40/s @ Dn45` with `0.0%` on `>=85B`; `Cand 2` Upload = `30.6%` loss, `CV=0.38–0.49`, `max=150–160ms`, `2.2–2.8/s` OOO cliffs, `Dn` drops `1.43–2.79/s` strictly inside `32–55B`.)*
+
+---
+
+## 4. BRUTALLY HONEST VERDICT ON `v1.3.12` APK REBUILD
+
+- **Real Cloud-Only Headroom Remaining in `v1.3.11`:** **Meaningful, ONE last major round (`Pack v33` — Cand 1 + Cand 2)!** We have NOT yet tested (a) tight-gap `<320ms` Asymmetric Double-Tap + `32–84B` BiDir OR (b) `Sawtooth 280/36` Velocity-Warp + `84/190` + `32–55B` BiDir. Testing these two genuinely different cloud mechanisms first takes **5 minutes** and **zero** APK build/install friction!
+- **Exact Hard Structural Ceiling of `v1.3.11` (Why `v1.3.12` Will Be Needed If Pack v33 Plateaus):**
+  1. `v1.3.11` cannot combine `MorphMode` with `AsymmetricMode` or `LayerPulseOnBase` (`impairment.go:1751` zeroes them out).
+  2. `v1.3.11` has **no** bounded millisecond-clocked Pareto/renewal burst engine (so we cannot fire chaotic non-periodic `95–155ms` bursts with `cleanMax <= 210ms` and `CV > 0.70` at `+0ms`).
+  3. `v1.3.11` lacks a `Down 32–84B` drop counter and has the `9.5s vs 10.0s` `OutU` scrap-window bug (`impairment.go:3321`) + `2–4×/sec` notification IPC (`FieldNetVpnService.kt:498`).
+- **Exact Concrete Stop/Go Trigger to Build `v1.3.12` APK:**
+  - **Test Pack v33 Cand 1 & Cand 2 across `>= 10` live TDM marks (including `>= 4` marks on fast `gD50 < 35ms` servers).**
+  - **STAY CLOUD-ONLY** if either candidate hits **`>= 65%` win rate overall AND `>= 50%` on fast `gD50 < 35ms` servers** with zero Team-B aim lag / screen stutter.
+  - **TRIGGER `v1.3.12` APK REBUILD IMMEDIATELY** if BOTH Cand 1 and Cand 2 stay **`<= 40%` on fast `gD50 < 35ms` servers** OR Cand 1 causes `56–84B` micro-stutter AND Cand 2's `+18ms` Sawtooth feels sluggish — because at that point every single clean wire lever in `v1.3.11` has been exhausted and we need `v1.3.12`'s **bounded-tail millisecond chaos + Morph-with-BiDir + clean `10.0s` sensors + zero notification spam**!
