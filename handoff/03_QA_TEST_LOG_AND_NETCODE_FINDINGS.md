@@ -1185,4 +1185,38 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
   2. **Smart Between-Fight Clean Breath (`4–6s`) + Optional Multi-Style Auto-Switch** (runs only on calm respawn/walking lulls, aborts instantly if combat starts!).
   3. **Fix ALL 4 hidden `v1.3.11` bugs** (kill `NotificationManager` 2–4×/s spam, stop `tunReadLoop` `protectSocket` stalls, fix `9.5s vs 10s` sensor wipe + `>600ms` hole drop + `OutU` 250ms cap + `time.Now()` lag watchdog + `TopUdpServer` local JSON privacy + `0x3fff` fragment mask + `FlushNowEpoch` heap epoch guard + recorder cross-pack isolation).
 
+---
+
+## 36. Live `Pack v31` Post-Mortem (`Comments #139–#141`), GFX 60-FPS Packet-Shrink Discovery, Manual-Toggle Verdict & Two-Chat Peer-Challenger Launch (`2026-12-29`)
+
+### A. Comment `#139` (`18:36–18:40`, `Srv #1` — Pre-v31 Manual ON/OFF Toggle Check)
+* User manually toggled `#8 Zero-Timer Organic 30/76` ON/OFF (`82s → Normal 22s → 3s → Normal 12s → 44s → Normal 5s → 22s → Normal 3s → 10s → Normal 3s`) + `38s` on `Tight Angle 205/235` on `Srv #1` (`Down 31–36/s`, `Gap D 32/36ms`, `Up 61/s`, `Gap U 16/23ms`, `27.9°C / Th0`, `RAM 640M`, `Lag 0–3ms`).
+* **Result:** **`0 WORKED / 0 MELTED`**. User noted manual toggling didn't make much difference AND players respawn **immediately** in TDM, making manual ON/OFF toggling impractical.
+* **Verdict:** Do **NOT** ask the user to manually toggle presets ON/OFF mid-match!
+
+### B. Comment `#141` (`19:00:02–19:03:31`, `209s` Nonstop on `Srv #3` — `Pack v31` Slot `#10` `Organic 30/78 ALL ★`)
+* **User Verdict (Brutally Honest):** Felt **"very, very weak"** (maybe felt it once, felt like placebo, Team A still melted Team B in 1ms especially towards the end).
+* **Live Scoreboard:** **`0 WORKED / 3 MELTED`** (`19:02:51` at `169s`, `19:03:18` at `196s`, `19:03:28` at `206s`). All-time deduplicated scoreboard across `#1–#141`: **`23 WORKED / 51 MELTED`** (`74` total).
+* **Device & GFX Tool Hardware Audit (`100%` HEALTHY!):**
+  * `Temp 27.9–28.3°C`, `Th0` (zero thermal throttle), `RAM 660–700M`, `Lag 0–3ms`, `ISP 26–40ms / EU 132–154ms`, `Up = 58–64/s (med 61/s)`, `Gap U = 16/22ms`.
+  * **Conclusion:** The user's Galaxy A15 and GFX tool are **NOT** throttling, overheating, or lagging the game — the GFX tool is doing its job (locking smooth 60 FPS!).
+* **Four Exact Reasons `Pack v31 #10` Failed Live (`#141` Forensics):**
+  1. **60-FPS Packet-Count Shrink (`impairment.go:1176-1188`):** `shouldDropLocked` runs Gilbert-Elliott per **PACKET** (`30/78` → `stayBad=0.846`, `enterBad=0.066`), NOT per millisecond! At locked 60 FPS (`Up = 61/s`, `16.4ms/pkt`), mean burst shrank to `106.5ms` (vs `144ms` at `45 pps`) and live **`OutU p95` median collapsed to `35ms`** (more than **2× weaker** than `#8`'s `79.5ms` at `50/s` on `Srv #35`!), while `~43` clean packets/sec repaired tracking fast!
+  2. **Ultra-Fast `49–62/s` Server (`Srv #3`, `Gap D = 15–24ms`):** Over **2× faster** than slow `Srv #35` (`Down = 23/s`, `Gap D = 49ms`). Cross-tab across ALL `v1.3.11` marks:
+     * `Gap U p95 <= 26ms` (locked 60Hz) × `Gap D p50 < 35ms` (fast `30–62 Hz` server): **`1 WORKED / 17 MELTED`**!
+     * `Gap U p95 > 26ms` × `Gap D p50 < 35ms`: **`3 WORKED / 10 MELTED`**.
+     * `Gap U p95 > 26ms` × `Gap D p50 >= 35ms` (slow `20–28 Hz` server): **`10 WORKED / 20 MELTED`**.
+     * **Critical Paradox:** Early `Pack v7/v8` (`MAX Timed 75ms ALL`, `MAX Layered 80ms ★` in `#8/#9/#11`) DID work at `Up = 60–62/s` AND `Down = 33–48/s` (because they were **millisecond-based**, NOT packet-count-based!), and in `v1.3.11` **BiDir** (`#117` `2W/0M`, `#122` `1W/1M`) was the only other approach with wins on fast servers.
+  3. **Naked Clean Droughts Mid-Fight (User's "Old `1.4s` Pause/Gap" Check):** Verified ZERO fixed `1.4s` pause timers exist (`pulseOnMs=0, pulseOffMs=0, AutoGuard=OFF, Lag=0–3ms`). **HOWEVER**, memoryless G-E `30/78` STILL rolls `>=500ms` naked clean gaps **`21.9×/min`** and `>=1.0s` naked gaps **`2.9×/min`** (`20.2%` of seconds drop `<=15%`). Exact `5s Replay` proof on all 3 melts:
+     * `19:02:51`: `-2s 8/58d (14%)`, `0s 0/32d (0%!)`, `OutU max 149ms`.
+     * `19:03:18`: **`-1s 4/61d (6.5%!)`** with `dn67` server pkts/s pouring in right before elimination!
+     * `19:03:28`: `-2s 11/63d (17%)`, `-1s 12/59d (20%)`, then `31/42d` hit at `0s` AFTER death!
+  4. **3-Minute Nonstop Adaptation Fade:** Ran `209s` straight; all 3 melts clustered at `169s`, `196s`, `206s`.
+
+### C. Two-Chat "Boss (Chat 1) + Independent Peer Challenger (Chat 2)" Activated (`2026-12-29`)
+* Per user's request, instead of Chat 1 blindly pushing our old `v1.3.12` draft after Pack v31 failed live, we activated **Chat 2 as an Independent Peer Challenger & Heavy Netcode/Go/Kotlin Engineer**:
+  * **Saved lightweight skill:** `gamenet-qa-chat2-challenger`.
+  * **Clean zero-bloat brief:** `handoff/CHAT2_TASK.md` (Mission #1: run `git diff v1.3.0..HEAD`, challenge Chat 1's `#141` diagnosis & `v1.3.12` draft, propose & Go/Python-simulate **Top 2–3 FPS-independent 60Hz-safe + Fast-Server-capable netcode weapons** — including Millisecond No-Drought Heavy-Tail, BiDir Tiny-ACK `<=80B` starvation, and Chat 2's wildcard idea — write to `handoff/CHAT2_RESULT.md` on `main`, ZERO `releases` push!).
+
+
 

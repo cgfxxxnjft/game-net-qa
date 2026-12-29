@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> Updated: 2026-12-28 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v31` (LIVE on `releases/ai_profiles.json` — ZERO APK rebuild! Surgical Slot `#10` ONLY: `Organic Chaos 30/78 ALL +0ms, Zero 256+B Leak!`, `blackout = false` -> ZERO NotificationManager spam; Slots `#1–#9` byte-identical to Pack v28/v30!)** | Telemetry: **`138` live reports on Issue `#1` through `2026-12-27T06:27:29Z`** | Active Game Plan: **Path A — Step 1 (Pack v31 live 1–2 match test) → Step 2 (`v1.3.12` APK upgrade)** | Chat 2: **PAUSED**
+> Updated: 2026-12-28 | Live App Version: **`GameNet QA v1.3.11` (`versionCode: 16`, LIVE on `releases`, signed with permanent project keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | Live Cloud Pack: **`Pack v31` (LIVE on `releases/ai_profiles.json` — Slot `#10` tested live in `#141`: `0W/3M` on `49–62/s` `Srv #3` at locked 60 FPS!)** | Telemetry: **`141` live reports on Issue `#1` through `2026-12-29T00:03:56Z` (`74` deduped marks: `23W / 51M`)** | Active Workflow: **Two-Chat Boss (Chat 1) + Independent Peer Challenger (Chat 2 — ACTIVE on Mission #1 in `handoff/CHAT2_TASK.md`, skill `gamenet-qa-chat2-challenger`)**
 
 ---
 
@@ -18,7 +18,7 @@
 
 ## 2. Live Downloads, Direct Send-to-AI Channel & Cloud Sync URLs (`releases` Branch)
 
-All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB RAM, North America → EU servers at `~135–160ms` real ping)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
+All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB RAM, GFX tool smoothly locking 60 FPS, North America → EU servers at `~135–160ms` real ping)** sit on the `releases` branch of `cgfxxxnjft/game-net-qa`:
 
 * **Samsung A15 APK (`v1.3.11`, build 16 — LIVE on `releases` @ `0fa3843`):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
@@ -26,24 +26,24 @@ All live files for Team B's **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB R
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
 * **1-Tap Cloud AI Presets Pack (LIVE on `releases/ai_profiles.json` — `Pack v31`):**
   `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`138` live reports through `2026-12-27T06:27:29Z`):**
+* **Direct 1-Tap & Automated Match-End `Send to AI` Channel (`141` live reports through `2026-12-29T00:03:56Z`):**
   `https://github.com/cgfxxxnjft/game-net-qa/issues/1` — User's private Fine-Grained GitHub Token is saved locally on their Samsung A15 (Auto-Send ON + Notification Bar `"Send to AI"` works mid-match without leaving the game!). Read all reports cleanly via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`. **NEVER bake a PAT into git or APK (public repo)!**
 
 ### Current Live `Pack v31` Lineup (`releases/ai_profiles.json` == `handoff/pack_v31_ai_profiles.json`)
 *(Slots `#1–#9` are 100% byte-identical to Pack v28/v30; ONLY Slot `#10` changed in Pack v31.)*
 
-| Slot | Preset ID | Name | Exact Key Config (`v1.3.11` Wire) | Live Track Record (`#1–#138`) |
+| Slot | Preset ID | Name | Exact Key Config (`v1.3.11` Wire) | Live Track Record (`#1–#141`) |
 |---:|---|---|---|---|
 | `#1` | `classic_v14_4_exact` | `OLD WINNER: Pack v14 #4 Classic Morph` | `<=130B`, `morphStyle="classic"`, `+2ms` | Old winner *(note: lost `v1.3.4` double-drop glue holes in `v1.3.5`)* |
 | `#2` | `classic_v15_6_locked` | `OLD WINNER: Pack v15 #6 Locked 1.22x` | `<=130B`, `morphStyle="pure0ms"` (`122%` scale), `+0ms` | Old winner *(note: `DoubleTapGapMs` not scaled by `122%`)* |
-| `#3` | `classic_v8_7_exact` | `OLD WINNER: Exact Pack v8 #7 (75/165 ALL)` | `ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` | **`3W / 1M`** (true 1-to-1 wire timing; untested on slow Dec 27 servers!) |
+| `#3` | `classic_v8_7_exact` | `OLD WINNER: Exact Pack v8 #7 (75/165 ALL)` | `ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` | **`3W / 1M`** (true 1-to-1 wire timing; worked at `60/s Up` & `35/s Down` in `#8`!) |
 | `#4` | `smooth_desync_med` *(Quick Dock)* | `OLD WINNER: Pack v18 #7 Split Morph` | `<=130B`, `morphStyle="split_morph"`, `flushReverse`, `34ms` | Old winner *(note: M2 tail silently clamped `34→24ms` in `v1.3.8`; `0W/2M` recent)* |
 | `#5` | `new_zero_loss_deep_165` | `0%-Loss Deep Stop-and-Sprint 165/135` | `<=255B`, `bufferStall`, `165/135 ±20ms`, `IN-ORDER` | **`0W / 2M`** (upload holding dead!) |
 | `#6` | `new_deep_wall_130_ctrl` | `A/B Control: Deep Wall 155/145 <=130B` | `<=130B`, split-hold `85–130B`, `155/145 ±22ms` | **`0W / 2M`** (upload holding dead!) |
 | `#7` | `jiggle_clump` *(Quick Dock)* | `Pure +0ms Deep Punch 105/165 <=255B` | `<=255B`, `blackout`, `105/165 ±22ms`, `+0ms` | **`0W / 1M`** (`256+B` leaked!) |
-| `#8` | `fast_micro_hitch` *(Quick Dock)* | `Zero-Timer Deep Organic Chaos (30/76)` | `42–255B`, `loss=30%`, `burstCorr=76%`, `+0ms`, `blackout=false` | **`6W / 5M`** (**#1 all-time!** `6W/2M` slow `20–24Hz`, `0W/3M` fast `Srv #29` where `256+B` leaked; `4W/0M` fresh `<=35s` vs `2W/5M` `>=60s`!) |
+| `#8` | `fast_micro_hitch` *(Quick Dock)* | `Zero-Timer Deep Organic Chaos (30/76)` | `42–255B`, `loss=30%`, `burstCorr=76%`, `+0ms`, `blackout=false` | **`6W / 5M`** (**#1 all-time!** `6W/2M` slow `20–24Hz`, `0W/3M` fast `Srv #29`; `#139` manual toggling on `34/s` `Srv #1` yielded `0W/0M`) |
 | `#9` | `strong_ooo_0loss` | `Snappy Wall 125/120 IN-ORDER <=255B` | `<=255B`, split-hold `85–255B`, `125/120 ±18ms` | **`0W / 2M`** (upload holding dead!) |
-| `#10` | `all_traffic_195` | `Organic Chaos 30/78 ALL (+0ms, Zero 256+B Leak!)` | `ALL UDP` (`0..0`), `loss=30%`, `burstCorr=78%`, `+0ms`, `blackout=false` | **NEW (`Pack v31`, Step 1 live test — closes `#8`'s `7.5×` `256+B` recovery leak, zero notification spam!)** |
+| `#10` | `all_traffic_195` | `Organic Chaos 30/78 ALL (+0ms, Zero 256+B Leak!)` | `ALL UDP` (`0..0`), `loss=30%`, `burstCorr=78%`, `+0ms`, `blackout=false` | **`0W / 3M`** (`#141` `209s` on ultra-fast `49–62/s` `Srv #3` at locked 60 FPS — `OutU p95` collapsed to `35ms`, `-1s 4/61d` naked clean gaps!) |
 
 ### Important Signing, Auto-Update & Keystore Continuity Notes
 * **Permanent Project-Attached Release Keystore (`v1.3.11+` FOREVER!):**
@@ -92,7 +92,7 @@ Cross-compiled static ELF binary lives in `app/src/main/jniLibs/arm64-v8a/libnet
 2. `handoff/02_PROJECT_STATE_AND_CODE_MAP.md` — **This file** (live `v1.3.11` + `Pack v31` state, all 10 live slots, `v1.3.12` fix backlog, verification commands).
 3. `handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md` — Full chronological record Pack v1 → v31, Comments `#1`–`#138` (**read Sections 33–35 first**).
 4. `handoff/04_EXTERNAL_NETCODE_CONSULT_BRIEF.md` & `handoff/05_INDEPENDENT_NETCODE_REVIEW.md` — Earlier external review archive.
-5. `handoff/CHAT2_TASK.md` & `handoff/CHAT2_RESULT.md` — Chat 2 bridge (`PAUSED` until Step 2 `v1.3.12` begins).
+5. `handoff/CHAT2_TASK.md` & `handoff/CHAT2_RESULT.md` — **ACTIVE Two-Chat Bridge** (`Chat 2` Peer Challenger Mission #1 live in `CHAT2_TASK.md`; launch skill `gamenet-qa-chat2-challenger`).
 6. `handoff/pack_v24_ai_profiles.json` … `handoff/pack_v31_ai_profiles.json` — Historical pack archives + **`pack_v31_ai_profiles.json` (LIVE on `releases`)**.
 7. `verify_pack.sh` & `verify_apk.sh` — Permanent mechanical pre-release gates (zero verbal-only promises!).
 8. `handoff/GEMINI_PACK_1_PROJECT_AND_CODE.txt` & `handoff/GEMINI_PACK_2_LIVE_REPORTS.txt` — **OUTDATED Dec 23 snapshots — DO NOT waste tokens reading!**
