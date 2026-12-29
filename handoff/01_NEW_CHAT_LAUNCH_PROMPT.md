@@ -1,4 +1,4 @@
-> UPDATE Dec 29 (149 reports): Pack v32 live on Slot #10 (`4W/5M` overall; `4W/1M` on Srv #12 with ZERO fade at 4m26s; `0W/2M` fast Srv #11; `0W/2M` slow Srv #14; zero aim-lag freezes). Next-Level Master Plan (`v1.3.12` Smart Duel-Burst + Velocity-Warp + 32-84B BiDir + 4 new privacy-safe sensors + optional Cloud v33 gap-closer) proposed to user; awaiting user go-ahead. See Section 38 of `handoff/03`.
+> UPDATE Dec 29 (149 reports): Pack v32 live on Slot #10 (`4W/5M`; `4W/1M` Srv #12 zero fade at 4m26s; `0W/2M` fast Srv #11; `0W/2M` Srv #14; zero aim-lag). DECISION: CLOUD-FIRST (`Pack v33`, ZERO APK rebuild!) BEFORE any `v1.3.12` APK rebuild — verified `v1.3.11` ALREADY supports gap-closing (`385ms->~170ms`), Sawtooth Velocity-Warp (`WavePeriodMs/WavePeakMs`), wider `32-84B` Download ACK band, & `SplitOoo` in cloud JSON! Chat 2 Mission #2 ACTIVE in `handoff/CHAT2_TASK.md`. See Section 38-39 of `handoff/03`.
 
 # Launch Prompts for Chat 1 (Boss/Auditor) & Chat 2 (Peer Challenger/Engineer) — Clean Handoff `2026-12-29`
 

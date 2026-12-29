@@ -1251,3 +1251,17 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
     3. **Fix `MorphMode` (preserve BiDir & Layered loss) + Surgical `32–84B` Download ACK Band** (leaves `>=85B` & `256+B` enemy visuals `+0ms` untouched).
     4. **4 New Privacy-Safe Sensors:** (a) Last-3s `100ms` Fight Strip on every WORKED/MELTED tap, (b) Live Download Drop/Gap + Download Size-Band Split, (c) Per-Size Upload Drop Counter + Active Phase Tag, (d) Server-Reaction & Live Echo-Ping RTT sensor.
     5. **6 Verified `v1.3.11` Bug Fixes:** `9.5s/10s` wipe sync, `(packName, presetId)` key split, stop `2–4×/s` notif spam, debounce 2s XML writes, `schedWatchdogLoop` + IPv4 fragment mask, anonymize IP inside Go.
+
+---
+## Section 39 — Cloud-First Strategy Lock & Chat 2 Mission #2 Dispatched (Dec 29)
+- **User Pushback & Chat 1 Code Verification (`impairment.go:796-834, 973-1015`):**
+  - User smartly challenged rushing into a `v1.3.12` APK rebuild: *"Will rebuilding improve existing presets, or can we test stronger presets first?"*
+  - **Brutal Truth Verified Directly in `impairment.go`:**
+    1. Rebuilding `v1.3.12` does **NOT** magically make existing `v1.3.11` presets stronger (`v1.3.11` has zero wire bug weakening them).
+    2. **3 Next-Level weapons are ALREADY coded inside `v1.3.11` and runnable via Cloud JSON RIGHT NOW (`ZERO` APK rebuild):**
+       - Closing Pack v32's `385ms` clean OFF gap (`385ms -> ~160-185ms`, hard-capped `<=155ms` max hole).
+       - **Sawtooth Velocity-Warp (`WavePeriodMs` + `WavePeakMs` + `WaveShape="sawtooth"`, `impairment.go:973-995`)** with built-in `±12%` organic cycle fuzz!
+       - **Wider Surgical Download ACK Band (`32-84B`, `impairment.go:799-800`)** catching `75-77B` syncs while keeping `>=85B` and `256+B` enemy visual snapshots 100% untouched at `+0.0ms` (live APK has no `55B` hard cap; only `verify_pack.sh` / `SimModelsTest.kt` currently lock `<=55B`).
+       - Plus always-on `SplitOoo` (`impairment.go:831-834`).
+    3. `v1.3.12` APK rebuild is ONLY needed AFTER Cloud `Pack v33` if we still need **Smart Fight-Burst Mode**, **fixed `MorphMode`+BiDir**, and the **4 new privacy-safe sensors** (`0.1s` fight strip, live Download drops/size bands, shot-vs-movement drop split, live echo-RTT).
+- **Chat 2 Mission #2 Dispatched (`handoff/CHAT2_TASK.md`):** Independent audit of `#146–#149`, ruthless challenge of `385ms` gap / `56-84B` Download safety / Sawtooth Wave / `SplitOoo` interactions in `v1.3.11`, top 2 genuinely distinct Cloud-Only `Pack v33` candidates, real `v1.3.11` Go `-race` wire tape-measure (`go-engine/pack_v33_wire_test.go`), and honest verdict on cloud headroom vs `v1.3.12` trigger.
