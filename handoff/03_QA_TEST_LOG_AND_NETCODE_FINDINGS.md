@@ -1195,7 +1195,7 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
 * **Verdict:** Do **NOT** ask the user to manually toggle presets ON/OFF mid-match!
 
 ### B. Comment `#141` (`19:00:02–19:03:31`, `209s` Nonstop on `Srv #3` — `Pack v31` Slot `#10` `Organic 30/78 ALL ★`)
-* **User Verdict (Brutally Honest):** Felt **"very, very weak"** (maybe felt it once, felt like placebo, Team A still melted Team B in 1ms especially towards the end).
+* **User Verdict (Brutally Honest):** Felt **"very, very weak"** (maybe felt it once, felt like placebo, Team A still melted Team B in 1ms especially towards the end) **AND it lagged badly right in front of Team A, messing up Team B's OWN aim** — much worse than even the strongest older presets (working *against* Team B due to uncontrolled `302–472ms` ALL-UDP holes including `256+B` triggering server rollback mid-duel!).
 * **Live Scoreboard:** **`0 WORKED / 3 MELTED`** (`19:02:51` at `169s`, `19:03:18` at `196s`, `19:03:28` at `206s`). All-time deduplicated scoreboard across `#1–#141`: **`23 WORKED / 51 MELTED`** (`74` total).
 * **Device & GFX Tool Hardware Audit (`100%` HEALTHY!):**
   * `Temp 27.9–28.3°C`, `Th0` (zero thermal throttle), `RAM 660–700M`, `Lag 0–3ms`, `ISP 26–40ms / EU 132–154ms`, `Up = 58–64/s (med 61/s)`, `Gap U = 16/22ms`.
