@@ -1,6 +1,6 @@
 # GameNet QA — Master New-Chat Handoff & Operating Rules (`v1.3.12` Build 18 + `Pack v34` LIVE)
 
-> **Updated:** `2026-12-30` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** `Pack v34` (`releases/ai_profiles.json`) | **Reports Audited:** `163` live TDM reports on GitHub Issue `#1` (`104+` deduped fights) | **Next Incoming Reports:** `#164+` (first live `v1.3.12` + `Pack v34` tests with 4 brand-new privacy-safe sensors!).
+> **Updated:** `2026-12-30` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** `Pack v34` | **Reports Audited:** `169` (`#168–#169` FIRST `v1.3.12` MATCH CAUGHT THE EXACT 90-SECOND SERVER ADAPTATION SWITCH LIVE: `React Srv` was NEGATIVE `8/8` slices `t=20..81s` `[-40% on ★ WORKED]` then FLIPPED POSITIVE `14/17` slices `t=91..257s` `[+10..+34%]` as `L60` hit `33–34%`, while `DnSz <56B` shrank `19%→9%` and `DnShp` collapsed `5.7/s→0.0/s`! See Section 43 of `handoff/03`!)
 
 ---
 

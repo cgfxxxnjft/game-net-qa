@@ -1310,3 +1310,22 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
     - **Slot `#10` (`all_traffic_195`):** `Bounded Renewal Chaos (68-132/155-275)` — FPS-independent wall-clock aperiodic chaos (`+0ms` Up, hard `<=150ms` clamp, zero `blackoutActive` notification flap) + strict `32–55B` Download ACK shaping!
   - **4 New Privacy-Safe Sensors Active:** `3s Strip(100ms)` on marks, live `DnShp / OutD / DnSz`, `UpDrp Mov/Act + PhaseTag`, and payload-free `EchoRttMs + SrvReactDeltaPct` (will let us measure live whether the server exposes a detectable buffer-stretch signature between Minute 1 and Minute 6 before ever wiring game-driven auto-adjustment!).
   - **6 Bug Fixes Active:** Zero notification flapping, 15s XML debounce, off-UI-thread mark capture, non-blocking `RawUdpRelay` (`129µs`), aligned `10s` histogram rollover + real watchdog + IPv4 `0x3fff` fragment mask + Go-side IP anonymization, and pack-scoped telemetry records.
+
+---
+## Section 43 — First `v1.3.12` Live Match (`#168–#169`) — MASSIVE SENSOR BREAKTHROUGH: Server's Exact 90-Second Adaptation Switch Caught Live! (Dec 30)
+- **Live Score (`#168–#169`, `Srv #10`, `D=36ms`, 169 total reports):**
+  - `#10 Renewal Chaos + 32-55B ★`: **`1 WORKED / 2 MELTED`** (`WORKED` at `t=44s`, `MELTED` at `t=99s` & `t=212s`).
+  - `#9 BiDir Drift Morph + 32-55B ★`: **`0 WORKED / 1 MELTED`** (switched in at `t=216s` when `L60` was already pinned at `34%`; melted at `t=255s` in `[M2-DblTap]`).
+- **ALL 4 NEW `v1.3.12` PRIVACY-SAFE SENSORS PAID OFF ON MATCH #1 — EXACT MRI SCAN OF THE 90-SECOND FADE:**
+  1. **`React Srv` (Sensor #4) CAUGHT THE EXACT SECOND THE SERVER FLIPPED MODE (`t = 90s`!):**
+     - **`t = 20s..81s` (WORKING PHASE):** `React Srv` was **NEGATIVE on `8 out of 8` consecutive 10s slices**: `-33%, -5%, -24%, -40% [★ WORKED at t=44s], -2%, -3%, -3%, -27%` (server stalled/hesitated right after our Upload holes!).
+     - **`t = 91s..257s` (FADED PHASE):** Right after `L60` hit **`33–34%`** at `t=90s`, **`React Srv` FLIPPED POSITIVE on `14 out of 17` slices** (`+10%, +25%, +34%, +11%, +11%, +29%, +10%, +28%, +12%, +11%, +8%, +6%, +13%`!) — the server switched into high-loss compensation/retransmit burst mode!
+  2. **`DnSz` & `DnShp` (Sensor #2) CAUGHT THE SERVER RE-PACKING TINY ACKs AFTER 90s:**
+     - On `22:14:13 [★ WORKED]` (`t=44s`): `DnShp = 5.7/s`, `DnSz <56B = 19%`, `85–255B = 33%`, `L60 = 24%`.
+     - After `t=90s` (`MELTED` at `22:17:01` & `22:17:44`): `DnSz <56B` dropped in half (`19% → 9–10%`), `85–255B` jumped (`33% → 52–53%`), and `DnShp` collapsed (`5.7/s → 0.0–0.5/s`)!
+  3. **`3s Strip(100ms)` (Sensor #1) RULED OUT CLEAN GAPS ON `#10 Renewal`:**
+     - At `22:17:01 [✗ MELTED 1ms]`, `maxCln = 200ms` (`4,3(133),0,3,4(117),0,3,5(134),0,3,4(206)...`) — **ZERO `>200ms` clean gaps** in the last 3 seconds, yet Team B STILL melted in 1ms once the server flipped at `t=90s`!
+- **Next Hypotheses & User Slot Flexibility:**
+  1. Confirm on 2–3 more `v1.3.12` matches (including starting fresh on `#9 BiDir-Drift` from `t=0s`!) whether `React Srv` flipping negative → positive happens every time fade begins! If confirmed, **we have found the real game-side auto-detect signal the user asked for!**
+  2. Test keeping **`L60` strictly below the server's ~30% trigger threshold** (`L60 ~18–24%`, e.g., sharper `110–145ms` bursts with wider clean spacing OR low-duty/high-duty `L60` waves) so the server NEVER flips into `+10..+34%` compensation mode at `t=90s`!
+  3. User explicitly said they are open to replacing dead/unused slots (`#5/#6/#7` `0W/5M`, etc.) to test **4–5 genuinely different ideas** in one pack instead of only 2 slots!
