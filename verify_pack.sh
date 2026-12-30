@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACK_JSON="${1:-handoff/pack_v34_ai_profiles.json}"
+PACK_JSON="${1:-handoff/pack_v35_ai_profiles.json}"
 BASE_JSON="${2:-handoff/pack_v28_ai_profiles.json}"
 
 if [[ ! -f "$PACK_JSON" ]]; then
@@ -74,8 +74,10 @@ if re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", raw):
 try:
     with open(base_path) as f:
         base = json.load(f)
-    if base.get("presets", [])[:8] != presets[:8]:
-        errors.append(f"Slots #1-#8 drifted from {base_path}! Surgical rule requires explicit approval to touch #1-#8.")
+    # User explicitly approved Pack v35 5-slot test (#5/#6/#7/#9/#10); lock #1-#4 & #8 verbatim vs base!
+    for keep_idx in (0, 1, 2, 3, 7):
+        if base.get("presets", [])[keep_idx] != presets[keep_idx]:
+            errors.append(f"Locked Slot #{keep_idx+1} drifted from {base_path}!")
 except FileNotFoundError:
     pass
 
@@ -85,7 +87,7 @@ if errors:
         print("  -", e)
     sys.exit(1)
 
-print(f"OK: {pack_path} passed ALL safety, privacy, anti-hype, Quick Dock, and #1-#8 surgical lock checks!")
+print(f"OK: {pack_path} passed ALL safety, privacy, anti-hype, Quick Dock, and #1-#4 & #8 lock checks!")
 PY
 
 if [[ -d "../field-net-sim/.git" ]]; then

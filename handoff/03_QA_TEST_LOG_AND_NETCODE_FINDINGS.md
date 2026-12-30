@@ -1329,3 +1329,13 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
   1. Confirm on 2–3 more `v1.3.12` matches (including starting fresh on `#9 BiDir-Drift` from `t=0s`!) whether `React Srv` flipping negative → positive happens every time fade begins! If confirmed, **we have found the real game-side auto-detect signal the user asked for!**
   2. Test keeping **`L60` strictly below the server's ~30% trigger threshold** (`L60 ~18–24%`, e.g., sharper `110–145ms` bursts with wider clean spacing OR low-duty/high-duty `L60` waves) so the server NEVER flips into `+10..+34%` compensation mode at `t=90s`!
   3. User explicitly said they are open to replacing dead/unused slots (`#5/#6/#7` `0W/5M`, etc.) to test **4–5 genuinely different ideas** in one pack instead of only 2 slots!
+
+---
+## Section 44 — Pack v35 LIVE (User-Approved 5-Slot Cloud-Only Anti-90s-Flip Pack for `v1.3.12`, ZERO APK Rebuild!, Dec 30)
+- **Objective:** Directly attack `#168–#169`'s 90-second server-flip discovery (`React Srv` negative `-40%` at `24%` `L60` -> flipped positive `+10..+34%` once `L60` stayed pinned at `33–34%`!) across **5 genuinely different hypotheses** in ONE pull (`#5, #6, #7, #9, #10`; `#1–#4` & `#8` byte-identical to Pack v28; strict `32–55B` Download locked!).
+- **Real `v1.3.12` Go `-race` Wire Receipts (`go-engine/pack_v35_wire_test.go` — ALL 5 PASS, `100%` untouched `260B` visuals `115/115, del=0`):**
+  1. **Slot `#10` (`#10 Under-23%★`, `all_traffic_195`):** Renewal `80–140 / 290–430ms` + strict `32–55B` BiDir -> `UpLoss=22.2%`, **`UpDelay=+0.0ms (pk +0ms)`**, `MaxGap=160ms`, `StatsPing=+2ms`, `Dn260B=115/115 (del=0)`.
+  2. **Slot `#9` (`#9 Punch-19%`, `strong_ooo_0loss`):** Stealth Max-Punch Renewal `100–148 / 430–610ms` + strict `32–55B` BiDir -> `UpLoss=22.6%` (`~19.2%` steady state), **`UpDelay=+0.0ms (pk +0ms)`**, `MaxGap=178ms`, `StatsPing=+2ms`, `Dn260B=115/115 (del=0)`.
+  3. **Slot `#6` (`#6 Stealth-Saw`, `new_deep_wall_130_ctrl`):** Ultra-low `16.5%` drops (`68/355 ±24ms`) + Continuous Light Sawtooth (`260/26ms`, max 40ms) + strict `32–55B` BiDir -> `UpLoss=16.5%`, `UpDelay=+14.0ms (pk +29ms)`, `MaxGap=117ms`, `StatsPing=+10ms`, `Dn260B=115/115 (del=0)`.
+  4. **Slot `#7` (`#7 BiDir-Drift`, `jiggle_clump`):** Fresh-start `BiDir Drift 3-Phase Morph (6–10s)` + strict `32–55B` BiDir (kept cleanly so user can test from `t=0s` before any server flip!) -> `UpLoss=33.9%`, `MaxGap=158ms`, `StatsPing=+3ms`, `Dn260B=115/115 (del=0)`.
+  5. **Slot `#5` (`#5 UpOnly-23%`, `new_zero_loss_deep_165`):** Pure-Upload control twin of `#10` (`80–140 / 290–430ms`, ZERO Download touch!) -> `UpLoss=23.5%`, **`UpDelay=+0.0ms (pk +0ms)`**, `MaxGap=161ms`, `StatsPing=+0ms`, `Dn260B=115/115 (del=0)`.
