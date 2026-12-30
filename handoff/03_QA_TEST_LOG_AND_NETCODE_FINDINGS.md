@@ -1339,3 +1339,31 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
   3. **Slot `#6` (`#6 Stealth-Saw`, `new_deep_wall_130_ctrl`):** Ultra-low `16.5%` drops (`68/355 ±24ms`) + Continuous Light Sawtooth (`260/26ms`, max 40ms) + strict `32–55B` BiDir -> `UpLoss=16.5%`, `UpDelay=+14.0ms (pk +29ms)`, `MaxGap=117ms`, `StatsPing=+10ms`, `Dn260B=115/115 (del=0)`.
   4. **Slot `#7` (`#7 BiDir-Drift`, `jiggle_clump`):** Fresh-start `BiDir Drift 3-Phase Morph (6–10s)` + strict `32–55B` BiDir (kept cleanly so user can test from `t=0s` before any server flip!) -> `UpLoss=33.9%`, `MaxGap=158ms`, `StatsPing=+3ms`, `Dn260B=115/115 (del=0)`.
   5. **Slot `#5` (`#5 UpOnly-23%`, `new_zero_loss_deep_165`):** Pure-Upload control twin of `#10` (`80–140 / 290–430ms`, ZERO Download touch!) -> `UpLoss=23.5%`, **`UpDelay=+0.0ms (pk +0ms)`**, `MaxGap=161ms`, `StatsPing=+0ms`, `Dn260B=115/115 (del=0)`.
+
+---
+## Section 45 — `#170–#171` Pack v35 Live Forensics, `React Srv` / `EchoRtt` Sensor Audit & First-Principles Reset (Dec 30)
+- **Live Score (`#171`, `Pack v35` on `v1.3.12` — `171` total reports, `138` all-time deduped marks = `39W / 99M`; `v1.3.12` cumulative `#168+#171` = `2W / 10M` across `12` marks):**
+  - *(`#170` was a re-upload of `#168/#169`; `#171` added 2 live TDM matches on fast servers!)*
+  - **Match A (`Srv #9`, FAST `37 Hz`, `D=27ms`):**
+    - **`#10 Under23 + 32-55B ★` (`93s`):** **`0 WORKED / 1 MELTED`** (`22:50:11`). `3s Strip`: **`maxCln=400ms`**, `OutU p95=51ms (max 197ms)`.
+    - **`#9 MaxPunch19 + 32-55B ★` (`49s`):** **`0 WORKED / 2 MELTED`** (`22:50:33`, `22:51:02`). `3s Strip`: **`maxCln=400ms`** repeated clean highways (`430–610ms`), `OutU p95=50–55ms (max 217ms)`.
+    - **`#8 Zero-Timer Organic 30/76` (`87s`):** **`0 WORKED / 3 MELTED`** (`22:51:12`, `22:52:21`, `22:52:29`). `3s Strip`: **`maxCln=700ms / 400ms / 1500ms`**, `OutU max=451 / 336 / 566ms` (confirms `#8` dead on fast `D=27ms` servers).
+    - **`#7 BiDir Drift Morph ★` (`33s` end-of-match):** `0W / 0M`.
+  - **Match B (`Srv #13`, FAST `31 Hz`, `D=32ms`, FRESH START from `t=0s`!):**
+    - **`#7 BiDir Drift Morph ★` (`253s = 4m 13s` continuous run!):** **`1 WORKED / 1 MELTED`** — won at `t=77s` (`22:55:11`, `[M1-Renew]`), survived nearly 3 full minutes without a melt, then melted at `t=250s = 4m 10s` (`22:58:04`, `[M1-Renew]`). Best fast-server endurance seen in `v1.3.12` so far, though only 1 match (`2` marks).
+    - **`#6 Stealth16 + LightSaw ★` (`33s` end-of-match):** `0W / 0M` (untested in fights).
+    - **`#5 UpOnly-23%` (`0s`):** Untested.
+- **3 Critical First-Principles Findings From `#171` + Go Engine Audit (`go-engine/impairment.go`):**
+  1. **PREVIOUS "`React Srv` 90-SECOND FLIP" THEORY BUSTED + 2 SENSOR BUGS CAUGHT IN CODE:**
+     - On `Srv #13` (`#7 BiDir Drift`), `React Srv` did the **exact opposite** of `#168`: it was **POSITIVE (`+36%` on the WIN, `7/12` positive)** during the first 2 working minutes, and **NEGATIVE (`-8%` on the MELT, `8/13` negative)** during minutes 2–4! `MaxPunch19` also melted at `-34%`.
+     - **Go Code Root Causes:** (a) `impairment.go:660-696` overwrites `lastHoleEmitNs` after `350ms` even though the measurement window runs to `370ms`, AND resets counters every 10s so late-window holes divide by `0.25s` with `0` counted packets -> noisy artifacts, NOT a real server smoother detector! (b) `EchoRttMs` (`impairment.go:672-689`) stamps `len(pkt) == 50`, whereas `Echo Ping Bytes` in `#171` proves the game's real echo packets are **`45B` (55%) / `46B` (15%)** — so `EchoRttMs` only fired 3 coincidental false readings (`165ms`, `287ms`) in 80 slices. **DO NOT wire any auto-adjuster to `v1.3.12`'s `React Srv` or `EchoRtt`!**
+  2. **`3s Strip(100ms)` PROVED THE `maxCln <= 200ms` WALL:**
+     - Across all `12` unique `v1.3.12` fights: whenever `maxCln >= 300ms` (`Under23`, `MaxPunch19`, `#8 Organic`, `M2-DblTap`), score was **`0 WORKED / 7 MELTED`**. Both wins (`2 WORKED / 3 MELTED`) happened strictly when **`maxCln == 200ms`** AND `OutU p95` stayed `96–135ms`.
+     - Lowering 60s loss by stretching clean gaps to `300–610ms` is a **TRAP** on fast servers — it opens laser-beam highways for Team A.
+  3. **THE REAL PARADOX & `120/124` `5s Replay` LEAD-IN DISCOVERY:**
+     - Every 24/7 flat preset is trapped between **Wall A** (need `maxCln <= 180–200ms` & `~35–45%` density *during* the 1–2s duel) and **Wall B** (holding `33%+` nonstop while walking/respawning stretches the adaptive smoother after 2–6 minutes).
+     - Across ALL `124` unique `5s Replay` fights (`#116–#171`), **`120 / 124`** had `>130B >= 5%` in the `1–4s` before the fight ended (and even the `4/124` ambushes still sent `2–4%` `>130B` + `23–42%` `85–130B`). Old `v1.3.11` `CombatSurgeMode` (`0W/6M`) failed because it waited **2–3 seconds (`cWinUp [3]`)** to turn on! A **Sub-20ms Packet-#1 Instant Fight-Punch** (`10–14%` light walking renewal -> instant `1`-packet trigger on first `>130B` Up or Down burst -> `2.0s` of tight `~42%` ALL-UDP `maxCln <= 160ms` renewal while passing bullet #1 clean at `+0ms`, keeping rolling `L60 ~18–22%`!) is a genuine next-level `v1.3.13` engine candidate IF Pack v35 `#7` & `#6` do not win consistently over 2–3 more matches.
+- **Immediate Game Plan:**
+  1. Finish quick live check of already-live `Pack v35` **`#7 BiDir-Drift`** (1–2 more full matches from `t=0s` — `1W/1M` over `4m 13s` is too small to judge yet) and **`#6 Stealth-Saw`** (`0` fights tested yet; skip `#9 Punch-19%` which already showed `0W/2M` with `400ms` clean gaps).
+  2. If `#7` fades after Minute 4 or `#6` gets beamed, dispatch **Chat 2 Peer Challenger** to tear apart & engineer **`v1.3.13`** (Sub-20ms Packet-#1 Instant Fight-Punch + Macro Anti-Stretch Duty-Wave + real `45B/46B` Echo/sensor fixes) — ZERO premature APK rebuild until user gives the word!
+
