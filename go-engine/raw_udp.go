@@ -41,6 +41,7 @@ type RawUdpRelay struct {
 
 	mu      sync.RWMutex
 	flows   map[udpFlowKey]*rawUdpFlow
+	dialing map[udpFlowKey][][]byte // bounded pending payloads for brand-new flows dialing off tunReadLoop
 	stopped bool
 	wg      sync.WaitGroup
 }
@@ -56,6 +57,7 @@ func NewRawUdpRelay(ctx context.Context, protectSockPath string, mtu int, onDown
 		onDownload:      onDownload,
 		activeUdp:       activeUdp,
 		flows:           make(map[udpFlowKey]*rawUdpFlow, 32),
+		dialing:         make(map[udpFlowKey][][]byte, 8),
 	}
 }
 
@@ -64,6 +66,7 @@ func (r *RawUdpRelay) Stop() {
 	r.stopped = true
 	old := r.flows
 	r.flows = make(map[udpFlowKey]*rawUdpFlow)
+	r.dialing = make(map[udpFlowKey][][]byte)
 	r.mu.Unlock()
 	for _, f := range old {
 		f.close()
@@ -103,29 +106,53 @@ func (r *RawUdpRelay) HandleUpload(pkt []byte) bool {
 	key.dstPort = binary.BigEndian.Uint16(pkt[ihl+2 : ihl+4])
 	payload := pkt[ihl+8 : ihl+udpLen]
 
-	flow, err := r.getOrCreateFlow(key)
-	if err != nil || flow == nil {
-		return false
-	}
-	flow.lastActive.Store(time.Now().UnixNano())
-	if _, err := flow.conn.Write(payload); err != nil {
-		r.removeFlow(key, flow)
-	}
-	return true
-}
-
-func (r *RawUdpRelay) getOrCreateFlow(key udpFlowKey) (*rawUdpFlow, error) {
+	// Fast path: existing protected UDP flow (zero allocation, zero blocking!).
 	r.mu.RLock()
 	if r.stopped {
 		r.mu.RUnlock()
-		return nil, fmt.Errorf("relay stopped")
+		return false
 	}
-	if existing, ok := r.flows[key]; ok {
-		r.mu.RUnlock()
-		return existing, nil
-	}
+	flow := r.flows[key]
 	r.mu.RUnlock()
+	if flow != nil {
+		flow.lastActive.Store(time.Now().UnixNano())
+		if _, err := flow.conn.Write(payload); err != nil {
+			r.removeFlow(key, flow)
+		}
+		return true
+	}
 
+	// Slow path (brand-new UDP 4-tuple): queue a copy and dial+protect asynchronously so
+	// protectSocket IPC (up to 1500ms timeout) NEVER stalls the 60 Hz tunReadLoop!
+	payloadCopy := make([]byte, len(payload))
+	copy(payloadCopy, payload)
+	r.mu.Lock()
+	if r.stopped {
+		r.mu.Unlock()
+		return false
+	}
+	if existing := r.flows[key]; existing != nil {
+		r.mu.Unlock()
+		existing.lastActive.Store(time.Now().UnixNano())
+		if _, err := existing.conn.Write(payloadCopy); err != nil {
+			r.removeFlow(key, existing)
+		}
+		return true
+	}
+	pending, alreadyDialing := r.dialing[key]
+	if len(pending) < 8 {
+		r.dialing[key] = append(pending, payloadCopy)
+	}
+	if !alreadyDialing {
+		r.wg.Add(1)
+		go r.dialAndFlushFlow(key)
+	}
+	r.mu.Unlock()
+	return true
+}
+
+func (r *RawUdpRelay) dialAndFlushFlow(key udpFlowKey) {
+	defer r.wg.Done()
 	dstAddr := fmt.Sprintf("%d.%d.%d.%d:%d", key.dstIP[0], key.dstIP[1], key.dstIP[2], key.dstIP[3], key.dstPort)
 	dialer := net.Dialer{
 		Timeout: 5 * time.Second,
@@ -133,12 +160,18 @@ func (r *RawUdpRelay) getOrCreateFlow(key udpFlowKey) (*rawUdpFlow, error) {
 	}
 	rawConn, err := dialer.DialContext(r.ctx, "udp4", dstAddr)
 	if err != nil {
-		return nil, err
+		r.mu.Lock()
+		delete(r.dialing, key)
+		r.mu.Unlock()
+		return
 	}
 	udpConn, ok := rawConn.(*net.UDPConn)
 	if !ok {
 		_ = rawConn.Close()
-		return nil, fmt.Errorf("unexpected conn type")
+		r.mu.Lock()
+		delete(r.dialing, key)
+		r.mu.Unlock()
+		return
 	}
 	_ = udpConn.SetReadBuffer(262144)
 	_ = udpConn.SetWriteBuffer(262144)
@@ -150,15 +183,24 @@ func (r *RawUdpRelay) getOrCreateFlow(key udpFlowKey) (*rawUdpFlow, error) {
 	flow.lastActive.Store(time.Now().UnixNano())
 
 	r.mu.Lock()
+	pending := r.dialing[key]
+	delete(r.dialing, key)
 	if r.stopped {
 		r.mu.Unlock()
 		flow.close()
-		return nil, fmt.Errorf("relay stopped")
+		return
 	}
-	if existing, ok := r.flows[key]; ok {
+	if existing, exists := r.flows[key]; exists {
 		r.mu.Unlock()
 		flow.close()
-		return existing, nil
+		for _, p := range pending {
+			existing.lastActive.Store(time.Now().UnixNano())
+			if _, werr := existing.conn.Write(p); werr != nil {
+				r.removeFlow(key, existing)
+				break
+			}
+		}
+		return
 	}
 	r.flows[key] = flow
 	r.wg.Add(1)
@@ -168,7 +210,13 @@ func (r *RawUdpRelay) getOrCreateFlow(key udpFlowKey) (*rawUdpFlow, error) {
 		r.activeUdp.Add(1)
 	}
 	go r.readLoop(flow)
-	return flow, nil
+	for _, p := range pending {
+		flow.lastActive.Store(time.Now().UnixNano())
+		if _, werr := flow.conn.Write(p); werr != nil {
+			r.removeFlow(key, flow)
+			break
+		}
+	}
 }
 
 func (r *RawUdpRelay) removeFlow(key udpFlowKey, flow *rawUdpFlow) {

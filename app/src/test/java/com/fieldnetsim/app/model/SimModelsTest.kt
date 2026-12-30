@@ -56,11 +56,16 @@ class SimModelsTest {
             cruiseOffMs = 430L,
             surgeHoldMs = 3200L,
             morphMode = true,
-            morphStyle = "buffer_trap_hybrid",
+            morphStyle = "bidir_drift",
             morphOnScalePct = 90,
             morphOffScalePct = 86,
             morphMinSec = 6,
             morphMaxSec = 9,
+            renewalChaos = true,
+            renewalBurstMinMs = 68L,
+            renewalBurstMaxMs = 132L,
+            renewalCleanMinMs = 155L,
+            renewalCleanMaxMs = 275L,
             serverAdaptive = false,
             asymmetricMode = true,
             downLatencyMs = 24,
@@ -96,11 +101,16 @@ class SimModelsTest {
         assertEquals(430L, json.getLong("cruiseOffMs"))
         assertEquals(3200L, json.getLong("surgeHoldMs"))
         assertTrue(json.getBoolean("morphMode"))
-        assertEquals("buffer_trap_hybrid", json.getString("morphStyle"))
+        assertEquals("bidir_drift", json.getString("morphStyle"))
         assertEquals(90, json.getInt("morphOnScalePct"))
         assertEquals(86, json.getInt("morphOffScalePct"))
         assertEquals(6, json.getInt("morphMinSec"))
         assertEquals(9, json.getInt("morphMaxSec"))
+        assertTrue(json.getBoolean("renewalChaos"))
+        assertEquals(68L, json.getLong("renewalBurstMinMs"))
+        assertEquals(132L, json.getLong("renewalBurstMaxMs"))
+        assertEquals(155L, json.getLong("renewalCleanMinMs"))
+        assertEquals(275L, json.getLong("renewalCleanMaxMs"))
         assertFalse(json.getBoolean("serverAdaptive"))
         assertTrue(json.getBoolean("asymmetricMode"))
         assertEquals(24, json.getInt("downLatencyMs"))
@@ -214,11 +224,11 @@ class SimModelsTest {
                 !(it.config.flushReverse && (it.config.maxPacketBytes == 0 || it.config.maxPacketBytes > 130))
             }
         )
-        // 3. ZERO Download snapshot drops/jitter across ALL 10 presets (no Team B screen stutter!):
+        // 3. ZERO Download >=56B/75B/256+B snapshot or ping-echo disruption across ALL 10 presets!
         assertTrue(
-            "NO preset may ever drop/jitter 256+B Download snapshots (stutters Team B & drops upload rate)!",
+            "NO preset may ever shape Download packets outside strict 32..55B!",
             SimPresets.ALL.all {
-                !it.config.asymmetricMode || (it.config.downMinPacketBytes >= 32 && it.config.downMaxPacketBytes in 32..84)
+                !it.config.asymmetricMode || (it.config.downMinPacketBytes >= 32 && it.config.downMaxPacketBytes in 32..55)
             }
         )
         // Quick Dock IDs preserved:
@@ -251,7 +261,7 @@ class SimModelsTest {
         assertEquals(85, exactV18.config.splitHoldMinBytes)
         assertEquals(130, exactV18.config.maxPacketBytes)
 
-        // Slots #5..#9 preserved verbatim from Pack v28:
+        // Slots #5..#8 preserved verbatim from Pack v28:
         val p5 = SimPresets.byId("new_zero_loss_deep_165")!!
         assertTrue(!p5.config.blackout && p5.config.bufferStall && !p5.config.flushReverse && p5.config.preserveOrder && !p5.config.morphMode && !p5.config.asymmetricMode)
         assertEquals(0, p5.config.flushTailDelayMs)
@@ -289,38 +299,40 @@ class SimModelsTest {
         assertEquals(0L, p8.config.pulseOnMs)
         assertEquals(0L, p8.config.pulseOffMs)
 
-        // Pack v33 Slot #9 (User-Approved 2-Slot A/B): Sawtooth Velocity-Warp 280/36 + Tight 84/190 + Strict 32-55B BiDir
+        // Pack v34 Slot #9: Fixed Morph + BiDir (bidir_drift 6-10s across M1-Renew, M2-DblTap, M3-Saw + strict 32-55B BiDir)
         val p9 = SimPresets.byId("strong_ooo_0loss")!!
-        assertTrue(p9.config.blackout && p9.config.asymmetricMode && p9.config.symmetricOnJitter && p9.config.layerPulseOnBase)
-        assertTrue(!p9.config.bufferStall && !p9.config.flushReverse && !p9.config.preserveOrder && !p9.config.morphMode && !p9.config.serverAdaptive && !p9.config.combatSurgeMode)
+        assertTrue(p9.config.morphMode && p9.config.asymmetricMode && p9.config.symmetricOnJitter)
+        assertEquals("bidir_drift", p9.config.morphStyle)
+        assertEquals(6, p9.config.morphMinSec)
+        assertEquals(10, p9.config.morphMaxSec)
+        assertTrue(!p9.config.bufferStall && !p9.config.flushReverse && !p9.config.preserveOrder && !p9.config.serverAdaptive && !p9.config.combatSurgeMode)
         assertEquals(TrafficDirection.BOTH, p9.config.direction)
         assertEquals(0, p9.config.splitHoldMinBytes)
         assertEquals(0, p9.config.maxPacketBytes)
         assertEquals(32, p9.config.downMinPacketBytes)
         assertEquals(55, p9.config.downMaxPacketBytes)
-        assertEquals(280, p9.config.wavePeriodMs)
-        assertEquals(36, p9.config.wavePeakMs)
-        assertEquals("sawtooth", p9.config.waveShape)
-        assertEquals(84L, p9.config.pulseOnMs)
-        assertEquals(190L, p9.config.pulseOffMs)
-        assertEquals(26L, p9.config.pulseJitterMs)
+        assertEquals(70L, p9.config.renewalBurstMinMs)
+        assertEquals(130L, p9.config.renewalBurstMaxMs)
+        assertEquals(155L, p9.config.renewalCleanMinMs)
+        assertEquals(275L, p9.config.renewalCleanMaxMs)
 
-        // Pack v33 Slot #10: Tight Asymmetric Double-Tap 82/36/68/285 + Surgical 32-84B BiDir (+0ms Up)
+        // Pack v34 Slot #10: Bounded Millisecond Renewal Chaos (68-132/155-275) + Strict 32-55B BiDir (+0ms Up)
         val p10 = SimPresets.byId("all_traffic_195")!!
-        assertTrue(p10.config.blackout && p10.config.asymmetricMode && p10.config.symmetricOnJitter && !p10.config.layerPulseOnBase)
-        assertTrue(!p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.morphMode && !p10.config.serverAdaptive && !p10.config.combatSurgeMode)
+        assertTrue(p10.config.renewalChaos && p10.config.asymmetricMode)
+        assertTrue(!p10.config.blackout && !p10.config.bufferStall && !p10.config.flushReverse && !p10.config.preserveOrder && !p10.config.morphMode && !p10.config.serverAdaptive && !p10.config.combatSurgeMode)
         assertEquals(TrafficDirection.BOTH, p10.config.direction)
         assertEquals(0, p10.config.splitHoldMinBytes)
         assertEquals(0, p10.config.maxPacketBytes)
         assertEquals(32, p10.config.downMinPacketBytes)
-        assertEquals(84, p10.config.downMaxPacketBytes)
+        assertEquals(55, p10.config.downMaxPacketBytes)
+        assertEquals(68L, p10.config.renewalBurstMinMs)
+        assertEquals(132L, p10.config.renewalBurstMaxMs)
+        assertEquals(155L, p10.config.renewalCleanMinMs)
+        assertEquals(275L, p10.config.renewalCleanMaxMs)
         assertEquals(0.0, p10.config.lossPercent, 0.01)
         assertEquals(0.0, p10.config.burstCorrelation, 0.01)
-        assertEquals(82L, p10.config.pulseOnMs)
-        assertEquals(285L, p10.config.pulseOffMs)
-        assertEquals(24L, p10.config.pulseJitterMs)
-        assertEquals(68L, p10.config.doubleTapOn2Ms)
-        assertEquals(36L, p10.config.doubleTapGapMs)
+        assertEquals(0L, p10.config.pulseOnMs)
+        assertEquals(0L, p10.config.pulseOffMs)
     }
 
     @Test
@@ -572,9 +584,9 @@ class SimModelsTest {
     @Test
     fun aiProfilePackJsonRoundTripWorks() {
         val pack = AiProfilePack(
-            packName = "v1.3.11 Pack v31 (Surgical #10 Only: Organic Chaos 30/78 ALL +0ms, Zero 256+B Leak!)",
-            updatedAt = "2026-12-28",
-            notes = "Cloud-only Pack v31 (ZERO APK rebuild): Changes ONLY Slot #10 while keeping #1-#9 byte-identical to Pack v28/v30! Upgrades #8 (6W/5M) by closing its 7.5x 256+B recovery-packet leak (ALL UDP, 30% loss / 78% burst, +0ms ping, ZERO hold, ZERO timer, ZERO notification spam, ZERO screen stutter).",
+            packName = "v1.3.12 Pack v34 (Bounded Renewal Chaos #10 + BiDir Drift Morph #9, Strict 32-55B BiDir)",
+            updatedAt = "2026-12-30",
+            notes = "v1.3.12 Pack v34: Keeps #1-#8 untouched vs Pack v28, re-locks Download strictly to 32-55B.",
             presets = SimPresets.BUILT_IN
         )
         val parsed = AiProfilePack.fromJson(pack.toJson().toString())
@@ -586,29 +598,35 @@ class SimModelsTest {
         assertEquals("fast_micro_hitch", parsed.presets[7].id)
         assertEquals(30.0, parsed.presets[7].config.lossPercent, 0.01)
         assertEquals(76.0, parsed.presets[7].config.burstCorrelation, 0.01)
+        assertEquals("strong_ooo_0loss", parsed.presets[8].id)
+        assertTrue(parsed.presets[8].config.morphMode)
+        assertEquals("bidir_drift", parsed.presets[8].config.morphStyle)
+        assertEquals(55, parsed.presets[8].config.downMaxPacketBytes)
         assertEquals("all_traffic_195", parsed.presets[9].id)
-        assertTrue(parsed.presets[9].config.blackout)
-        assertEquals(0.0, parsed.presets[9].config.lossPercent, 0.01)
-        assertEquals(0.0, parsed.presets[9].config.burstCorrelation, 0.01)
-        assertEquals(82L, parsed.presets[9].config.pulseOnMs)
-        assertEquals(285L, parsed.presets[9].config.pulseOffMs)
-        assertEquals(24L, parsed.presets[9].config.pulseJitterMs)
+        assertTrue(parsed.presets[9].config.renewalChaos)
+        assertFalse(parsed.presets[9].config.blackout)
+        assertEquals(68L, parsed.presets[9].config.renewalBurstMinMs)
+        assertEquals(132L, parsed.presets[9].config.renewalBurstMaxMs)
+        assertEquals(155L, parsed.presets[9].config.renewalCleanMinMs)
+        assertEquals(275L, parsed.presets[9].config.renewalCleanMaxMs)
+        assertEquals(32, parsed.presets[9].config.downMinPacketBytes)
+        assertEquals(55, parsed.presets[9].config.downMaxPacketBytes)
         assertEquals(0, parsed.presets[9].config.minPacketBytes)
         assertEquals(0, parsed.presets[9].config.maxPacketBytes)
         assertFalse(parsed.presets[9].config.flushReverse)
         assertFalse(parsed.presets[9].config.bufferStall)
 
-        // Verify handoff/pack_v33_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
+        // Verify handoff/pack_v34_ai_profiles.json matches SimPresets.BUILT_IN 1-to-1!
         val packFile = listOf(
-            java.io.File("../handoff/pack_v33_ai_profiles.json"),
-            java.io.File("handoff/pack_v33_ai_profiles.json")
+            java.io.File("../handoff/pack_v34_ai_profiles.json"),
+            java.io.File("handoff/pack_v34_ai_profiles.json")
         ).firstOrNull { it.exists() }
-        assertTrue("Expected handoff/pack_v33_ai_profiles.json to exist!", packFile != null)
+        assertTrue("Expected handoff/pack_v34_ai_profiles.json to exist!", packFile != null)
         val fromFile = AiProfilePack.fromJson(packFile!!.readText())
         assertEquals(10, fromFile.presets.size)
         assertEquals(SimPresets.BUILT_IN, fromFile.presets)
 
-        // Verify Slots #1..#9 are 100% untouched from Pack v28!
+        // Verify Slots #1..#8 are 100% untouched from Pack v28!
         val v28File = listOf(
             java.io.File("../handoff/pack_v28_ai_profiles.json"),
             java.io.File("handoff/pack_v28_ai_profiles.json")
@@ -721,6 +739,107 @@ class SimModelsTest {
         assertTrue(report.contains("DnB[256+B:42% 75B:18% 42B:14%]"))
         assertFalse("Must never leak IP!", report.contains("162.62.60.25"))
         assertFalse("Must never leak port!", report.contains("10687"))
+    }
+
+    @Test
+    fun v1312PackScopedRecordsDoNotPolluteAcrossPacks() {
+        val recorder = QaSessionRecorder()
+        val p33 = EngineStats(
+            vpnRunning = true,
+            impairmentActive = true,
+            presetId = "all_traffic_195",
+            presetName = "TightDbl + 32-84B ★",
+            packetsUp = 100,
+            packetsDroppedUp = 30,
+            udpUpPps = 60.0
+        )
+        recorder.onStatsSample(p33, 1_000L, LiveDeviceHealth(), "Pack v33")
+        recorder.onStatsSample(p33.copy(packetsUp = 400, packetsDroppedUp = 120), 6_000L, LiveDeviceHealth(), "Pack v33")
+
+        val p34 = p33.copy(
+            presetName = "Renewal Chaos + 32-55B ★",
+            packetsUp = 500,
+            packetsDroppedUp = 150
+        )
+        recorder.onStatsSample(p34, 7_000L, LiveDeviceHealth(), "Pack v34")
+        val recs = recorder.onStatsSample(p34.copy(packetsUp = 800, packetsDroppedUp = 240), 12_000L, LiveDeviceHealth(), "Pack v34")
+
+        assertEquals("Same presetId under two packs must stay two distinct records!", 2, recs.size)
+        assertEquals("Pack v33", recs[0].packName)
+        assertEquals("Pack v34", recs[1].packName)
+
+        // Verify JSON round-trip preserves separate pack-scoped records on reload!
+        val reloaded = QaSessionRecorder(initialRecords = QaSessionRecorder.decodeRecords(QaSessionRecorder.encodeRecords(recs)))
+        assertEquals(2, reloaded.snapshot().size)
+
+        val report = QaSessionRecorder.formatShareableReport(reloaded.snapshot(), "Pack v34", "Samsung A15")
+        assertTrue(report.contains("(Pack v33)"))
+        assertTrue(report.contains("(Pack v34)"))
+    }
+
+    @Test
+    fun v1312FourSensorsParsePersistAndRenderCleanly() {
+        val raw = """
+            {
+              "running": true,
+              "impairmentActive": true,
+              "presetId": "strong_ooo_0loss",
+              "presetName": "BiDir Drift Morph + 32-55B ★",
+              "morphPhase": 1,
+              "activePhaseTag": "M1-Renew",
+              "packetsUp": 100,
+              "packetsDown": 100,
+              "udpUpPps": 58.0,
+              "downUdpPps": 34.0,
+              "outUpGapP50Ms": 17,
+              "outUpGapP95Ms": 112,
+              "outUpMaxHoleMs": 134,
+              "fightStrip3s": "0:18 5:124 0:16 0:19 6:132",
+              "fightStripMaxCleanMs": 200,
+              "downDropPerSec": 1.8,
+              "outDownGapP95Ms": 62,
+              "outDownMaxHoleMs": 95,
+              "downSizeBands10s": "14/22/20/44%",
+              "upDropMovPerSec": 16.4,
+              "upDropActPerSec": 2.2,
+              "echoRttMs": 146,
+              "srvReactDeltaPct": 18,
+              "topUdpServer": "#1"
+            }
+        """.trimIndent()
+        val s1 = EngineStats.fromJson(JSONObject(raw))
+        assertEquals("M1-Renew", s1.activePhaseTag)
+        assertEquals("0:18 5:124 0:16 0:19 6:132", s1.fightStrip3s)
+        assertEquals(200, s1.fightStripMaxCleanMs)
+        assertEquals(1.8, s1.downDropPerSec, 0.01)
+        assertEquals(62, s1.outDownGapP95Ms)
+        assertEquals(95, s1.outDownMaxHoleMs)
+        assertEquals("14/22/20/44%", s1.downSizeBands10s)
+        assertEquals(16.4, s1.upDropMovPerSec, 0.01)
+        assertEquals(2.2, s1.upDropActPerSec, 0.01)
+        assertEquals(146, s1.echoRttMs)
+        assertEquals(18, s1.srvReactDeltaPct)
+
+        val recorder = QaSessionRecorder()
+        val health = LiveDeviceHealth(localPingMs = 26, euPingMs = 144, tempC = 31.2, thermalStatus = 0, availRamMb = 880)
+        recorder.onStatsSample(s1, 1_000L, health, "Pack v34")
+        val recs = recorder.onStatsSample(s1.copy(packetsUp = 680), 12_000L, health, "Pack v34")
+        val forensics = recorder.recordMarker("MELTED", s1, health, 13_000L)
+
+        // [10s] slice should NOT bloat with fightStrip3s; MELTED marker MUST carry fightStrip3s!
+        val slice = forensics.first { it.kind == "SLICE" }
+        val marker = forensics.first { it.kind == "MELTED" }
+        assertEquals("", slice.fightStrip3s)
+        assertEquals("0:18 5:124 0:16 0:19 6:132", marker.fightStrip3s)
+        assertEquals(200, marker.fightStripMaxCleanMs)
+
+        val rtForensics = QaSessionRecorder.decodeForensics(QaSessionRecorder.encodeForensics(forensics))
+        val report = QaSessionRecorder.formatShareableReport(recs, "Pack v34", "Samsung A15", recorder.timelineSnapshot(), rtForensics)
+        assertTrue(report.contains("[M1-Renew]"))
+        assertTrue(report.contains("DnShp 1.8/s OutD 62(95)ms DnSz[14/22/20/44%]"))
+        assertTrue(report.contains("UpDrp 16.4m/2.2a"))
+        assertTrue(report.contains("React Rtt146ms Srv+18%"))
+        assertTrue(report.contains("3s Strip(100ms): maxCln=200ms | 0:18 5:124 0:16 0:19 6:132"))
     }
 
     @Test

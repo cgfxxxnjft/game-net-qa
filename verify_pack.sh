@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACK_JSON="${1:-handoff/pack_v33_ai_profiles.json}"
+PACK_JSON="${1:-handoff/pack_v34_ai_profiles.json}"
 BASE_JSON="${2:-handoff/pack_v28_ai_profiles.json}"
 
 if [[ ! -f "$PACK_JSON" ]]; then
@@ -53,8 +53,12 @@ for i, p in enumerate(presets, 1):
         errors.append(f"Slot #{i} ({pid}): flushReverse on >130B is PERMANENTLY BANNED (breaks reloads/gun-switch)!")
     if c.get("asymmetricMode", False):
         dmin, dmax = c.get("downMinPacketBytes", 0), c.get("downMaxPacketBytes", 0)
-        if not (dmin >= 32 and 32 <= dmax <= 84):
-            errors.append(f"Slot #{i} ({pid}): asymmetricMode Download shaping MUST stay strictly inside 32..84B (zero >=85B/256+B snapshot stutter)!")
+        if not (dmin >= 32 and 32 <= dmax <= 55):
+            errors.append(f"Slot #{i} ({pid}): asymmetricMode Download shaping MUST stay strictly inside 32..55B (zero >=56B/75B/256+B sync or snapshot disruption)!")
+    if c.get("renewalChaos", False):
+        bmax = c.get("renewalBurstMaxMs", 0)
+        if bmax <= 0 or bmax > 150:
+            errors.append(f"Slot #{i} ({pid}): renewalBurstMaxMs MUST stay inside 1..150ms (kills 200-486ms aim-lag stalls)!")
     desc = (p.get("plainEnglishDesc") or "").lower()
     for banned_hype in ("guaranteed", "100% fixed", "never fades"):
         if banned_hype in desc:

@@ -59,7 +59,8 @@ data class PresetTelemetryRecord(
     val fightUpByteSizes: String = "",
     val echoByteSizes: String = "",
     val topUdpPort: Int = 0,
-    val lastUpdatedMs: Long = 0L
+    val lastUpdatedMs: Long = 0L,
+    val packName: String = ""
 ) {
     val durationSec: Int get() = (durationMs / 1000L).toInt()
     val avgUdpPps: Double get() = if (samples > 0) udpPpsSum / samples else 0.0
@@ -132,6 +133,7 @@ data class PresetTelemetryRecord(
         put("echoByteSizes", echoByteSizes)
         put("topUdpPort", 0)
         put("lastUpdatedMs", lastUpdatedMs)
+        put("packName", packName)
     }
 
     companion object {
@@ -169,7 +171,8 @@ data class PresetTelemetryRecord(
             fightUpByteSizes = obj.optString("fightUpByteSizes", ""),
             echoByteSizes = obj.optString("echoByteSizes", ""),
             topUdpPort = 0,
-            lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L)
+            lastUpdatedMs = obj.optLong("lastUpdatedMs", 0L),
+            packName = obj.optString("packName", "")
         )
     }
 }
@@ -221,8 +224,8 @@ data class SwitchTimelineEvent(
 }
 
 /**
- * Forensic 30-second slice OR user-tapped event marker ("WORKED" / "MELTED") capturing
- * exact Upload/Download UDP rates, drops/sec, real ISP & EU ping, A15 phone temp, and game server IP:port.
+ * Forensic 10-second slice OR user-tapped event marker ("WORKED" / "MELTED") capturing
+ * exact Upload/Download UDP rates, drops/sec, real ISP & EU ping, A15 phone temp, and anonymized server tag.
  */
 data class ForensicEntry(
     val timeMs: Long,
@@ -257,7 +260,18 @@ data class ForensicEntry(
     val outUpMaxHoleMs: Int = 0,
     val outUpClumpPerSec: Double = 0.0,
     val topDownBytes10s: String = "",
-    val recent5sFight: String = ""
+    val recent5sFight: String = "",
+    val fightStrip3s: String = "",
+    val fightStripMaxCleanMs: Int = 0,
+    val downDropPerSec: Double = 0.0,
+    val outDownGapP95Ms: Int = 0,
+    val outDownMaxHoleMs: Int = 0,
+    val downSizeBands10s: String = "",
+    val upDropMovPerSec: Double = 0.0,
+    val upDropActPerSec: Double = 0.0,
+    val activePhaseTag: String = "",
+    val echoRttMs: Int = 0,
+    val srvReactDeltaPct: Int = 0
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("timeMs", timeMs)
@@ -293,6 +307,17 @@ data class ForensicEntry(
         put("outUpClumpPerSec", outUpClumpPerSec)
         put("topDownBytes10s", topDownBytes10s)
         put("recent5sFight", recent5sFight)
+        put("fightStrip3s", fightStrip3s)
+        put("fightStripMaxCleanMs", fightStripMaxCleanMs)
+        put("downDropPerSec", downDropPerSec)
+        put("outDownGapP95Ms", outDownGapP95Ms)
+        put("outDownMaxHoleMs", outDownMaxHoleMs)
+        put("downSizeBands10s", downSizeBands10s)
+        put("upDropMovPerSec", upDropMovPerSec)
+        put("upDropActPerSec", upDropActPerSec)
+        put("activePhaseTag", activePhaseTag)
+        put("echoRttMs", echoRttMs)
+        put("srvReactDeltaPct", srvReactDeltaPct)
     }
 
     companion object {
@@ -329,7 +354,18 @@ data class ForensicEntry(
             outUpMaxHoleMs = obj.optInt("outUpMaxHoleMs", 0),
             outUpClumpPerSec = obj.optDouble("outUpClumpPerSec", 0.0),
             topDownBytes10s = obj.optString("topDownBytes10s", ""),
-            recent5sFight = obj.optString("recent5sFight", "")
+            recent5sFight = obj.optString("recent5sFight", ""),
+            fightStrip3s = obj.optString("fightStrip3s", ""),
+            fightStripMaxCleanMs = obj.optInt("fightStripMaxCleanMs", 0),
+            downDropPerSec = obj.optDouble("downDropPerSec", 0.0),
+            outDownGapP95Ms = obj.optInt("outDownGapP95Ms", 0),
+            outDownMaxHoleMs = obj.optInt("outDownMaxHoleMs", 0),
+            downSizeBands10s = obj.optString("downSizeBands10s", ""),
+            upDropMovPerSec = obj.optDouble("upDropMovPerSec", 0.0),
+            upDropActPerSec = obj.optDouble("upDropActPerSec", 0.0),
+            activePhaseTag = obj.optString("activePhaseTag", ""),
+            echoRttMs = obj.optInt("echoRttMs", 0),
+            srvReactDeltaPct = obj.optInt("srvReactDeltaPct", 0)
         )
     }
 }
@@ -368,8 +404,13 @@ class QaSessionRecorder(
     private var sliceTotalSized: Long = 0L
     private var sliceSchedLagMax: Int = 0
 
+    private fun recordKey(presetId: String, packName: String): String {
+        val cleanPack = packName.trim()
+        return if (presetId != "normal" && cleanPack.isNotBlank()) "$cleanPack::$presetId" else presetId
+    }
+
     init {
-        initialRecords.forEach { records[it.presetId] = it }
+        initialRecords.forEach { records[recordKey(it.presetId, it.packName)] = it }
         initialTimeline.takeLast(MAX_TIMELINE_EVENTS).forEach { timeline.addLast(it) }
         val loadedForensics = initialForensics.takeLast(MAX_FORENSIC_ENTRIES)
         loadedForensics.forEach { entry ->
@@ -402,7 +443,8 @@ class QaSessionRecorder(
     fun onStatsSample(
         stats: EngineStats,
         nowMs: Long = System.currentTimeMillis(),
-        health: LiveDeviceHealth = LiveDeviceHealth()
+        health: LiveDeviceHealth = LiveDeviceHealth(),
+        packName: String = ""
     ): List<PresetTelemetryRecord> {
         synchronized(lock) {
             if (!stats.vpnRunning) {
@@ -410,8 +452,10 @@ class QaSessionRecorder(
                 return records.values.toList()
             }
 
-            val key = if (stats.impairmentActive) stats.presetId.ifBlank { "custom" } else "normal"
-            val label = if (stats.impairmentActive) stats.presetName.ifBlank { key } else "Normal (Baseline)"
+            val rawPresetId = if (stats.impairmentActive) stats.presetId.ifBlank { "custom" } else "normal"
+            val cleanPack = if (stats.impairmentActive) packName.trim() else ""
+            val key = recordKey(rawPresetId, cleanPack)
+            val label = if (stats.impairmentActive) stats.presetName.ifBlank { rawPresetId } else "Normal (Baseline)"
 
             val dtMs = if (prevTimestampMs > 0L) {
                 (nowMs - prevTimestampMs).coerceIn(0L, 2000L)
@@ -493,9 +537,15 @@ class QaSessionRecorder(
                 curDTiny = dTiny; curDSmall = dSmall; curDMed = dMed; curDLarge = dLarge
             }
 
-            val existing = records[key] ?: PresetTelemetryRecord(presetId = key, presetName = label)
-            val updated = existing.copy(
+            val existing = records[key] ?: PresetTelemetryRecord(
+                presetId = rawPresetId,
                 presetName = label,
+                packName = cleanPack
+            )
+            val updated = existing.copy(
+                presetId = rawPresetId,
+                presetName = label,
+                packName = cleanPack.ifBlank { existing.packName },
                 durationMs = existing.durationMs + curDtMs,
                 samples = existing.samples + 1,
                 udpPpsSum = existing.udpPpsSum + stats.udpUpPps,
@@ -538,7 +588,7 @@ class QaSessionRecorder(
                 timeline.addLast(
                     SwitchTimelineEvent(
                         startTimeMs = nowMs,
-                        presetId = key,
+                        presetId = rawPresetId,
                         presetName = label,
                         durationMs = curDtMs,
                         samples = 1,
@@ -619,7 +669,16 @@ class QaSessionRecorder(
                             outUpGapP95Ms = stats.outUpGapP95Ms,
                             outUpMaxHoleMs = stats.outUpMaxHoleMs,
                             outUpClumpPerSec = stats.outUpClumpPerSec,
-                            topDownBytes10s = stats.topDownBytes10s
+                            topDownBytes10s = stats.topDownBytes10s,
+                            downDropPerSec = stats.downDropPerSec,
+                            outDownGapP95Ms = stats.outDownGapP95Ms,
+                            outDownMaxHoleMs = stats.outDownMaxHoleMs,
+                            downSizeBands10s = stats.downSizeBands10s,
+                            upDropMovPerSec = stats.upDropMovPerSec,
+                            upDropActPerSec = stats.upDropActPerSec,
+                            activePhaseTag = stats.activePhaseTag,
+                            echoRttMs = stats.echoRttMs,
+                            srvReactDeltaPct = stats.srvReactDeltaPct
                         )
                     )
                 }
@@ -694,7 +753,18 @@ class QaSessionRecorder(
                     outUpMaxHoleMs = stats.outUpMaxHoleMs,
                     outUpClumpPerSec = stats.outUpClumpPerSec,
                     topDownBytes10s = stats.topDownBytes10s,
-                    recent5sFight = stats.recent5sFight
+                    recent5sFight = stats.recent5sFight,
+                    fightStrip3s = stats.fightStrip3s,
+                    fightStripMaxCleanMs = stats.fightStripMaxCleanMs,
+                    downDropPerSec = stats.downDropPerSec,
+                    outDownGapP95Ms = stats.outDownGapP95Ms,
+                    outDownMaxHoleMs = stats.outDownMaxHoleMs,
+                    downSizeBands10s = stats.downSizeBands10s,
+                    upDropMovPerSec = stats.upDropMovPerSec,
+                    upDropActPerSec = stats.upDropActPerSec,
+                    activePhaseTag = stats.activePhaseTag,
+                    echoRttMs = stats.echoRttMs,
+                    srvReactDeltaPct = stats.srvReactDeltaPct
                 )
             )
             return forensics.toList()
@@ -887,6 +957,8 @@ class QaSessionRecorder(
             }
 
             if (records.isNotEmpty()) {
+                val distinctPacks = records.map { it.packName }.filter { it.isNotBlank() }.distinct()
+                val showPackTag = distinctPacks.size > 1
                 sb.appendLine()
                 records.forEachIndexed { idx, rec ->
                     val udpInfo = if (rec.avgUdpBytes > 0) {
@@ -895,7 +967,8 @@ class QaSessionRecorder(
                         "${rec.avgUdpPps.roundToInt()}/s (pk ${rec.udpPpsPeak.roundToInt()}/s)"
                     }
                     val tcpBytesPart = if (rec.avgTcpBytes > 0) ", ${rec.avgTcpBytes}B" else ""
-                    sb.appendLine("${idx + 1}. ${rec.presetName} [${rec.presetId}] — ${rec.durationSec}s")
+                    val packSuffix = if (showPackTag && rec.packName.isNotBlank()) " (${rec.packName})" else ""
+                    sb.appendLine("${idx + 1}. ${rec.presetName} [${rec.presetId}]$packSuffix — ${rec.durationSec}s")
                     sb.appendLine("   UDP Up: $udpInfo | TCP Up: ${rec.avgTcpPps.roundToInt()}/s (pk ${rec.tcpPpsPeak.roundToInt()}/s$tcpBytesPart)")
                     sb.appendLine("   Added Ping: +${rec.avgAddedDelayMs}ms avg / +${rec.addedDelayPeakMax}ms peak")
                     sb.appendLine("   Speed: ${formatKbps(rec.avgUpKbps)} up / ${formatKbps(rec.avgDownKbps)} down | Passed: ${rec.totalPassed} | Dropped: ${rec.droppedUp} up / ${rec.droppedDown} down")
@@ -907,10 +980,10 @@ class QaSessionRecorder(
 
             val clockFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-            // Forensic 10-second slices + Marked Events (Rolling 30s/60s Loss / Scale / Ping / Thermal / CPU Lag / RAM / Gap / OutU / TopB / DnB / Anon Server Tag)
+            // Forensic 10-second slices + Marked Events (Loss / Phase / Ping / Thermal / CPU Lag / RAM / Gap / OutU / DnShp / UpDrp / React / TopB / DnB / Anon Server Tag)
             if (forensics.isNotEmpty()) {
                 sb.appendLine()
-                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Scale / Ping / Temp+Th / Lag / RAM / Gap / TopB / Srv Tag) ---")
+                sb.appendLine("--- Forensic 10s Log & Marked Events (Loss / Phase / Ping / Temp+Th / Lag / RAM / Gap / OutU / DnShp / TopB / Srv Tag) ---")
                 val reportAliases = LinkedHashMap<String, String>()
                 val usedNums = HashSet<Int>()
                 forensics.forEach { f ->
@@ -943,7 +1016,11 @@ class QaSessionRecorder(
                     }
                     val coolTag = if (f.cooling) " [COOL]" else ""
                     val gearTag = if (f.combatGear in 1..2) " [G${f.combatGear}]" else ""
-                    val morphTag = if (f.morphPhase in 1..4) " [M${f.morphPhase}]" else ""
+                    val phaseTag = when {
+                        f.activePhaseTag.isNotBlank() && f.activePhaseTag != "Normal" -> " [${f.activePhaseTag}]"
+                        f.morphPhase in 1..4 -> " [M${f.morphPhase}]"
+                        else -> ""
+                    }
                     val scaleTag = if (f.serverScalePct > 100) {
                         String.format(Locale.US, " [S%.2fx]", f.serverScalePct / 100.0)
                     } else {
@@ -972,15 +1049,39 @@ class QaSessionRecorder(
                     } else {
                         ""
                     }
+                    val dnShpPart = if (f.downDropPerSec > 0.0 || f.outDownMaxHoleMs > 0 || f.downSizeBands10s.isNotBlank()) {
+                        val szPart = if (f.downSizeBands10s.isNotBlank()) " DnSz[${f.downSizeBands10s}]" else ""
+                        " | DnShp ${f.downDropPerSec}/s OutD ${f.outDownGapP95Ms}(${f.outDownMaxHoleMs})ms$szPart"
+                    } else {
+                        ""
+                    }
+                    val upDrpPart = if (f.upDropMovPerSec > 0.0 || f.upDropActPerSec > 0.0) {
+                        " | UpDrp ${f.upDropMovPerSec}m/${f.upDropActPerSec}a"
+                    } else {
+                        ""
+                    }
+                    val reactPart = if (f.echoRttMs > 0 || f.srvReactDeltaPct != 0) {
+                        val rttStr = if (f.echoRttMs > 0) " Rtt${f.echoRttMs}ms" else ""
+                        val srvStr = if (f.srvReactDeltaPct != 0) {
+                            val sign = if (f.srvReactDeltaPct > 0) "+" else ""
+                            " Srv$sign${f.srvReactDeltaPct}%"
+                        } else ""
+                        " | React$rttStr$srvStr"
+                    } else {
+                        ""
+                    }
                     val topBPart = if (f.topUpBytes10s.isNotBlank()) " | TopB[${f.topUpBytes10s}]" else ""
                     val dnBPart = if (f.topDownBytes10s.isNotBlank()) " | DnB[${f.topDownBytes10s}]" else ""
                     val safeSrv = sanitizeServerTag(f.serverEndpoint)
                     val srvPart = if (safeSrv.isNotBlank()) " | Srv $safeSrv" else ""
                     sb.appendLine(
-                        "$clock $tag ${f.presetName}$gearTag$morphTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$outGapPart$topBPart$dnBPart$srvPart"
+                        "$clock $tag ${f.presetName}$gearTag$phaseTag$scaleTag$coolTag | $rollPart | Up ${f.upUdpPps}/s (Drop ${f.dropPerSec}/s) | Down ${f.downUdpPps}/s (${f.downKbps}k) | +${f.addedDelayAvgMs}ms | <60B ${f.tinyPct}% | $pingPart | $tempBase$thPart$lagPart$ramPart$gapPart$outGapPart$dnShpPart$upDrpPart$reactPart$topBPart$dnBPart$srvPart"
                     )
                     if (f.recent5sFight.isNotBlank()) {
                         sb.appendLine("   5s Replay: ${f.recent5sFight}")
+                    }
+                    if (f.kind != "SLICE" && f.fightStrip3s.isNotBlank()) {
+                        sb.appendLine("   3s Strip(100ms): maxCln=${f.fightStripMaxCleanMs}ms | ${f.fightStrip3s}")
                     }
                 }
             }

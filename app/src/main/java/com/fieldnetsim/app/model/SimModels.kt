@@ -83,6 +83,11 @@ data class ImpairmentConfig(
     val morphOffScalePct: Int = 100,
     val morphMinSec: Int = 0,
     val morphMaxSec: Int = 0,
+    val renewalChaos: Boolean = false,
+    val renewalBurstMinMs: Long = 0L,
+    val renewalBurstMaxMs: Long = 0L,
+    val renewalCleanMinMs: Long = 0L,
+    val renewalCleanMaxMs: Long = 0L,
     val serverAdaptive: Boolean = false,
     val autoGuardMaxLoss60s: Double = 0.0,
     val autoGuardResumeLoss60s: Double = 0.0,
@@ -145,6 +150,11 @@ data class ImpairmentConfig(
         put("morphOffScalePct", morphOffScalePct)
         put("morphMinSec", morphMinSec)
         put("morphMaxSec", morphMaxSec)
+        put("renewalChaos", renewalChaos)
+        put("renewalBurstMinMs", renewalBurstMinMs)
+        put("renewalBurstMaxMs", renewalBurstMaxMs)
+        put("renewalCleanMinMs", renewalCleanMinMs)
+        put("renewalCleanMaxMs", renewalCleanMaxMs)
         put("serverAdaptive", serverAdaptive)
         put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
         put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
@@ -184,6 +194,7 @@ data class ImpairmentConfig(
             val firstTag = if (splitFirstFast) " • 1st-Shot +0ms" else ""
             val tailTag = if (flushTailDelayMs > 0) " • +${flushTailDelayMs}ms Tail" else " • 0ms Tail"
             return when (morphStyle) {
+                "bidir_drift" -> "BiDir Drift 3-Phase Morph (Random $secTag • Renewal ↔ Safe-DT ↔ Light Saw$sizeTag$downSizeTag)"
                 "buffer_trap_hybrid" -> "Buffer-Trap Hybrid Morph (Bait 1.6-2.2s ↔ Ambush 3.8-5.0s • Drop <${splitLo}B + In-Order $splitLo–$splitHi$bypassTag)"
                 "buffer_trap_clump" -> "0%-Loss Buffer-Trap Staccato (Bait 1.6-2.2s ↔ Ambush 3.8-5.0s • In-Order$sizeTag$bypassTag)"
                 "v8_v15_fusion" -> "V8+V15 Fusion Morph (Random $secTag • TRUE v8 #7 75/165 <-> Tight 70/158 <-> DT$sizeTag • +0ms Ping)"
@@ -222,6 +233,13 @@ data class ImpairmentConfig(
             " • Always-On >=${splitHoldMinBytes}B ${splitOooDelayMs}ms OOO Swap (0% Bullet Drop)"
         } else ""
 
+        if (renewalChaos) {
+            val bMin = if (renewalBurstMinMs > 0) renewalBurstMinMs else 68L
+            val bMax = if (renewalBurstMaxMs > 0) renewalBurstMaxMs else 132L
+            val cMin = if (renewalCleanMinMs > 0) renewalCleanMinMs else 155L
+            val cMax = if (renewalCleanMaxMs > 0) renewalCleanMaxMs else 275L
+            return "Bounded Renewal Chaos (${bMin}–${bMax}ms drop / ${cMin}–${cMax}ms clean • $scope$sizeTag$downSizeTag • +0ms Up)$timerTag"
+        }
         if (bufferStall) {
             val mode = when {
                 stallKeepLatest > 0 -> "Keep-Latest ($stallKeepLatest)"
@@ -351,6 +369,11 @@ data class ImpairmentConfig(
             morphOffScalePct = obj.optInt("morphOffScalePct", 100),
             morphMinSec = obj.optInt("morphMinSec", 0),
             morphMaxSec = obj.optInt("morphMaxSec", 0),
+            renewalChaos = obj.optBoolean("renewalChaos", false),
+            renewalBurstMinMs = obj.optLong("renewalBurstMinMs", 0L),
+            renewalBurstMaxMs = obj.optLong("renewalBurstMaxMs", 0L),
+            renewalCleanMinMs = obj.optLong("renewalCleanMinMs", 0L),
+            renewalCleanMaxMs = obj.optLong("renewalCleanMaxMs", 0L),
             serverAdaptive = obj.optBoolean("serverAdaptive", false),
             autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
             autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
@@ -665,10 +688,10 @@ object SimPresets {
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "9. ★ NEW: Sawtooth Velocity-Warp (280/36) + 84/190 + Strict 32-55B BiDir",
-            shortTag = "#9 Sawtooth",
+            name = "9. ★ NEW: BiDir Drift 3-Phase Morph (6-10s) + Strict 32-55B BiDir",
+            shortTag = "#9 BiDirMorph",
             badgeColorHex = 0xFFEC4899,
-            plainEnglishDesc = "PACK v33 #9 FAST-SERVER CHALLENGER (cloud-only, zero clean OFF gaps, hard-capped holes <=160ms): Cuts Pack v32's 409ms clean gap in half (~230ms) with tight 84/190ms drops AND warps every OFF-gap packet via continuous 280ms/36ms Sawtooth speed-snap cliffs (2-3/s out-of-order) PLUS strict 32-55B Download ACK shaping (all >=56B and 256+B visuals 100% untouched). Honest tradeoffs: adds ~+18-20ms avg upload delay (about 1 frame at 60 FPS), 2-4 notification updates/s, occasional reload re-tap, unproven live.",
+            plainEnglishDesc = "PACK v34 #9 FIXED MORPH + BIDIR (v1.3.12, strict 32-55B Download on ALL 3 phases, zero 0% naked windows): Fixes the old morph bug that turned off BiDir Download! Rotates every 6-10s across Bounded Renewal (70-130/155-275ms, +0ms Up), Safe-Glimpse Double-Tap (78/54/82/345ms, +0ms Up), and Light Sawtooth (280/28ms OOO + 82/195ms) while keeping all >=56B and 256+B enemy visuals 100% untouched. Honest tradeoffs: M3 Sawtooth adds ~+13ms avg upload delay during 1 of 3 phases, occasional reload re-tap, unproven live.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -685,76 +708,89 @@ object SimPresets {
                 bypassMinBytes = 0,
                 bypassMaxBytes = 0,
                 bimodalJitter = true,
-                spikeProbPercent = 50.0,
-                wavePeriodMs = 280,
-                wavePeakMs = 36,
-                waveShape = "sawtooth",
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 84L,
-                pulseOffMs = 190L,
-                pulseJitterMs = 26L,
-                symmetricOnJitter = true,
-                layerPulseOnBase = true,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                serverAdaptive = false,
-                morphMode = false,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 56,
-                downLossPercent = 38.0,
-                downBurstCorr = 70.0,
-                presetId = "strong_ooo_0loss",
-                presetName = "Sawtooth280 + 32-55B ★"
-            )
-        ),
-        SimPreset(
-            id = "all_traffic_195",
-            name = "10. ★ NEW: Tight Double-Tap (82/36/68/285) + Surgical 32-84B BiDir (+0ms Up)",
-            shortTag = "#10 Tight-84B",
-            badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "PACK v33 #10 UPGRADED +0ms DOUBLE-TAP (cloud-only, strict +0ms upload, hard-capped holes <=140ms): Cuts Pack v32's 385ms clean gap down to 285ms while preserving its anti-fade rhythm (4m26s zero fade on Srv #12), AND widens surgical Download ACK shaping from 32-55B to 32-84B (catching 75-77B syncs while leaving >=85B and 256+B enemy visuals 100% untouched). Honest tradeoffs: mild chance of tiny 1v1 micro-jitter or +3-8ms ping readout bump, 2-4 notification updates/s, occasional reload re-tap, unproven live.",
-            config = ImpairmentConfig(
-                enabled = true,
-                blackout = true,
-                bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
-                udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
-                maxPacketBytes = 0,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = true,
-                spikeProbPercent = 50.0,
+                spikeProbPercent = 45.0,
                 wavePeriodMs = 0,
                 wavePeakMs = 0,
                 waveShape = "sawtooth",
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 285L,
-                pulseJitterMs = 24L,
+                pulseOnMs = 0L,
+                pulseOffMs = 0L,
+                pulseJitterMs = 0L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
-                doubleTapOn2Ms = 68L,
-                doubleTapGapMs = 36L,
+                doubleTapOn2Ms = 0L,
+                doubleTapGapMs = 0L,
+                renewalChaos = false,
+                renewalBurstMinMs = 70L,
+                renewalBurstMaxMs = 130L,
+                renewalCleanMinMs = 155L,
+                renewalCleanMaxMs = 275L,
+                serverAdaptive = false,
+                morphMode = true,
+                morphStyle = "bidir_drift",
+                morphMinSec = 6,
+                morphMaxSec = 10,
+                asymmetricMode = true,
+                downMinPacketBytes = 32,
+                downMaxPacketBytes = 55,
+                downJitterMs = 50,
+                downLossPercent = 34.0,
+                downBurstCorr = 65.0,
+                presetId = "strong_ooo_0loss",
+                presetName = "BiDir Drift Morph + 32-55B ★"
+            )
+        ),
+        SimPreset(
+            id = "all_traffic_195",
+            name = "10. ★ NEW: Bounded Renewal Chaos (68-132/155-275) + Strict 32-55B BiDir (+0ms Up)",
+            shortTag = "#10 Renewal★",
+            badgeColorHex = 0xFFEF4444,
+            plainEnglishDesc = "PACK v34 #10 PRIMARY WEAPON (v1.3.12, strict +0ms upload, zero periodic rhythm, hard-capped <=132ms holes): Wall-clock Bounded Renewal alternates random 68-132ms ALL-UDP drop bursts with 155-275ms clean windows (~31.7% loss, FPS-independent on A15) PLUS strict 32-55B Download ACK shaping (all >=56B and 256+B enemy visuals 100% untouched). Kills Pack v31's 344-472ms aim-lag holes AND Pack v32's 385-440ms open gaps with zero notification flapping. Honest tradeoffs: ~31.7% upload drops can require an occasional reload re-tap, unproven live.",
+            config = ImpairmentConfig(
+                enabled = true,
+                blackout = false,
+                bufferStall = false,
+                flushReverse = false,
+                flushTailDelayMs = 0,
+                splitHoldMinBytes = 0,
+                splitFirstFast = false,
+                preserveOrder = false,
+                udpOnly = true,
+                direction = TrafficDirection.BOTH,
+                minPacketBytes = 0,
+                maxPacketBytes = 0,
+                bypassMinBytes = 0,
+                bypassMaxBytes = 0,
+                bimodalJitter = true,
+                spikeProbPercent = 45.0,
+                wavePeriodMs = 0,
+                wavePeakMs = 0,
+                waveShape = "sawtooth",
+                lossPercent = 0.0,
+                burstCorrelation = 0.0,
+                pulseOnMs = 0L,
+                pulseOffMs = 0L,
+                pulseJitterMs = 0L,
+                symmetricOnJitter = false,
+                layerPulseOnBase = false,
+                doubleTapOn2Ms = 0L,
+                doubleTapGapMs = 0L,
+                renewalChaos = true,
+                renewalBurstMinMs = 68L,
+                renewalBurstMaxMs = 132L,
+                renewalCleanMinMs = 155L,
+                renewalCleanMaxMs = 275L,
                 serverAdaptive = false,
                 morphMode = false,
                 asymmetricMode = true,
                 downMinPacketBytes = 32,
-                downMaxPacketBytes = 84,
-                downJitterMs = 56,
-                downLossPercent = 38.0,
-                downBurstCorr = 70.0,
+                downMaxPacketBytes = 55,
+                downJitterMs = 50,
+                downLossPercent = 34.0,
+                downBurstCorr = 65.0,
                 presetId = "all_traffic_195",
-                presetName = "TightDbl + 32-84B ★"
+                presetName = "Renewal Chaos + 32-55B ★"
             )
         )
     )
@@ -829,6 +865,17 @@ data class EngineStats(
     val outUpClumpPerSec: Double = 0.0,
     val topDownBytes10s: String = "",
     val topEchoBytes: String = "",
+    val fightStrip3s: String = "",
+    val fightStripMaxCleanMs: Int = 0,
+    val downDropPerSec: Double = 0.0,
+    val outDownGapP95Ms: Int = 0,
+    val outDownMaxHoleMs: Int = 0,
+    val downSizeBands10s: String = "",
+    val upDropMovPerSec: Double = 0.0,
+    val upDropActPerSec: Double = 0.0,
+    val activePhaseTag: String = "",
+    val echoRttMs: Int = 0,
+    val srvReactDeltaPct: Int = 0,
     val topUdpPort: Int = 0,
     val topUdpPortPkts: Long = 0L,
     val topUdpServer: String = "",
@@ -895,6 +942,17 @@ data class EngineStats(
             outUpClumpPerSec = obj.optDouble("outUpClumpPerSec", 0.0),
             topDownBytes10s = obj.optString("topDownBytes10s", ""),
             topEchoBytes = obj.optString("topEchoBytes", ""),
+            fightStrip3s = obj.optString("fightStrip3s", ""),
+            fightStripMaxCleanMs = obj.optInt("fightStripMaxCleanMs", 0),
+            downDropPerSec = obj.optDouble("downDropPerSec", 0.0),
+            outDownGapP95Ms = obj.optInt("outDownGapP95Ms", 0),
+            outDownMaxHoleMs = obj.optInt("outDownMaxHoleMs", 0),
+            downSizeBands10s = obj.optString("downSizeBands10s", ""),
+            upDropMovPerSec = obj.optDouble("upDropMovPerSec", 0.0),
+            upDropActPerSec = obj.optDouble("upDropActPerSec", 0.0),
+            activePhaseTag = obj.optString("activePhaseTag", ""),
+            echoRttMs = obj.optInt("echoRttMs", 0),
+            srvReactDeltaPct = obj.optInt("srvReactDeltaPct", 0),
             topUdpPort = obj.optInt("topUdpPort", 0),
             topUdpPortPkts = obj.optLong("topUdpPortPkts", 0L),
             topUdpServer = obj.optString("topUdpServer", ""),

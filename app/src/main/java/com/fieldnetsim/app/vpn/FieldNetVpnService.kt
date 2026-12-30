@@ -446,7 +446,7 @@ class FieldNetVpnService : VpnService() {
                 BufferedReader(InputStreamReader(sock.inputStream)).use { reader ->
                     var line: String? = null
                     var lastNotifActive: Boolean? = null
-                    var lastNotifBlackout: Boolean? = null
+                    var lastNotifPresetId: String? = null
                     var activeMatchAccumMs = 0L
                     var lobbyIdleAccumMs = 0L
                     var lastLoopMs = System.currentTimeMillis()
@@ -481,13 +481,17 @@ class FieldNetVpnService : VpnService() {
                                 lobbyIdleAccumMs = 0L
                             }
 
-                            val recs = sessionRecorder.onStatsSample(stats, nowMs, currentHealth)
+                            val packName = activePackLabel()
+                            val recs = sessionRecorder.onStatsSample(stats, nowMs, currentHealth, packName)
                             val tl = sessionRecorder.timelineSnapshot()
                             val fl = sessionRecorder.forensicSnapshot()
+                            val presetChanged = (lastNotifActive != stats.impairmentActive || lastNotifPresetId != stats.presetId)
                             // Never overwrite a fresh ACTION_CLEAR_REPORT with stale pre-clear snapshots!
                             if (clearGen.get() == genBefore) {
                                 SimStateBus.updateSessionRecords(recs, tl, fl)
-                                if (nowMs - lastReportSaveMs >= 2000L) {
+                                // v1.3.12 Fix: debounce SimPrefs XML writes to 15s (plus immediate flush on preset switch)
+                                // instead of rewriting full XML every 2s during active gunfights!
+                                if (presetChanged || nowMs - lastReportSaveMs >= 15_000L) {
                                     lastReportSaveMs = nowMs
                                     prefs.saveSessionRecords(recs)
                                     prefs.saveSessionTimeline(tl)
@@ -495,9 +499,10 @@ class FieldNetVpnService : VpnService() {
                                 }
                             }
                             overlayManager?.updateStats(stats)
-                            if (lastNotifActive != stats.impairmentActive || lastNotifBlackout != stats.blackoutActive) {
+                            // v1.3.12 Fix: NEVER re-post notification on pulse blackoutActive flips (kills 2-4x/s Binder IPC!).
+                            if (presetChanged) {
                                 lastNotifActive = stats.impairmentActive
-                                lastNotifBlackout = stats.blackoutActive
+                                lastNotifPresetId = stats.presetId
                                 updateNotification(stats)
                             }
                         }
@@ -508,6 +513,10 @@ class FieldNetVpnService : VpnService() {
             }
         }
     }
+
+    private fun activePackLabel(): String =
+        prefs.getCloudProfilePack()?.packName
+            ?: "Built-in Pack v34 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
 
     private fun startDiagnosticProbeLoop() {
         diagProbeJob?.cancel()
@@ -584,32 +593,36 @@ class FieldNetVpnService : VpnService() {
     }
 
     private fun recordForensicMarker(kind: String) {
-        val tempC = readBatteryTempC()
-        val thermal = readThermalStatus()
-        val ramMb = readAvailRamMb()
-        val health = currentHealth.copy(
-            tempC = if (tempC > 0.0) tempC else currentHealth.tempC,
-            thermalStatus = if (thermal >= 0) thermal else currentHealth.thermalStatus,
-            availRamMb = if (ramMb >= 0) ramMb else currentHealth.availRamMb
-        )
-        currentHealth = health
-        SimStateBus.updateDeviceHealth(health)
-
+        // v1.3.12 Fix: capture stats timestamp immediately, then run battery/thermal/RAM/XML off the UI thread!
         val stats = SimStateBus.stats.value
-        val fl = sessionRecorder.recordMarker(kind, stats, health)
-        val recs = sessionRecorder.snapshot()
-        val tl = sessionRecorder.timelineSnapshot()
-        prefs.saveForensicLog(fl)
-        SimStateBus.updateSessionRecords(recs, tl, fl)
+        val markTimeMs = System.currentTimeMillis()
+        scope.launch(Dispatchers.IO) {
+            val tempC = readBatteryTempC()
+            val thermal = readThermalStatus()
+            val ramMb = readAvailRamMb()
+            val health = currentHealth.copy(
+                tempC = if (tempC > 0.0) tempC else currentHealth.tempC,
+                thermalStatus = if (thermal >= 0) thermal else currentHealth.thermalStatus,
+                availRamMb = if (ramMb >= 0) ramMb else currentHealth.availRamMb
+            )
+            currentHealth = health
+            SimStateBus.updateDeviceHealth(health)
 
-        val label = if (kind.equals("WORKED", ignoreCase = true)) {
-            "Marked: WORKED ✓ (saved to report!)"
-        } else {
-            "Marked: MELTED 1ms ✗ (saved to report!)"
-        }
-        SimStateBus.setCloudSendStatus(label)
-        mainHandler.post {
-            Toast.makeText(applicationContext, label, Toast.LENGTH_SHORT).show()
+            val fl = sessionRecorder.recordMarker(kind, stats, health, markTimeMs)
+            val recs = sessionRecorder.snapshot()
+            val tl = sessionRecorder.timelineSnapshot()
+            prefs.saveForensicLog(fl)
+            SimStateBus.updateSessionRecords(recs, tl, fl)
+
+            val label = if (kind.equals("WORKED", ignoreCase = true)) {
+                "Marked: WORKED ✓ (saved to report!)"
+            } else {
+                "Marked: MELTED 1ms ✗ (saved to report!)"
+            }
+            SimStateBus.setCloudSendStatus(label)
+            mainHandler.post {
+                Toast.makeText(applicationContext, label, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -697,8 +710,7 @@ class FieldNetVpnService : VpnService() {
                 lastAutoSendAtMs = stopNowMs
                 val reportText = QaSessionRecorder.formatShareableReport(
                     records = finalRecs,
-                    packLabel = prefs.getCloudProfilePack()?.packName
-                        ?: "Built-in Pack v26 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})",
+                    packLabel = activePackLabel(),
                     timeline = finalTimeline,
                     forensics = finalForensics
                 )
@@ -757,8 +769,7 @@ class FieldNetVpnService : VpnService() {
         prefs.saveSessionRecords(recs)
         prefs.saveSessionTimeline(tl)
         prefs.saveForensicLog(fl)
-        val packLabel = prefs.getCloudProfilePack()?.packName
-            ?: "Built-in Pack v26 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
+        val packLabel = activePackLabel()
         val report = QaSessionRecorder.formatShareableReport(
             records = recs,
             packLabel = packLabel,
@@ -882,11 +893,10 @@ class FieldNetVpnService : VpnService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        val title = when {
-            stats.bufferStallActive -> "BURST ACTIVE (${stats.presetName})"
-            stats.blackoutActive -> "DROP STALL ACTIVE (${stats.presetName})"
-            stats.impairmentActive -> "GAME QA: ${stats.presetName}"
-            else -> "GameNet QA — Normal (Fast UDP)"
+        val title = if (stats.impairmentActive) {
+            "GAME QA: ${stats.presetName}"
+        } else {
+            "GameNet QA — Normal (Fast UDP)"
         }
         val reportLabel = if (hasDirectToken) "Send to AI" else "Copy Report"
         val text = if (hasDirectToken) {
