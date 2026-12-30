@@ -1,6 +1,6 @@
 # GameNet QA — Master New-Chat Handoff & Operating Rules (`v1.3.12` Build 18 + `Pack v35` LIVE)
 
-> **Updated:** `2026-12-30` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** **`Pack v35` (5-Slot Cloud Pack LIVE on `releases/ai_profiles.json` — `#10 Under-23%`, `#9 Punch-19%`, `#6 Stealth-Saw`, `#7 BiDir-Drift`, `#5 UpOnly-23%`; `#1–#4` & `#8` locked; strict `32–55B` Download; ZERO APK rebuild!)** | **Reports Audited:** `171` (`#171` live Pack v35: `#7 BiDir-Drift` went `4m 13s` on fast `Srv #13` `1W/1M`; `#10 Under-23%` `0W/1M` & `#9 Punch-19%` `0W/2M` hit `maxCln=400ms` trap; `React Srv` 90s-flip theory BUSTED by `#171` + Go sensor audit! See Section 45 of `handoff/03`!)
+> **Updated:** `2026-12-30` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** **`Pack v35` (5-Slot Cloud Pack LIVE on `releases/ai_profiles.json`; ZERO APK rebuild!)** | **Reports Audited:** `172` (`#171–#172` live Pack v35: `#7 BiDir-Drift` `2W/3M` best of pack but still weaker than early `Pack v8 #7` `4W/1M`; `#6 Stealth-Saw` `0W/1M`; across all 16 `v1.3.12` fights, `maxCln <= 200ms` = `3W/3M` vs `maxCln >= 300ms` = **`0W/10M`**! `React Srv` 90s-flip theory BUSTED! See Section 45 of `handoff/03`!)
 
 ---
 
