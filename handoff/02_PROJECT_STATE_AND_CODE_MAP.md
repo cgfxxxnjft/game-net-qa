@@ -1,4 +1,4 @@
-> UPDATE Dec 30 (159 reports, 104 deduped marks = `30W/74M`): Pack v33 tested live (`#9 Sawtooth`: `1W/5M`; `#10 Tight-84B`: `0W/5M`; late Pack v32 ended `6W/10M` incl `2W/4M` fast Srv #18). **`v1.3.11` cloud ceiling officially hit (`1W/10M` on v33 -> triggers pre-agreed `v1.3.12` APK rebuild!).** Chat 2 Mission #3 brief (`v1.3.12` engine + 4 new privacy-safe sensors + 6 bug fixes) staged in `handoff/CHAT2_TASK.md` awaiting user go-ahead. See Section 41 of `handoff/03`.
+> UPDATE Dec 30 (163 reports): **LIVE NOW — `GameNet QA v1.3.12` (`versionCode: 17`, permanent keystore `4994ce76...22788`) + `Pack v34` on `releases`!** Slot `#9` = `BiDir Drift 3-Phase Morph (6-10s)` (`M1-Renew` / `M2-DblTap 54ms` / `M3-Saw 280/28` + strict `32-55B` BiDir); Slot `#10` = `Bounded Renewal Chaos (68-132/155-275)` (`+0ms` Up, hard `<=150ms` clamp, zero notif flap, strict `32-55B` BiDir); `#1-#8` byte-identical to Pack v28. Includes 4 new privacy-safe sensors (`3s 100ms Fight Strip`, live `DnShp/DnSz`, `UpDrp Mov/Act + PhaseTag`, `50B EchoRtt + SrvReact`) + all 6 bug fixes. See Section 42 of `handoff/03`.
 
 # GameNet QA — Project State & Complete Code Map
 
