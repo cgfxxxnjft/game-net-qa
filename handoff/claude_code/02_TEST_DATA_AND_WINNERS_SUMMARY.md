@@ -33,8 +33,8 @@
 
 | Pack / Preset | Exact Core Wire Settings | Live Track Record & Why It Mattered |
 |---|---|---|
-| **Pack v36 `#10 TightRen★`** *(LIVE now, `#177`)* | `ALL UDP`, `renewalChaos` `54–102ms` drop / `134–184ms` clean, `+0ms` Up + strict `32–55B` BiDir (`downLoss=36%`, `downBurstCorr=65%`, `downJitter=50ms`) | **`0W tapped / 1M`** across `4m 28s` (`2m 27s` on fast `D=27ms` `Srv #10` with **0 melts** + `2m 01s` on `Srv #14` with 1 melt). User noted clear improvement over Pack v35! |
-| **Pack v36 `#9 v8+BiDir★`** *(LIVE now, `#177`)* | Exact old Pack v8 `#7` (`ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` Up) + strict `32–55B` BiDir | **`1W / 3M`** in `#177`: won at `46s` (`maxCln=200ms`), then faded at minute `4:19` of nonstop `31–36%` loss (`3M` in 29s). |
+| **Pack v36 `#9 v8+BiDir★`** *(LIVE now, `#177–#179`)* | Exact old Pack v8 `#7` (`ALL UDP`, `blackout`, `75/165 ±30ms`, `+0ms` Up) + strict `32–55B` BiDir | **`2W / 3M`** across `9m 09s` (won at `46s` in `#177`, survived `3m 45s` with `0` melts in `#178`, won at `23:53:22` in `#179`, faded with `3M` in 29s at minute `4:19` of `#177`). Best of Pack v36 so far, but causes stuttering, ghost damage (`UpDrp 4.6a/s`), and late-match fade. |
+| **Pack v36 `#10 TightRen★`** *(LIVE now, `#177–#179`)* | `ALL UDP`, `renewalChaos` `54–102ms` drop / `134–184ms` clean, `+0ms` Up + strict `32–55B` BiDir | **`0W / 3M`** across `5m 01s` (survived `2m 27s` on fast `27ms` `Srv #10` with `0` melts, then `1M` in `#177` and `2M` inside `33s` in `#178/#179`). |
 | **Pack v35 `#7 BiDir-Drift`** *(Benchmark in v36 `#7`)* | `ALL UDP`, `morphMode="bidir_drift"` (`6–10s` rotating `M1-Renew` / `M2-DblTap` / `M3-Saw`) + strict `32–55B` BiDir | **`2W / 3M`** in Pack v35 (`2W / 4M` incl. `#168`). Best of Pack v35 (`4m 13s` on fast `Srv #13`, `1W/1M`), *but* opened `300ms` clean gaps (`0W/2M` when `maxCln=300ms`) and felt weaker than early Pack v8. |
 | **Pack v32 `BiDir TinyACK DblTap`** (`#148–#152`, `#163`) | `<=255B`, Double-Tap `78/48/82/385 ±20ms`, `+0ms` Up + strict `32–55B` BiDir | **`6W / 10M`** (`4W / 1M` on slow `Srv #12` across `5m 20s` — winning at `54s`, `3m 10s`, `3m 19s`, `4m 26s`; `2W / 4M` on fast `Srv #18`). Failed past Minute 6 in `#163` (`5M` in 68s) and had wide `385ms` clean gaps. |
 | **Pack v28 `#8 Zero-Timer Organic 30/76`** *(Locked in `#8`)* | `42–255B`, `loss=30%`, `burstCorr=76%`, `+0ms` Up, Upload only | **`6W / 2M`** on slow servers (`D >= 35ms`), **`0W / 6M`** on fast servers (`D < 35ms`, opens `400–1500ms` clean gaps & `330–566ms` freezes). |
@@ -43,14 +43,14 @@
 
 ---
 
-## 3. Current Live `Pack v36` Lineup (`releases/ai_profiles.json`)
+## 3. Current Live `Pack v36` Lineup (`releases/ai_profiles.json` — Through `#179`)
 
 * **Slots `#1–#4` & `#8`:** Locked historical baselines (byte-identical to `handoff/pack_v28_ai_profiles.json`).
 * **5 Active Pack v36 Slots** (all use strict `32–55B` Download BiDir; verified `Dn260B=118/118 del=0` & `Dn56B=59/59 del=0` in `go-engine/pack_v36_wire_test.go`):
-  * **`#10 TightRen★` (`all_traffic_195`):** Renewal `54–102 / 134–184ms`, `+0ms` Up (`UpLoss ~34.9%`, `maxCln=100ms`). **Tested in `#177`: `0W / 1M` (`4m 28s`).**
-  * **`#9 v8+BiDir★` (`strong_ooo_0loss`):** Blackout `75/165 ±30ms`, `+0ms` Up (`UpLoss ~31.9%`, `maxCln=100ms`). **Tested in `#177`: `1W / 3M` (`2m 49s`, faded at `4m 19s` match clock).**
-  * **`#6 TightLayer` (`new_deep_wall_130_ctrl`):** Blackout `66/165 ±22ms` + `5%` scatter (`layerPulseOnBase`), `+0ms` Up (`UpLoss ~33.2%`, `maxCln=200ms`). *Untested live.*
-  * **`#5 Deep132★` (`new_zero_loss_deep_165`):** Renewal `84–132 / 195–245ms`, `+0ms` Up (`UpLoss ~34.0%`, `maxCln=200ms`). *Untested live.*
+  * **`#10 TightRen★` (`all_traffic_195`):** Renewal `54–102 / 134–184ms`, `+0ms` Up (`UpLoss ~34.9%`, `maxCln=100ms`). **Tested (`#177–#179`, `5m 01s`): `0W / 3M`.**
+  * **`#9 v8+BiDir★` (`strong_ooo_0loss`):** Blackout `75/165 ±30ms`, `+0ms` Up (`UpLoss ~31.9%`, `maxCln=100ms`). **Tested (`#177–#179`, `9m 09s`): `2W / 3M` (faded at `4m 19s`).**
+  * **`#6 TightLayer` (`new_deep_wall_130_ctrl`):** Blackout `66/165 ±22ms` + `5%` scatter (`layerPulseOnBase`), `+0ms` Up (`UpLoss ~33.2%`, `maxCln=200ms`). **UNTESTED (`0s`).**
+  * **`#5 Deep132★` (`new_zero_loss_deep_165`):** Renewal `84–132 / 195–245ms`, `+0ms` Up (`UpLoss ~34.0%`, `maxCln=200ms`). **UNTESTED (`0s`).**
   * **`#7 BiDir-Drift` (`jiggle_clump`):** Pack v35 3-phase morph (`M1-Renew` / `M2-DblTap` / `M3-Saw`) kept as benchmark.
 
 ---
@@ -71,8 +71,11 @@
 
 ---
 
-## 5. Open Problem Statement (Completely Open for Fresh Ideas!)
+## 5. Crucial User Side-Effect Observations (`#177–#179`) & Open Problem Statement
 
-Pack v36 (`#177`) showed that tightening clean gaps (`<=184ms`) + strict `32–55B` BiDir improves early/mid feel (`#10` survived `2m 27s` on fast `27ms` `Srv #10` with `0` melts, `#9` won at `46s`), **but flat nonstop `31–36%` loss STILL fades hard around minutes 4–6 (`3` straight melts in 29s in `#177`, `5` straight melts in 68s in `#163`)**.
+* **Three Side Effects Reported Live on Pack v36 (`#10` & `#9`):**
+  1. **Visible Stuttering on Team B's Screen:** Likely driven by rapid `~4×/s` `75–105ms` Upload blackouts triggering UE4 `ClientAdjustPosition` corrections AND/OR `32–55B` Download `50ms` bimodal jitter pushing `OutD` from `45ms → 82(126)ms` (can be isolated immediately by A/B testing Slot `#3` exact v8 `#7` Upload-only vs Slot `#9` v8 `#7` + BiDir!).
+  2. **Team B's Own Aim Assist Breaking + Ghost Damage ("damage shows on screen, doesn't count"):** Pack v36 drops `ALL UDP` at `32–36%`, killing **`3.0–4.7/s` `>130B` action/firing packets (`UpDrp 14.7m/4.6a`)** — client shows local hit visuals, but server never receives ~1/3 of Team B's shots!
+  3. **Complete End-of-Game Fade (`Minutes 4–6`):** Flat nonstop `31–36%` loss stretches the game's adaptive interpolation buffer past `150ms`, so `#9` stops working completely late-game while Team B STILL suffers stuttering & dropped shots.
 
-Prior chat noted one untested engine idea (auto-detecting quiet/respawn `<60B` ~88% to shrink loss to `5–8%`, then snapping in `<20ms` on packet #1 of combat into full tight-gap power, plus fixing the `45B/46B` `EchoRttMs` and `React Srv` sensor bugs in `impairment.go:660-696`) — **treat that strictly as one optional hypothesis to challenge, improve, or completely replace with a stronger first-principles UE4 UDP netcode solution!**
+* **Completely Open for Fresh First-Principles Solutions:** Prior chat noted one untested engine idea (auto-quiet/respawn shrink when `<60B` ~88% + `<20ms` 1-packet combat snap + protecting `>130B` firing packets + fixing `45B/46B` `EchoRttMs` & `React Srv` in `impairment.go:660-696`) — **treat that strictly as one optional hypothesis to challenge, improve, or completely replace!**
