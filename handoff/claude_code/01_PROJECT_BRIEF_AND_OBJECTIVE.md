@@ -1,6 +1,6 @@
 # GameNet QA — Studio Network QA Project Brief & Code Map
 
-> **Updated:** `2026-12-31` | **Repo:** `cgfxxxnjft/game-net-qa` (PUBLIC repo — never commit secrets, PATs, `.jks` keystores, or real IPs/ports) | **Live APK:** `GameNet QA v1.3.12` (`versionCode: 18`, `releases/GameNetQA-arm64.apk`) | **Live Cloud Pack:** `Pack v36` (`releases/ai_profiles.json`) | **Live Telemetry:** `177` reports on GitHub Issue `#1`
+> **Updated:** `2026-12-31` | **Repo:** `cgfxxxnjft/game-net-qa` (PUBLIC repo — never commit secrets, PATs, `.jks` keystores, or real IPs/ports) | **Live APK:** `GameNet QA v1.3.12` (`versionCode: 18`, `releases/GameNetQA-arm64.apk`) | **Live Cloud Pack:** `Pack v38` (`releases/ai_profiles.json`) | **Live Telemetry:** `192` reports on GitHub Issue `#1`
 
 ---
 

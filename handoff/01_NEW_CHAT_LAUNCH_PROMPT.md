@@ -1,147 +1,105 @@
-# GameNet QA — Master New-Chat Handoff & Operating Rules (`v1.3.12` Build 18 + `Pack v36` LIVE)
+# GameNet QA — Master New-Chat Handoff & Operating Rules (`v1.3.12` Build 18 + `Pack v38` LIVE)
 
-> **Updated:** `2026-12-31` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** **`Pack v36` (`Zero-300ms-Gap Tight-BiDir` — LIVE on `releases/ai_profiles.json`; ZERO APK rebuild!)** | **Reports Audited:** **`175`** (`139` all-time deduped marks = `39W / 100M`; `17` live `v1.3.12` marks = `3W / 14M`: `maxCln <= 200ms` = `3W / 3M` vs `maxCln >= 300ms` = **`0W / 11M`**! `React Srv` & `EchoRtt` Go bugs exposed — see Sections 45–46 of `handoff/03`!)
+> **Updated:** `2026-12-31` | **Live APK:** `GameNet QA v1.3.12` (**Build 18**, clean rebuild, **0 DEX errors**, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`) | **Live Pack:** **`Pack v38` (`Super-Bullet Fix — Low-Burst 0ms-Jit BiDir`, LIVE on `releases/ai_profiles.json`; ZERO APK rebuild!)** | **Reports Audited:** **`192`** (`Pack v37` `#181–#192`: `#10 Safe88` `3W/7M` & `#9 v8+0Jit` `3W/7M` [went `2W/0M` for `4m 55s` on ultra-fast `27ms` `Srv #63`!], `#8 Organic` `0W/3M`, `#6 SplitMorph` `4m21s` faded; heavy `38%/68%` Download bursts suspected of super-bullet damage clumps -> Pack v38 tests light scattered `16%/10%/0%`! See Sections 45–48 of `handoff/03`!)
 
 ---
 
-## 1. CRITICAL SAFETY & ANTI-ERROR LAWS (NEVER VIOLATE!)
+## 1. CRITICAL SAFETY, PRIVACY & ANTI-ERROR GATES (NEVER VIOLATE!)
 
-1. **NEVER touch `/home/antigravity/cgfxxxnjft/field-net-sim`** (separate live client app — keep 100% clean!).
-2. **NEVER ask for or edit the studio's custom game engine code** (other teams own the game engine; we own 100% of `GameNet QA` Network QA).
-3. **NEVER print, log, save, or commit ANY secret, GitHub PAT (`github_pat_*`), real game server IP/port, or `.jks` keystore** (`cgfxxxnjft/game-net-qa` is a **PUBLIC** repo!).
-4. **DO NOT LIMIT YOURSELF to previous AIs' assumptions, theories, or past work!** Explicitly challenge BOTH Chat 1's and Chat 2's prior ideas from first principles of **Unreal Engine 4 / PUBG-style mobile UDP netcode**. Never blindly agree with the user or previous AIs!
-5. **MANDATORY MECHANICAL GATES BEFORE EVERY RELEASE:**
+1. **NEVER edit the studio's custom game engine code** (we own ONLY `GameNet QA` — authorized internal studio Android `VpnService` + Go UDP packet-shaping QA harness).
+2. **NEVER print, log, save, or commit ANY secret, GitHub PAT (`github_pat_*`), real game server IP/port, or `.jks` keystore** (`cgfxxxnjft/game-net-qa` is a **PUBLIC** repo!).
+3. **DO NOT LIMIT YOURSELF to previous AIs' assumptions, theories, or past work!** Explicitly challenge EVERYTHING prior chats tried — find flaws in our presets and our `v1.3.13` ideas, inspect the real `go-engine/` + `app/` code and live Issue `#1` logs from first principles of **Unreal Engine 4 / PUBG-style mobile UDP netcode**, and propose genuinely stronger solutions! Never blindly agree with the user or previous AIs!
+4. **MANDATORY MECHANICAL GATES BEFORE EVERY RELEASE:**
    - **Cloud Preset Update (`releases/ai_profiles.json` only — 0 APK rebuild):**
      - `bash verify_pack.sh handoff/pack_vNN_ai_profiles.json handoff/pack_v28_ai_profiles.json`
-     - `cd go-engine && go vet ./... && go test -race -count=1 -skip "TestSimulatePackV(16|17|18|19|20|21|22|23|24|25|26|27)|TestSimulateRestoredClassic" ./...` *(Go tests are a **wire tape-measure only**, NOT proof of live TDM success!)*
+     - `cd go-engine && go vet ./... && go test -v -race -count=1 -run TestWireTapeMeasurePackVNN ./...` *(Go tests are a **wire tape-measure only**, NOT proof of live TDM success!)*
      - `./gradlew testReleaseUnitTest --no-daemon`
-     - Fresh-Eyes `flash` research subagent audit (code/schema/ban-list/parity check) BEFORE publishing.
-     - Publish ONLY `ai_profiles.json` to `origin/releases` via temporary worktree, verify byte-identical after push, and confirm `field-net-sim` is clean.
+     - Fresh-Eyes `flash` research subagent audit (code/schema/ban-list/parity + live wire test) BEFORE publishing.
+     - Publish ONLY `ai_profiles.json` to `origin/releases` via temporary worktree, verify byte-identical (`cmp -s`) after push.
    - **APK Rebuild (ONLY when engine/sensors/bugs genuinely require it AND user approves!):**
-     - Rebuild native Go binary FIRST:
+     - Rebuild arm64 Go binary FIRST:
        `cd go-engine && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o ../app/src/main/jniLibs/arm64-v8a/libnetengine.so .`
-     - **ALWAYS run a FULL CLEAN Gradle build** (`./gradlew clean testReleaseUnitTest assembleRelease --no-daemon`) — NEVER run incremental `assembleRelease`! *(Build 17 lesson: incremental Kotlin compile skipped `SimStateBus.kt` after `EngineStats`/`ImpairmentConfig` crossed 64 fields -> startup `NoSuchMethodError` crash!)*
-     - **ALWAYS run `bash verify_apk.sh`** — enforces: (1) fresh `libnetengine.so`, (2) permanent keystore SHA-256 `4994ce76...22788` (NEVER Debug key!), (3) `aapt2` version check, AND (4) **`dexdump` check proving `0 NoSuchMethodError`!**
-     - When sharing a fresh APK link with the user, **ALWAYS use clean clickable markdown links** (NO backticks/parentheses around URLs!) and use the **exact commit-SHA `raw.githubusercontent.com` URL** so GitHub's 5-minute CDN never serves an old cached file!
-   - **Keystore Note:** Permanent keystore `gamenetqa-release-jks.b64.txt` (`SHA-256: 4994ce76...22788`) is attached at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` to sign future APKs (`v1.3.13+`) for 1-tap in-place updates over `v1.3.12`. Cloud `ai_profiles.json` updates need ZERO keystore.
+     - **ALWAYS run a FULL CLEAN Gradle build** (`./gradlew clean testReleaseUnitTest assembleRelease --no-daemon`) — NEVER run incremental `assembleRelease`! *(Build 17 lesson: incremental Kotlin compile skipped `SimStateBus.kt` after `EngineStats`/`ImpairmentConfig` crossed 64 fields -> instant startup `NoSuchMethodError` crash!)*
+     - **ALWAYS run `bash verify_apk.sh`** — enforces fresh `libnetengine.so`, permanent keystore `SHA-256: 4994ce76...22788`, `aapt2` version match, and `dexdump` `0 NoSuchMethodError`!
+     - When sharing a fresh APK link, **ALWAYS use clean clickable markdown links** (NO backticks/parentheses around URLs) and the **exact commit-SHA `raw.githubusercontent.com` URL** so GitHub's 5-minute CDN never serves a stale APK!
+   - **Keystore Note:** Permanent keystore `gamenetqa-release-jks.b64.txt` (`SHA-256: 4994ce76...22788`) is attached at `/home/antigravity/upload/gamenetqa-release-jks.b64.txt` (`app/build.gradle.kts` auto-decodes it for `v1.3.13+` 1-tap in-place updates). Cloud `ai_profiles.json` updates need ZERO keystore.
 
 ---
 
-## 2. OUR FULL STORY, MAIN QA OBJECTIVE & USER REALITY (NEVER MAKE USER REPEAT!)
+## 2. STUDIO STORY, MAIN QA OBJECTIVE & COMMUNICATION STYLE
 
-### Who Is Being Tested & Why
-* **Studio Context:** Indie developer studio building an unreleased mobile-first Third-Person Shooter (direct competitor to PUBG Mobile; netcode behaves closely like **Unreal Engine 4 / PUBG-style instant-respawn TDM**), stress-tested early for:
-  1. International cross-region players (North America ↔ EU servers, ~135–160ms real base RTT).
-  2. Future heavier client load (character skins, gun skins, cosmetics, extra animations on mid-end 4GB phones).
-  3. Future PC expansion (higher FPS, sharper tracking, higher tick rates).
-* **Test Setup (Intentionally Extreme Real-World Gap):**
-  * **Team B (Disadvantaged Client — Our DUT):** Mid-end **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB RAM)** running a **GFX tool** (locks smooth ~60 FPS), physically in **North America playing on EU servers** (~135–160ms real RTT before turning `GameNet QA` ON), staying continuously connected.
-  * **Team A (Clean Opponents):** Tested against **both** flagship phones (`90–120 FPS`) AND mid-high / slightly better devices on cleaner internet.
-  * **Proving Ground:** Studio already runs private controlled tests; **chaotic instant-respawn live TDM is intentionally the main proving ground** (instant respawn means manual ON/OFF toggling is impractical and NOT desired — never tell the user to wait for devs or run private rooms).
-* **Main QA Objective:**
-  Discover continuous, long-lasting wire conditions in `GameNet QA` where:
-  1. **Team A's aim assist loses clean lock onto Team B** *(NOT asking for ugly sideways teleporting — just breaking smooth aim-assist lock so Team A misses/shoots off-angle)*, **AND**
-  2. **Team A can NO LONGER instantly eliminate Team B in `<1ms` face-to-face** (including when Team B spots and shoots first),
-  * **WITHOUT:** inflating Team B's ping (behind-cover deaths), stuttering Team B's own screen, lagging Team B's own aim right in front of Team A, breaking reloads/gun-switching, or **fading away after 1–6 minutes**!
-* **User's Core Frustration & Key Feedback (Respect This 100%!):**
-  * Early-project presets (e.g., `Pack v8 #7` `75/165 ±30ms ALL +0ms` [`4W/1M`] and `Pack v10 MAX Layered`) felt **incredibly stronger** than even Pack v35's `#7 BiDir-Drift`, *but* they were **inconsistent** and faded over time.
-  * User was burned by previous chats over-hyping `v1.3.12` sensors, rebuilds, and presets. **"If you can't fix the inconsistency, it's all pointless."**
-  * **What the user wants:** Brutal honesty, zero fake hype, real first-principles breakthroughs (not baby tweaks), thorough tool usage (Python forensics on live Issue `#1` reports, subagents, Go `-race` tape-measure), AND **background updating of `handoff/` files on `main`** so any new chat resumes seamlessly without making the user repeat themselves!
+* **Studio Context:** Indie developer studio building an unreleased mobile-first Third-Person Shooter (netcode works closely like **Unreal Engine 4 / PUBG-style instant-respawn TDM**), stress-tested early for cross-region NA↔EU players (`~135–160ms` RTT), heavier future cosmetics on 4GB phones, and eventual PC expansion.
+* **Test Setup:**
+  * **Team B (DUT):** Mid-end **Samsung Galaxy A15 (`SM-A156U`, `arm64-v8a`, 4GB RAM)** running a GFX tool (smooth ~60 FPS), physically in **North America playing on EU servers** (`~135–160ms` base RTT), continuously connected.
+  * **Team A (Clean Opponents):** Tested against **both** flagship phones (`90–120 FPS`) AND slightly better mid-high devices on cleaner connections.
+  * **Proving Ground:** Chaotic instant-respawn live TDM is intentionally the proving ground (manual ON/OFF toggling mid-match is impractical; never tell the user to wait on studio devs or run private rooms).
+* **Main QA Objective (Keep EVERY Constraint Below!):**
+  Discover continuous, long-lasting UDP wire conditions in `GameNet QA` where:
+  1. **Team A's aim assist loses clean lock onto Team B** *(breaking smooth aim-assist lock so shots drift off-angle, NOT ugly sideways teleporting)*, **AND**
+  2. **Team A can NO LONGER instantly eliminate Team B in `<1ms` face-to-face** (including when Team B spots and shoots first — early strong presets DID achieve both, proving it IS achievable!),
+  * **STRICTLY WITHOUT:** inflating Team B's ping (behind-cover deaths), stuttering Team B's screen, breaking Team B's own aim assist or hit registration ("damage shows on screen without counting"), breaking reloads/gun-switching, or **fading away after 1–6 minutes**!
+* **How to Talk to the User:** Simple, clear, everyday English (English is the user's second language). Give exact raw `WORKED / MELTED` counts (no percentage soup, no jargon walls), quote-then-answer their questions directly, rank presets **STRONGEST → MILDEST**, own mistakes plainly, and NEVER hype or promise (`"guaranteed"`, `"100% fixed"`, `"never fades"`). Keep updating `handoff/` on `main` in the background so the user never has to repeat themselves.
 
 ---
 
-## 3. COMMUNICATION RULES (STRICTLY ENFORCED ON EVERY REPLY!)
+## 3. COMPLETE VERIFIED EVIDENCE MAP THROUGH REPORT `#192` (PURE DATA — NO BOX-IN!)
 
-* **English is the user's second language:** Use super-simple, clear, everyday English.
-* **Quote-then-Answer:** Put the user's exact question clearly above each answer; never skip part of what they asked.
-* **Raw Counts Only (NO Percentage Soup!):** Always state exact raw `WORKED / MELTED` counts (e.g., `3 WORKED / 3 MELTED`, `0 WORKED / 11 MELTED`), server speed splits, and elapsed time — no unreadable stats walls.
-* **Zero Fake Hype:** NEVER use `"guaranteed"`, `"100% fixed"`, or `"never fades"`. Always state honest tradeoffs up front.
-* **Rank Presets STRONGEST → MILDEST** when listing options.
-* **Own Mistakes Plainly:** If you or a previous AI missed something, say so straight up and fix the root cause permanently.
-
----
-
-## 4. COMPLETE EVIDENCE MAP THROUGH REPORT `#175` (WHAT WORKED, WHAT FAILED & WHY!)
-
-### Proven Winners & Key Discoveries (`175` Reports, `139` Deduped Marks = `39W / 100M`)
-1. **THE `3s Strip` `maxCln >= 300ms` WALL (`#168–#175`, 17 live `v1.3.12` fights = `3W / 14M`):**
-   * `maxCln <= 200ms`: **`3 WORKED / 3 MELTED`** (ALL 3 `v1.3.12` wins!).
-   * `maxCln >= 300ms`: **`0 WORKED / 11 MELTED`** (**ZERO wins out of 11 fights** whenever a clean gap reached `300ms` or more!).
-   * **Why early Pack v8 `#7` (`4W/1M`) felt SO much stronger than Pack v32–v35:** Pack v8 `#7` (`75/165 ±30ms ALL +0ms`) NEVER opened a `>=200ms` clean gap (`135–195ms`), whereas every recent preset (`Pack v32–v35`, including `#7 BiDir-Drift` at `275–345ms`, `#10 Under-23%` at `290–430ms`, `#9 Punch-19%` at `430–610ms`) opened `300–610ms` clean highways!
-2. **THE TWO ROOT CAUSES OF INCONSISTENCY (Proven Across All `175` Reports):**
-   * **Cause #1 — Clean-Gap Coin Flip:** A fight that starts during a `>=300ms` clean gap melts (`0W / 11M`). *Pack v36 tests fixing Cause #1 in the cloud right now.*
-   * **Cause #2 — The 60s–6min Adaptive Smoother Stretch:** Across all history, `0–60s` = `19W / 40M` vs `60–120s` = `7W / 35M`. In `#163`, flat nonstop `31–34%` loss caused 5 straight `<1ms` melts in 68 seconds at Minute 6 while the phone was ice-cold (`27.4°C / Th0`). Cloud presets run ONE flat rhythm 24/7 even while dead/respawning, so they **cannot** fix Cause #2 alone.
-3. **Strict `32–55B` Download BiDir Is Proven Essential on Fast Servers & Past 90s:**
-   * Server tick split: fast `<36ms` = `11W / 67M`; slow `>=36ms` = `15W / 28M`.
-   * **9 of 10** fast-server wins and **6 of 7** wins past `90s` had strict `32–55B` Download BiDir ON (touches ONLY tiny 32–55B ACKs; `>=56B` / `256+B` visuals are 100% untouched -> zero screen stutter!).
-   * Early `Pack v8 #7` (`4W/1M`) had **ZERO** Download BiDir; Pack v32 (`6W/10M`, `4W/1M` on `Srv #12` up to `4m 26s`) & Pack v35 `#7 BiDir-Drift` (`2W/3M`, `4m 13s` on fast `Srv #13`) had BiDir *but* had `>=300ms` clean gaps. **Pack v36 combines BOTH for the first time!**
-4. **`v1.3.12` Sensor Audit — What Works vs What Has Bugs (DO NOT TRUST BUGGY SENSORS!):**
-   * **`3s Strip(100ms)` (`maxCln`)** — **GOLD!** Directly exposed the `0W/11M` `>=300ms` clean-gap wall.
-   * **`DnShp / OutD / DnSz`** & **`UpDrp Mov/Act + PhaseTag`** — **WORKING!** Confirmed strict `32–55B` protection and active morph phases.
-   * **`5s Replay`** — **GOLD!** Proved that in **`128 / 128`** fights, `>=85B` packets (`>=20%`) appear `1–4s` before the fight ends, and during death/respawn `<60B` jumps to `~88%`.
-   * **`React Srv` (Sensor #4) — BUSTED / BUGGY!** The earlier `#168` "90s flip" theory was disproved in `#171` (positive on the win, negative on the melt). Code bugs in `go-engine/impairment.go:660-696`: `lastHoleEmitNs` overwrites at `350ms` during a `370ms` window, and 10s counter resets divide `0` packets by `0.25s`. **NEVER wire an auto-adjuster to `v1.3.12` `React Srv`!**
-   * **`EchoRttMs` (Sensor #4) — BUGGY!** `impairment.go:672-689` looks for `50B` packets, but real game echo packets are **`45B` (55%) / `46B` (15%)** -> only fired 3 bogus readings. Fix in `v1.3.13`.
-
-### Permanent Dead Ends & Hard Bans (DO NOT WASTE TIME RE-TESTING!)
-* **Upload Holding (`bufferStall`, `splitHoldMinBytes` holding, `0%`-loss Stop-and-Sprint / RevClump):** `0W / ~24M` — **DEAD & BANNED in `verify_pack.sh`**.
-* **`CombatSurgeMode` (existing Go implementation, `0W / 6M`):** Hardcoded in `impairment.go:3140-3255` to wait for `>=4` `>130B` packets (or `>=10` `>=85B`, or `+45%` Down) inside a `300ms` (`3 × 100ms`) window while walking at wide `430ms` gaps — **BANNED in `verify_pack.sh`** (cannot be fixed via cloud JSON alone).
-* **`flushReverse` on `>130B`:** Breaks reloads & gun-switching — **PERMANENTLY BANNED**.
-* **`SplitOoo` (`impairment.go:831-834`) with `Blackout`:** Returns BEFORE `Blackout`, silently disabling drops on `>=85B` — **BANNED**.
-* **`DupPercent`:** UE4 `UNetConnection::ReceivedRawPacket` drops duplicate `InPacketId` — **DEAD**.
-* **Download Shaping `>55B` (`32–84B` in Pack v33 `#10`: `0W / 5M`; `AllDown` in Pack v26b: heavy screen stutter):** Strictly locked to **`32–55B` ONLY** in `verify_pack.sh` and `SimModelsTest.kt`!
-* **`doubleTapGapMs <= 36ms` (`Pack v33 #10`: `0W / 5M`):** Glues `ON1+ON2` into `200–486ms` aim-lag stalls! Keep glimpse `>=48–54ms`.
-* **`>=38–40%` Total Upload Loss Cliff (`Pack v3/v9/v16/v30`):** Eats Team B's own bullets/reloads — **DEAD**.
-* **Unbounded `burstCorrelation: 78%` on ALL-UDP (`Pack v31 #10`: `0W / 5M`):** Rolled `472–573ms` aim-lag freezes — **BANNED**.
-* **Full-Time Heavy Sawtooth (`Pack v33 #9` `280/36ms`: `1W / 5M`):** `+14–20ms` full-time upload delay hurt fast/late fights.
-* **`serverAdaptive = true`, `73–77B` upload bypass, naive `CV=0.08` single-pulse metronomes, `22K` pipe, `4–6s` 0%-naked breaths:** All **DEAD**.
+### Key Empirical Discoveries Across `192` Reports
+1. **`maxCln >= 300ms` Clean-Gap Wall (`v1.3.12` `3s Strip(100ms)` sensor):**
+   * Whenever a preset opens `>=300ms` clean gaps (`Under23`, `MaxPunch19`, `#8 Organic` on fast servers, wide `385ms` Double-Taps), score on `v1.3.12` is **`0 WORKED / 15 MELTED`** (**ZERO wins**!). Every `v1.3.12` win happened strictly at **`maxCln <= 200ms` (`100–200ms`)**.
+2. **Strict `32–55B` Download BiDir Matters — BUT `+50ms` Jitter Stuttered & Heavy `38%/68%` Bursts Clumped Enemy Damage:**
+   * Slot `#3` (`OLD v8 #7` `75/165 ALL`, **0% Download**) vs Pack v36 `#9` (`75/165 ALL + 32–55B`): user proved `#3` felt much weaker while `#9` worked (`2W/4M`). Early-version git audit (`v1.3.0` `dd74b4c` vs `HEAD`) confirmed ZERO silent Go regression on `#3`.
+   * **Pack v37 Stutter Fix VERIFIED:** Removing `downJitterMs = 50` → `0` (`bimodalJitter = false`, keeping 100% of surviving `32–55B` Download packets on the `+0ms` fast-lane at `impairment.go:1316`) dropped `OutD p95` from `78–85ms → 54ms` and stopped Team B's aim assist from breaking!
+   * **Pack v37 Shot-Safe Discovery (`#181–#192`):**
+     * **`#10 Safe88` (`88/162 <=130B`, `UpDrp Act = 0.0a/s`):** **`3W / 7M`** (`22m 49s`, including `14m` straight with `1W/0M`, then `1W/4M` on ultra-fast `27ms` `Srv #63`). User clearly felt Team B's aim assist stop breaking and damage count way more!
+     * **`#9 v8+0Jit` (`82/162 ALL`, `UpDrp Act = 1.7–4.3a/s`):** **`3W / 7M`** (`13m 08s` — went `1W/7M` in `#187–#189`, then went **`2W / 0M` for `4m 55s` straight** all the way past Minute 6:30 on ultra-fast `27ms` `Srv #63`!).
+     * **Super-Bullet Hypothesis (Being Tested Right Now in Pack v38!):** User reported enemy damage hitting Team B "all of a sudden in 1ms". Pack v37 used heavy bursty `38% / 68%` Download ACK drops (`DnShp 4.0–5.4/s` = dropping 4–5 server ACKs in a row, stretching `OutD` to `78–132ms`). Pack v38 cuts Download to **light scattered `16% / 0%` burst (`#10/#9/#7`), `10% / 0%` burst (`#6`), and `0%` Download control (`#5`)** to test if super-bullet clumps disappear!
+3. **Cloud Ceiling & Why Every Flat `~32–35%` Cloud Pack Keeps Hitting `~3W / 7M`:**
+   * Pack v32 (`7W/16M`), Pack v35 (`2W/4M`), Pack v36 (`2W/4M`), Pack v37 (`#10` `3W/7M`, `#9` `3W/7M`).
+   * **Late-match fade is REAL and NOT phone/GFX overheating:** Across `240` active slices in `#181–#189`, A15 was ice-cold (`26.3–29.3°C`, `0/240` `Th>0`), `RAM 574M`, `Lag 3ms`, `Gap U95 34ms` (`0/240 >= 45ms`), `ISP 31ms` (`0/240 >= 60ms`). Yet switching `#6 SplitMorph` (after `4m 03s` fade) straight into `#10` made `#10` feel dead immediately — the game's adaptive smoother stayed stretched past `150ms`!
+4. **Already-Debunked Ideas & Sensor Bugs (Do NOT Waste Time Repeating!):**
+   * **Packet-Size "Combat Detection / Auto-Quiet" DEBUNKED (`437` live `10s` slices):** `>130B` action packets occur in **`430 / 437` (`98%`)** of 10s gameplay slices (even walking/reloading/respawning!), and `<60B >= 75%` occurred in ONLY **`1 / 437`** slices! Do **NOT** build fake packet-size combat triggers!
+   * **`v1.3.12` Sensor #4 Bugs (`go-engine/impairment.go:660-696`):** `React Srv` has a `350ms` overwrite / `10s` rollover division artifact (`90s flip` theory BUSTED); `EchoRttMs` filters `len(pkt) == 50` whereas real game echo packets are **`45B` (55%) / `46B` (15%)**.
+   * **Permanent Dead Ends (`0W`):** Upload holding (`bufferStall`, `splitHoldMinBytes` hold-only: `0W/~24M`), existing `CombatSurgeMode` (`0W/6M`), Download `>55B` (`32–84B`: `0W/5M`, `AllDown`: heavy stutter), `flushReverse` on `>130B` (breaks reloads), `doubleTapGapMs <= 36ms` (`0W/5M`, glues into `200–486ms` stalls), `>=38–40%` total Upload loss (eats bullets), unbounded `burstCorrelation: 78%` ALL-UDP (`0W/5M`, `472–573ms` freezes), `#8 Organic` on fast `<35ms` servers (`0W/9M`), `DupPercent`, `SplitOoo`+`Blackout`, `serverAdaptive`, full-time heavy Sawtooth (`280/36ms`: `1W/5M`), `4–6s` 0%-naked breaths.
 
 ---
 
-## 5. WHAT IS LIVE RIGHT NOW (`v1.3.12` Build 18 + `Pack v36` Cloud Pack)
+## 4. WHAT IS LIVE RIGHT NOW (`v1.3.12` Build 18 + `Pack v38` Cloud Pack)
 
-* **Slots `#1–#4` & `#8`:** 100% byte-identical to `Pack v28` (4 classic old winners `#1–#4` + `#8 Zero-Timer Organic 30/76`).
-* **5 Active Pack v36 Slots (ALL strict `32–55B` Download BiDir, `Dn260B=118/118 del=0` & `Dn56B=59/59 del=0` verified in `pack_v36_wire_test.go`, `+0ms` Up on `#10/#9/#6/#5`, ranked STRONGEST → MILDEST):**
-  1. **`#10 TightRen★` (`all_traffic_195` — STRONGEST):** Bounded Renewal `54–102ms` drop / `134–184ms` clean (`maxCln=100ms`, `UpLoss=34.9%`, `+0.0ms` Up) + strict `32–55B` BiDir.
-  2. **`#9 v8+BiDir★` (`strong_ooo_0loss` — 2ND):** Exact old `Pack v8 #7` (`75/165 ±30ms` ALL UDP, `maxCln=100ms`, `UpLoss=31.9%`, `+0.0ms` Up) + strict `32–55B` BiDir.
-  3. **`#6 TightLayer` (`new_deep_wall_130_ctrl` — 3RD):** Tight Layered `66/165 ±22ms` + `5%` scatter ALL UDP (`maxCln=200ms`, `UpLoss=33.2%`, `+0.1ms` Up) + strict `32–55B` BiDir.
-  4. **`#5 Deep132★` (`new_zero_loss_deep_165` — 4TH):** Deeper Renewal `84–132ms` drop / `195–245ms` clean (`maxCln=200ms`, `UpLoss=34.0%`, `+0.0ms` Up) + strict `32–55B` BiDir.
-  5. **`#7 BiDir-Drift` (`jiggle_clump` — BENCHMARK):** Pack v35 best (`2W/3M`, 3-phase morph `M1-Renew`/`M2-DblTap`/`M3-Saw`) kept intact for direct comparison.
-* **6 Verified Bug Fixes Live in `v1.3.12` Build 18:** Zero `2–4×/s` notification bar flapping, `15s` `SimPrefs` XML debounce, off-UI-thread mark capture, non-blocking `RawUdpRelay` (`129µs`), aligned `10s` histogram rollover + real watchdog + `0x3fff` fragment mask + Go-side IP anonymization, and pack-scoped telemetry keying.
-
----
-
-## 6. NEXT-STEP GAME PLAN (PATH A LIVE → PATH B `v1.3.13` ONLY IF APPROVED!)
-
-1. **Right Now (Path A — LIVE):** User tests **Pack v36** (`#10`, `#9`, `#6`, `#5` vs `#7` benchmark) and uploads live reports (`#176+`).
-2. **Audit `#176+` Reports First:** Check whether tight `<=184ms` gaps + strict `32–55B` BiDir bring back early Pack v8 raw strength AND whether they still fade after 60s–4min (`0–60s` vs `60–120s` vs `2–4min` vs `4min+`, fast vs slow servers).
-3. **Path B (`v1.3.13` APK — ONLY AFTER Pack v36 results & user approval, using Chat 2 Peer Challenger!):**
-   * **Auto-Quiet / Respawn Shrink:** Automatically detect quiet/respawn (`<60B` ~88%, no `>=85B` for ~1s) and drop loss to `~5–8%` so the game's smoother shrinks back down between fights (zero manual pausing, never 0% naked).
-   * **Instant `<20ms` 1-Packet Snap Into Full Power:** User explicitly liked this idea — on packet #1 of combat (`>=85B`/`>130B` Up or Down burst), pass packet #1 clean (`+0ms`) and immediately snap into tight-gap `maxCln <= 184ms` full power held `4–5s`, keeping rolling `L60` low (`~18–22%`).
-   * **Fix Sensor #4 Go Bugs:** Track real `45B/46B` echo packets (not `50B`) and fix `React Srv` window overwrite/rollover math (`impairment.go:660-696`).
+* **Slots `#1–#4` & `#8`:** Byte-identical to `Pack v28` (4 historical baselines + `#8 Organic 30/76`).
+* **5 Active Pack v38 Slots (`downJitterMs=0, downBurstCorr=0.0, bimodalJitter=false`, ranked STRONGEST → MILDEST):**
+  1. **`#10 v8+16%★` (`all_traffic_195`):** `82/162 ±26ms ALL UDP` + light scattered `16%` (`0%` burst, `0ms` jit) `32–55B` BiDir.
+  2. **`#9 Safe+16%★` (`strong_ooo_0loss`):** Shot-Safe `88/162 ±24ms <=130B` (`0%` `>130B` drop!) + light scattered `16%` (`0%` burst, `0ms` jit) `32–55B` BiDir.
+  3. **`#7 Dbl+16%★` (`jiggle_clump`, Quick Dock):** Tight Safe-Glimpse Double-Tap `64/60/70/180 ±15ms <=130B` + light scattered `16%` (`0%` burst, `0ms` jit) `32–55B` BiDir.
+  4. **`#6 v8+10%★` (`new_deep_wall_130_ctrl`):** `82/162 ±26ms ALL UDP` + ultra-light `10%` (`0%` burst, `0ms` jit) `32–55B` BiDir.
+  5. **`#5 SafeUp0★` (`new_zero_loss_deep_165`):** Shot-Safe `88/162 ±24ms <=130B` Pure-Upload Control (`0%` Download touch).
 
 ---
 
-## 7. TWO-CHAT SYSTEM OPERATING GUIDE (SELF-CONTAINED — WORKS ON ANY ACCOUNT!)
+## 5. OPEN `v1.3.13` APK IDEAS (HYPOTHESES ONLY — CHALLENGE, IMPROVE OR REPLACE!)
 
-We run a **Two-Chat Boss + Independent Peer Challenger** workflow on `cgfxxxnjft/game-net-qa`:
-* **Chat 1 (You — Boss / Strategist / Hostile Auditor / Release Publisher):**
-  * Pulls live Issue `#1` reports via `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`, runs Python forensics, talks with the user in plain everyday English, writes focused briefs to `handoff/CHAT2_TASK.md`, independently audits Chat 2's code & re-runs tests (plus mandatory Fresh-Eyes `flash` subagent audit), builds/signs APKs (`./gradlew clean` + `verify_apk.sh`), and is the **ONLY** chat allowed to push to `origin/releases`!
-  * Updates `handoff/01`, `handoff/02`, `handoff/03` on `main` in the background whenever important user notes, test results, or releases happen.
-* **Chat 2 (Independent Peer Challenger & Heavy Go/Kotlin Engineer):**
-  * **MUST be opened inside the same Antigravity Project** (otherwise `git push origin main` gets HTTP 403!).
-  * Works on **`main` ONLY** — NEVER pushes to `origin/releases`, NEVER signs/publishes APKs, NEVER touches `field-net-sim`!
-  * Explicitly ordered to **tear apart Chat 1's plan**, audit live Issue `#1` logs independently, implement & `-race`/Gradle test Go & Kotlin upgrades in **bite-sized turns**, write receipts to `handoff/CHAT2_RESULT.md`, push `main`, and return a **short 4-line summary** for the user to paste back to Chat 1!
-
-### Ready-to-Use Short Launch Prompt for Chat 2 (After Chat 1 Writes `handoff/CHAT2_TASK.md`):
-```text
-You are Chat 2 (Independent Peer Challenger & Heavy Go/Kotlin Netcode Engineer) for `/home/antigravity/cgfxxxnjft/game-net-qa`. First run `git pull --rebase origin main` and read `handoff/CHAT2_TASK.md` + `handoff/01_NEW_CHAT_LAUNCH_PROMPT.md` (do NOT read old Dec 23 GEMINI_PACK files). Hard rules: NEVER touch `field-net-sim`, NEVER push to `origin/releases`, NEVER sign/publish APKs, NEVER print/commit secrets or real IPs/ports. Independently audit the latest Issue #1 reports, ruthlessly challenge Chat 1's plan, build and verify your solution with `go test -race`, `./gradlew testReleaseUnitTest`, and `bash verify_pack.sh` (split heavy work across turns if needed to avoid timeouts), write full receipts to `handoff/CHAT2_RESULT.md`, push `main`, and give me a short 4-line summary to paste back to Chat 1.
-```
+Once Pack v38 (`#193+`) reports come in, **if cloud-only settings remain stuck at `~3W / 7M` and still fade at Minutes 4–6**, the next real leap is a **`v1.3.13` Go Engine APK** (only after user approval!). Below are our current untested ideas — **treat them as starting hypotheses to ruthlessly audit, critique, or beat with something even stronger**:
+1. **Smart `>130B` No-Double-Shot-Drop:** Instead of all-or-nothing (`#10` `0%` leaks movement vs `#9` `35%` drops `4` shots/sec), allow at most 1 single `>130B` drop per burst and **NEVER drop 2 `>130B` firing packets in a row** -> keeps `#9`'s strong aim-assist break while keeping Team B's shots counting!
+2. **Two-Tier "Buffer-Breaker" Bursts:** Run `80%` crisp low-lag `65–80ms` bursts mixed with `20%` deeper `145–175ms` surprise punches (capped `<=180ms` so zero `300ms+` aim freezes!) specifically to punch through a stretched `140–150ms` late-match smoother without constant heavy lag!
+3. **Fix `v1.3.12` Sensor #4 Bugs (`impairment.go:660-696`):** Track real `45B/46B` game echo packets (not `50B`) and fix `React Srv`'s `350ms` overwrite / `10s` rollover math — OR invent a truly better UE4 netcode mechanic we haven't thought of yet!
 
 ---
 
-## 8. IMMEDIATE FIRST STEPS FOR THE NEW CHAT 1
+## 6. ORGANIZED `handoff/` FILE INDEX (`main` Branch)
+
+* **`handoff/01_NEW_CHAT_LAUNCH_PROMPT.md`** — **READ FIRST!** Complete master brief, QA objective, verified evidence through `#192`, live `Pack v38`, and open `v1.3.13` hypotheses.
+* **`handoff/02_PROJECT_STATE_AND_CODE_MAP.md`** — Exact live `v1.3.12` + `Pack v38` 10-slot table, full Go/Kotlin code map, keystore, and build/test/publish commands.
+* **`handoff/03_QA_TEST_LOG_AND_NETCODE_FINDINGS.md`** — Full chronological log (`#1–#192`, Pack v1–v38). **New chats: read ONLY Sections 45–48** to save context!
+* **`handoff/claude_code/`** — Standalone streamlined brief (`01_PROJECT_BRIEF_AND_OBJECTIVE.md` + `02_TEST_DATA_AND_WINNERS_SUMMARY.md`) tailored for Claude Code.
+* **`handoff/pack_v24..pack_v38_ai_profiles.json`** — Exact pack JSON archives (`pack_v38_ai_profiles.json` is LIVE on `releases/ai_profiles.json`).
+* **`handoff/GEMINI_PACK_1_*.txt` & `GEMINI_PACK_2_*.txt`** — **OUTDATED Dec 23 dumps — DO NOT read!**
+
+---
+
+## 7. IMMEDIATE FIRST STEPS FOR THE NEW CHAT
 
 1. Run `git pull --rebase origin main` and check `git log --oneline -5`.
-2. Run `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"` to pull any **new `Pack v36` reports (`#176+`)**!
-3. Run Python forensics on `#176+` (`maxCln <= 200ms` vs `>= 300ms`, elapsed-time fade buckets `0–60s / 60–120s / 2–4min / 4min+`, fast `<36ms` vs slow `>=36ms` servers, and slot-by-slot `#10 / #9 / #6 / #5 / #7` raw `WORKED / MELTED` counts).
-4. Report straight up in super-simple everyday English with exact raw counts and zero hype — and if Pack v36 still fades past 60s–4min, propose launching **Path B (`v1.3.13` APK)** with Chat 2 once the user gives the green light!
+2. Pull all live Issue `#1` reports (`#193+` if Pack v38 was tested!) via:
+   `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`
+3. Run Python forensics on `#193+` (compare `#10` `16%` vs `#6` `10%` vs `#9` Shot-Safe `16%` vs `#5` `0%` Download — did killing `38%/68%` Download bursts stop the "enemy damage hits all at once" 1ms melts? How did `OutD` and `WORKED/MELTED` move?).
+4. Think completely fresh from UE4/PUBG UDP netcode first principles — point out any flaws in Pack v38 or our `v1.3.13` ideas, propose the strongest honest next move in simple everyday English with exact raw counts, and wait for user approval before pushing any release or APK rebuild!

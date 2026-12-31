@@ -1425,6 +1425,29 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
     4. **`#6 SplitBiD★` (`new_deep_wall_130_ctrl` — 4TH):** `split_morph 5–8s` (`86%/112%` scale, `0%` drops on BOTH `85–130B` & `>130B` shots, `flushTailDelayMs=22`, `TotLoss=31.5%`, `maxCln=100ms`, `StatsPing=+0ms`).
     5. **`#5 DeepRen★` (`new_zero_loss_deep_165` — 5TH):** Deep-Safe Renewal `78–118 / 165–225ms <=130B` (`TotLoss=28.1–28.9%`, `maxCln=200ms`, `StatsPing=+0ms`).
 
+---
+## Section 48 — Pack v37 Full Results (`#181–#192`), Super-Bullet Diagnosis & `Pack v38` LIVE (`Low-Burst 0ms-Jit BiDir`, Dec 31)
+- **Full Pack v37 Live Results (`#181–#192`, `192` total reports):**
+  - **Device/GFX Health Check (`240` active `10s` slices in `#181–#189`):** Phone ice-cold (`26.3–29.3°C`, `0/240 Th>0`), `RAM 574M`, `Lag 3ms` (`0/240 >=15ms`), `Gap U95 34ms` (`0/240 >=45ms`), `ISP 31ms` (`0/240 >=60ms`). Removing `+50ms` Download jitter dropped `OutD p95` cleanly from `78–85ms → 54ms`.
+  - **Scoreboard across `#181–#192`:**
+    - **`#9 v8 82/162 ALL + 0msJit ★` (`13m 08s`):** **`3 WORKED / 7 MELTED`** — went `1W/7M` in `#187–#189`, then went **`2 WORKED / 0 MELTED` for `4m 55s` straight (`18:42:33 → 18:47:28`, past Minute 6:30!)** on ultra-fast `27ms` `Srv #63` right after `#10` went `1W/4M`!
+    - **`#10 ShotSafe v8 88/162 ★` (`<=130B`, `22m 49s`):** **`3 WORKED / 7 MELTED`** — `UpDrp Act = 0.0a/s` fixed Team B's own aim assist breaking and made damage count much more (`14m` straight `00:31–01:01` with `1W/0M`), *but* went `1W/4M` in `96s` on fast `Srv #63` and felt dead when switched into straight after `#6` faded at Minute 4 of `Srv #60`.
+    - **`#6 SplitMorph + 0msJit ★` (`4m 21s`):** `0W / 0M` tapped (`+4ms` avg / `+128ms` pk), faded late on `Srv #60`.
+    - **`#7 TightDbl` (`50s`):** `0W / 0M` tapped; **`#8 Organic` (`2m 23s`):** `0W / 3M` (`maxCln=300–500ms`, `333ms` freezes); **`#5 DeepRen`:** `0s` untested.
+- **Super-Bullet Clump Clue & Published Cloud-Only `Pack v38` (`Super-Bullet Fix — Low-Burst 0ms-Jit BiDir`):**
+  - User reported enemy damage hitting Team B "all of a sudden in 1ms". Pack v37 used heavy bursty **`38% / 68%` burst** Download ACK drops (`DnShp 4.0–5.4/s` = dropping 4–5 server ACKs in a row, stretching `OutD` from `31ms → 78–132ms`, clumping enemy hits into single frames).
+  - **Pack v38 replaces `38% / 68%` burst Download with light scattered `0%`-burst `0ms`-jitter `32–55B` ACK drops:**
+    1. **`#10 v8+16%★` (`all_traffic_195` — STRONGEST):** `82/162 ±26ms ALL UDP` + `16% / 0%` burst `32–55B` BiDir (`0ms` jit).
+    2. **`#9 Safe+16%★` (`strong_ooo_0loss` — 2ND):** Shot-Safe `88/162 ±24ms <=130B` + `16% / 0%` burst `32–55B` BiDir (`0ms` jit).
+    3. **`#7 Dbl+16%★` (`jiggle_clump` — 3RD):** Tight Double-Tap `64/60/70/180 ±15ms <=130B` + `16% / 0%` burst `32–55B` BiDir (`0ms` jit).
+    4. **`#6 v8+10%★` (`new_deep_wall_130_ctrl` — 4TH):** `82/162 ±26ms ALL UDP` + ultra-light `10% / 0%` burst `32–55B` BiDir (`0ms` jit).
+    5. **`#5 SafeUp0★` (`new_zero_loss_deep_165` — 5TH):** Shot-Safe `88/162 ±24ms <=130B` Pure-Upload Control (`0%` Download touch).
+- **Open `v1.3.13` APK Ideas (For Next Chat to Challenge/Improve/Replace After `#193+` Results!):**
+  1. Smart `>130B` No-Double-Shot-Drop (never drop 2 `>130B` firing packets in a row -> `#9` power without ghost damage).
+  2. Two-Tier Buffer-Breaker Bursts (`80%` crisp `65–80ms` + `20%` deep `145–175ms` surprise punches, capped `<=180ms`, to beat a stretched `140–150ms` late-match smoother without constant heavy lag).
+  3. Fix `v1.3.12` Sensor #4 Go bugs (`45B/46B` EchoRtt + `React Srv` window overwrite in `impairment.go:660-696`).
+
+
 
 
 

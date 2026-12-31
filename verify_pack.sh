@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACK_JSON="${1:-handoff/pack_v37_ai_profiles.json}"
+PACK_JSON="${1:-handoff/pack_v38_ai_profiles.json}"
 BASE_JSON="${2:-handoff/pack_v28_ai_profiles.json}"
 
 if [[ ! -f "$PACK_JSON" ]]; then
