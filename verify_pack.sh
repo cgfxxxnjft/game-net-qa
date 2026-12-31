@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACK_JSON="${1:-handoff/pack_v35_ai_profiles.json}"
+PACK_JSON="${1:-handoff/pack_v36_ai_profiles.json}"
 BASE_JSON="${2:-handoff/pack_v28_ai_profiles.json}"
 
 if [[ ! -f "$PACK_JSON" ]]; then
@@ -47,6 +47,8 @@ for i, p in enumerate(presets, 1):
         errors.append(f"Slot #{i} ({pid}): combatSurgeMode is PERMANENTLY BANNED!")
     if c.get("splitFirstFast", False):
         errors.append(f"Slot #{i} ({pid}): splitFirstFast is banned!")
+    if c.get("bufferStall", False):
+        errors.append(f"Slot #{i} ({pid}): bufferStall (upload holding) is PERMANENTLY BANNED!")
     if c.get("bypassMinBytes", 0) != 0 or c.get("bypassMaxBytes", 0) != 0:
         errors.append(f"Slot #{i} ({pid}): 73-77B mid-band bypass is banned!")
     if c.get("flushReverse", False) and (c.get("maxPacketBytes", 0) == 0 or c.get("maxPacketBytes", 0) > 130):
@@ -70,11 +72,10 @@ if re.search(r"\b(?:ghp|github_pat)_[A-Za-z0-9_]{10,}\b", raw):
 if re.search(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", raw):
     errors.append("CRITICAL: IPv4 address detected in pack JSON!")
 
-# 4. Verify Slots #1..#8 remain untouched vs base pack (user explicitly approved Pack v33 2-slot #9 + #10 A/B)
+# 4. Verify locked Slots #1-#4 & #8 remain byte-identical vs base pack
 try:
     with open(base_path) as f:
         base = json.load(f)
-    # User explicitly approved Pack v35 5-slot test (#5/#6/#7/#9/#10); lock #1-#4 & #8 verbatim vs base!
     for keep_idx in (0, 1, 2, 3, 7):
         if base.get("presets", [])[keep_idx] != presets[keep_idx]:
             errors.append(f"Locked Slot #{keep_idx+1} drifted from {base_path}!")

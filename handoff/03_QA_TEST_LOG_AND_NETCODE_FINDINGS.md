@@ -1377,4 +1377,31 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
 - **Immediate Game Plan (Awaiting User Approval Before Any Push!):**
   - Offer **Cloud-Only `Pack v36` (ZERO APK rebuild!)** built around the exact early raw-strength physics (`maxCln <= 185–195ms` strictly NEVER `300ms+`, `+0ms` Up) + strict `32–55B` BiDir (which Pack v8 NEVER had!), peer-challenged & Go `-race` verified by Chat 2 first if user approves — OR wait for user direction.
 
+---
+## Section 46 — Reports `#173–#175` + `Pack v36` LIVE (`Zero-300ms-Gap Tight-BiDir`, Cloud-Only, ZERO APK Rebuild!, Dec 30–31)
+- **Live Reports `#173–#175` (`175` total reports, `139` all-time deduped marks = `39W / 100M`; `v1.3.12` cumulative `#168+#171+#172+#174` = `3W / 14M` across `17` marks):**
+  - `#173` was a re-upload of `#172` (plus an extra `107s` unmarked `#7 BiDir-Drift` run).
+  - `#174/#175` added **1 new marked fight** on `Srv #70` (`D=36/41ms` slow server):
+    - User briefly tested manually pausing `#7 BiDir-Drift` 3 times (`6s`, `4s`, `3s` OFF during respawn at `23:36:01–23:38:03`, `0` marks), then switched to **`#10 Under23 + 32-55B ★` (`59s`)** -> **`23:39:01 [✗ MELTED 1ms]`** with **`3s Strip maxCln=400ms`** (`0,0,3,0(102),0,0,0,6...`).
+  - **Updated `3s Strip(100ms)` Proof Across ALL `17` `v1.3.12` Fights (`#168–#175`):**
+    - `maxCln <= 200ms`: **`3 WORKED / 3 MELTED`** (ALL 3 wins!).
+    - `maxCln >= 300ms`: **`0 WORKED / 11 MELTED`** (11 straight melts, **ZERO wins**!).
+    - Pack v35 final tallies: `#7 BiDir-Drift` `2W / 3M` (`2W / 4M` incl. `#168`), `#10 Under-23%` `0W / 2M`, `#9 Punch-19%` `0W / 2M`, `#8 Organic` `0W / 3M`, `#6 Stealth-Saw` `0W / 1M`, `#5 UpOnly-23%` untested.
+- **User Decision & Published Cloud-Only `Pack v36` (`Zero-300ms-Gap Tight-BiDir` — LIVE on `origin/releases:ai_profiles.json`, ZERO APK rebuild!):**
+  - User approved **Path A** (push tight-gap + strict `32–55B` BiDir cloud pack first; work with Chat 2 later) and explicitly liked the **Instant 1-Packet Snap** concept for a future `v1.3.13` APK (Path B — NOT built yet, awaits user approval after Pack v36 results!).
+  - **Why Pack v36 Is First-of-Its-Kind:** Early Pack v8 `#7` (`4W/1M`, strongest raw feel in project history) kept clean gaps `<=195ms` but had ZERO Download BiDir shaping. Recent Packs `v32–v35` added strict `32–55B` Download BiDir (`9/10` fast-server wins, `6/7` wins past `90s`), *but* opened `275–610ms` clean gaps (`0W/11M` at `maxCln>=300ms`). Pack v36 combines **BOTH** for the first time (`#1–#4` & `#8` locked verbatim to Pack v28; `#7` kept intact as Pack v35 benchmark; strict `32–55B` Download BiDir on all 5 active slots; `+0ms` Up on `#10/#9/#6/#5`).
+  - **Verified Mechanical & Wire Gates (`verify_pack.sh` PASS, `SimModelsTest` 13/13 Gradle PASS, Fresh-Eyes `flash` subagent PASS, `go test -race -run TestWireTapeMeasurePackV36` PASS — `Dn260B=118/118 del=0` & `Dn56B=59/59 del=0` on ALL 5 slots!):**
+    1. **Slot `#10` (`#10 TightRen★`, `all_traffic_195` — STRONGEST):** Bounded Renewal `54–102ms` drop / `134–184ms` clean + strict `32–55B` BiDir (`+0ms` Up) -> `UpLoss=34.9%`, `UpDelay=+0.0ms`, `MaxGap=124ms`, **`maxCln=100ms`**, `Dn260B=118/118`, `Dn56B=59/59`, `Dn48B=42/47`.
+    2. **Slot `#9` (`#9 v8+BiDir★`, `strong_ooo_0loss` — 2ND):** Exact old `Pack v8 #7` (`75/165 ±30ms` ALL UDP, `+0ms` Up) + strict `32–55B` BiDir -> `UpLoss=31.9%`, `UpDelay=+0.0ms`, `MaxGap=123ms`, **`maxCln=100ms`**, `Dn260B=118/118`, `Dn56B=59/59`, `Dn48B=39/47`.
+    3. **Slot `#6` (`#6 TightLayer`, `new_deep_wall_130_ctrl` — 3RD):** Tight Layered `66/165 ±22ms` + `5%` scatter ALL UDP (`+0ms` Up) + strict `32–55B` BiDir -> `UpLoss=33.2%`, `UpDelay=+0.1ms`, `MaxGap=122ms`, **`maxCln=200ms`**, `Dn260B=118/118`, `Dn56B=59/59`, `Dn48B=25/47`.
+    4. **Slot `#5` (`#5 Deep132★`, `new_zero_loss_deep_165` — 4TH):** Deeper Renewal `84–132ms` drop / `195–245ms` clean (`+0ms` Up) + strict `32–55B` BiDir -> `UpLoss=34.0%`, `UpDelay=+0.0ms`, `MaxGap=157ms`, **`maxCln=200ms`**, `Dn260B=118/118`, `Dn56B=59/59`, `Dn48B=40/47`.
+    5. **Slot `#7` (`#7 BiDir-Drift`, `jiggle_clump` — BENCHMARK):** Pack v35 best (`2W/3M`, 3-phase morph `6–10s`) kept untouched for direct side-by-side comparison -> `UpLoss=33.6%`, `MaxGap=157ms`, `maxCln=200ms`, `Dn260B=118/118`, `Dn56B=59/59`, `Dn48B=37/47`.
+- **Honest Tradeoff & Path B (`v1.3.13` APK) Backlog (ONLY If User Approves After Testing Pack v36!):**
+  - Pack v36 fixes **Inconsistency Cause #1** (clean-gap coin flip `>=300ms` -> `0W/11M`), *but* because cloud presets run one flat rhythm 24/7 (`~32–34%` nonstop loss even while dead/respawning), it does **NOT** fix **Inconsistency Cause #2** (the 60s–6min adaptive smoother stretch cliff: `0–60s` `19W/40M` vs `60–120s` `7W/35M`).
+  - **Path B (`v1.3.13` APK — awaits user approval + Chat 2 Peer Challenge):**
+    1. **Auto-Quiet / Respawn Shrink:** Detect quiet/respawn automatically (`<60B` ~88% and zero `>=85B` packets for ~1s) and drop loss to `~5–8%` so the game's smoother shrinks back down between fights (never 0% naked, zero manual tapping).
+    2. **Instant `<20ms` 1-Packet Snap Into Full Tight-Gap Power:** On the very first combat packet (`>=85B`/`>130B` Up or Down burst — present 1–4s before fight end in `128/128` `5s Replay` fights!), pass packet #1 clean (`+0ms`) and immediately snap into tight-gap `maxCln <= 184ms` full power held for `4–5s` while keeping rolling `L60` low (`~18–22%`).
+    3. **Fix `EchoRttMs` Sensor Bug:** Track real `45B/46B` echo pings instead of hardcoded `50B`, and fix `React Srv` window overwrite/rollover math (`impairment.go:660-696`).
+
+
 
