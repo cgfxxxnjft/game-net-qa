@@ -1403,5 +1403,28 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
     2. **Instant `<20ms` 1-Packet Snap Into Full Tight-Gap Power:** On the very first combat packet (`>=85B`/`>130B` Up or Down burst — present 1–4s before fight end in `128/128` `5s Replay` fights!), pass packet #1 clean (`+0ms`) and immediately snap into tight-gap `maxCln <= 184ms` full power held for `4–5s` while keeping rolling `L60` low (`~18–22%`).
     3. **Fix `EchoRttMs` Sensor Bug:** Track real `45B/46B` echo pings instead of hardcoded `50B`, and fix `React Srv` window overwrite/rollover math (`impairment.go:660-696`).
 
+---
+## Section 47 — Reports `#177–#180`, Two Forensic Subagent Audits & `Pack v37` LIVE (`Zero-Stutter Shot-Safe Stronger-BiDir`, Dec 31)
+- **Pack v36 Live Results (`#177–#180`, `180` total reports):**
+  - `#9 v8 75/165 + 32-55B ★` (`14m 55s` across 6 runs): **`2 WORKED / 4 MELTED`** (won at `46s` in `#177`, survived `3m 45s` with `0M` in `#178`, won at `23:53:22` in `#179`, survived `3m 34s` with `0M` in `#180`; faded late at `4m 19s` of `#177` with `3M` in 29s + `1M` on fast `D=33ms` `Srv #30` in `#180`).
+  - `#10 TightRen★` (`5m 01s`): **`0 WORKED / 3 MELTED`** (`0M` on `2m 27s` fast `Srv #10`, then `1M` in `#177` + `2M` inside `33s` in `#178`).
+  - `#6 TightLayer 66/165 ★` (`3m 30s` on fast `D=32ms` `Srv #35` in `#180`): **`0 WORKED / 1 MELTED`**.
+  - `#3 OLD v8 #7` (`33s` at end of `#180` session, ZERO Download shaping): user reported it felt much worse than `#9` -> proves strict `32–55B` Download BiDir is genuinely essential!
+- **3 Critical Forensic Discoveries Before Pack v37 (2 Parallel Research Subagents + Python Forensics):**
+  1. **Auto-Combat-Snap / Auto-Quiet Debunked By Data (`437` live `10s` slices):** `>130B` action packets fire in **`430 / 437` (`98%`)** of 10s slices (even while walking/jumping/reloading) and `<60B >= 75%` only occurred in **`1 / 437`** slices! **NO APK rebuild** — do NOT build packet-size combat guessing!
+  2. **Early-Strength Regression Audit (`v1.3.0` `dd74b4c` vs `v1.3.12` `HEAD`):** Confirmed **ZERO** silent wire regression on Slot `#3` (`raw_udp.go` was already live in `v1.3.0`, `SymmetricOnJitter: true` restores exact `[45..105ms]` ON / `[135..195ms]` OFF, and `libnetengine.so` has zero Go diff vs `HEAD`).
+  3. **EXACT ROOT CAUSE OF TEAM B STUTTERING + GHOST DAMAGE (`go-engine/impairment.go`):**
+     - **`downJitterMs = 50` + `bimodalJitter = true` (`spikeProb = 45%`)** delayed `32–55B` Download ACKs by `+42.5..57.5ms` (**1.3×–1.8× wider than a server tick!**) arriving **out-of-order after** newer `256+B` snapshots (`+0ms`), AND line `1286` (`+0..4ms`) kicked **100%** of surviving `32–55B` packets off the `+0ms` fast-lane (`1316`)! Direct proof in `#179`: even when `DnShp = 0.0/s`, `OutD` STILL jumped `46ms → 66(85)ms` purely from `downJitterMs = 50`!
+     - **`ALL UDP` (`maxPacketBytes = 0`)** dropped **`3.0–4.7/s` `>130B` firing/damage packets (`UpDrp 14.7m/4.6a`)**, causing client hit visuals to show without counting on the server!
+- **Published Cloud-Only `Pack v37` (`Zero-Stutter Shot-Safe Stronger-BiDir` — LIVE on `origin/releases:ai_profiles.json`, ZERO APK Rebuild!):**
+  - **All Gates PASS:** `verify_pack.sh` PASS, Fresh-Eyes Hostile Auditor caught Slot `#6` `split_morph` edging to `37.9%` -> fixed with `morphOnScalePct=86, morphOffScalePct=112` -> `2×` back-to-back `go test -v -race -count=2 -run TestWireTapeMeasurePackV37` PASS (`StatsPing=+0ms`, `Dn260B=118/118 del=0`, `Dn56B=59/59 del=0`, **`Dn48B del=0`** on ALL 5 slots, `UpAct160B=34/34 del=0` on `#10/#7/#6/#5`, `maxCln <= 200ms`!), Gradle `testReleaseUnitTest` `13/13` PASS!
+  - **5 Active Pack v37 Slots (ALL `downJitterMs=0, bimodalJitter=false, downLoss=38%, downBurstCorr=68%, 32–55B` Download; `#1–#4 & #8` locked verbatim to `pack_v28`):**
+    1. **`#10 Safe88★` (`all_traffic_195` — STRONGEST SHOT-SAFE):** `blackout 88/162 ±24ms <=130B` (`0%` `>130B` drop, `TotLoss=31.5–34.9%`, `maxCln=100ms`, `StatsPing=+0ms`).
+    2. **`#9 v8+0Jit★` (`strong_ooo_0loss` — 2ND, ALL-UDP A/B vs `#10`):** `blackout 82/162 ±26ms ALL UDP` (`TotLoss=34.9–35.7%`, `maxCln=100ms`, `StatsPing=+0ms`, kills `+50ms` Download jitter stutter!).
+    3. **`#7 TightDbl★` (`jiggle_clump` — 3RD):** Tight Safe-Glimpse Double-Tap `64/60/70/180 ±15ms <=130B` (`TotLoss=31.9–32.3%`, `maxCln=100–200ms`, `StatsPing=+0ms`).
+    4. **`#6 SplitBiD★` (`new_deep_wall_130_ctrl` — 4TH):** `split_morph 5–8s` (`86%/112%` scale, `0%` drops on BOTH `85–130B` & `>130B` shots, `flushTailDelayMs=22`, `TotLoss=31.5%`, `maxCln=100ms`, `StatsPing=+0ms`).
+    5. **`#5 DeepRen★` (`new_zero_loss_deep_165` — 5TH):** Deep-Safe Renewal `78–118 / 165–225ms <=130B` (`TotLoss=28.1–28.9%`, `maxCln=200ms`, `StatsPing=+0ms`).
+
+
 
 
