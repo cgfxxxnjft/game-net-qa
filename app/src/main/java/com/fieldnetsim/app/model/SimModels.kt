@@ -471,8 +471,8 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v38 (10 presets: Slots #1-#4 & #8 byte-identical to Pack v28;
-    // Active slots #5/#6/#7/#9/#10: Super-Bullet Fix — replaces heavy 38%/68%-burst Download ACK chains with light scattered 16%/10%/0% 0%-burst 0ms-jitter 32-55B BiDir!)
+    // Go-simulated & verified Pack v39 (10 presets: Slots #1-#4 & #8 byte-identical to Pack v28;
+    // Active slots #5/#6/#7/#9/#10: Sub-140ms Anti-Freeze — tight 56-70ms (+/-10-12ms) ON bursts with 16% vs 0% Download A/B controls!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "classic_v14_4_exact",
@@ -566,10 +566,10 @@ object SimPresets {
         ),
         SimPreset(
             id = "new_zero_loss_deep_165",
-            name = "5. ★ 5TH: Shot-Safe v8 88/162 <=130B (0% Download Control)",
-            shortTag = "#5 SafeUp0★",
+            name = "5. ★ 5TH: Sub-140ms Shot-Safe 70/130 <=130B (0% Download)",
+            shortTag = "#5 Sub140-Saf0★",
             badgeColorHex = 0xFF3B82F6,
-            plainEnglishDesc = "5TH / PURE UPLOAD SHOT-SAFE CONTROL (+0ms Up, 0% >130B Bullet Drop, 0% Download Touch): Direct A/B control vs #9 (16% BiDir) — 100% untouched Download stream to test whether removing Download drops eliminates sudden enemy damage clumps.",
+            plainEnglishDesc = "5TH / ZERO-DOWNLOAD SHOT-SAFE CONTROL (+0ms Up, 0% >130B Bullet Drop, 0% Download Touch, Sub-140ms Ceiling): Caps ON bursts at 58-82ms (instead of 64-112ms that leaked 150-208ms target freezes) with 100% untouched Download stream and 100% untouched bullets.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -593,9 +593,9 @@ object SimPresets {
                 maxAddedDelayMs = 0,
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 88L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 24L,
+                pulseOnMs = 70L,
+                pulseOffMs = 130L,
+                pulseJitterMs = 12L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
                 doubleTapOn2Ms = 0L,
@@ -617,15 +617,15 @@ object SimPresets {
                 downLossPercent = 0.0,
                 downBurstCorr = 0.0,
                 presetId = "new_zero_loss_deep_165",
-                presetName = "ShotSafe 88/162 UpOnly ★"
+                presetName = "Sub140 Safe 70/130 Up0 ★"
             )
         ),
         SimPreset(
             id = "new_deep_wall_130_ctrl",
-            name = "6. ★ 4TH: v8 82/162 ALL + Ultra-Light 10% BiDir",
-            shortTag = "#6 v8+10%★",
+            name = "6. ★ 4TH: Sub-140ms ALL-UDP 66/132 (0% Download Control)",
+            shortTag = "#6 Sub140-ALL0★",
             badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "4TH / ULTRA-LIGHT DOWNLOAD A/B (+0ms Up, 0ms Download Jitter): Same strong 82/162 ALL Upload as #10 with ultra-light 10% (0% burst) 32-55B ACK drops (~1/s) to minimize Download gap stretch while keeping mild BiDir disruption.",
+            plainEnglishDesc = "4TH / ZERO-DOWNLOAD ALL-UDP CONTROL (+0ms Up, 0% Download Touch, Sub-140ms Ceiling): Exact same tight 54-78ms ON / 120-144ms OFF Upload as #10 with 0% Download shaping — clean A/B check vs #10 to isolate whether removing Download drops stops 1ms enemy damage clumps.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -636,7 +636,7 @@ object SimPresets {
                 splitFirstFast = false,
                 preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
+                direction = TrafficDirection.UPLOAD,
                 minPacketBytes = 0,
                 maxPacketBytes = 0,
                 bypassMinBytes = 0,
@@ -649,9 +649,9 @@ object SimPresets {
                 maxAddedDelayMs = 0,
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 26L,
+                pulseOnMs = 66L,
+                pulseOffMs = 132L,
+                pulseJitterMs = 12L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
                 doubleTapOn2Ms = 0L,
@@ -666,22 +666,22 @@ object SimPresets {
                 morphStyle = "hybrid",
                 morphMinSec = 0,
                 morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
+                asymmetricMode = false,
+                downMinPacketBytes = 0,
+                downMaxPacketBytes = 0,
                 downJitterMs = 0,
-                downLossPercent = 10.0,
+                downLossPercent = 0.0,
                 downBurstCorr = 0.0,
                 presetId = "new_deep_wall_130_ctrl",
-                presetName = "v8 82/162 ALL + Ultra10% ★"
+                presetName = "Sub140 ALL 66/132 Up0 ★"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "7. ★ 3RD: Tight Double-Tap (64/60/70 <=130B) + Light 16% BiDir",
-            shortTag = "#7 Dbl+16%★",
+            name = "7. ★ 3RD: Sub-140ms Double-Tap (56/60/60 <=130B) + Light 16%",
+            shortTag = "#7 Sub140-Dbl★",
             badgeColorHex = 0xFF8B5CF6,
-            plainEnglishDesc = "3RD / RAPID 1-2 DOUBLE-TAP (+0ms Up, 0% >130B Bullet Drop, <=195ms Clean Gaps): Safe 60ms glimpse Double-Tap paired with light scattered 16% (0% burst, 0ms jitter) 32-55B Download ACK drops.",
+            plainEnglishDesc = "3RD / ULTRA-TIGHT 1-2 DOUBLE-TAP (+0ms Up, 0% >130B Bullet Drop, <=164ms Clean Gaps): Rapid 46-66ms / 60ms-glimpse / 50-70ms micro-snaps stay well below the 140ms freeze cliff while pairing with light scattered 16% (0% burst, 0ms jitter) 32-55B ACK drops.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -705,12 +705,12 @@ object SimPresets {
                 maxAddedDelayMs = 0,
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 64L,
-                pulseOffMs = 180L,
-                pulseJitterMs = 15L,
+                pulseOnMs = 56L,
+                pulseOffMs = 154L,
+                pulseJitterMs = 10L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
-                doubleTapOn2Ms = 70L,
+                doubleTapOn2Ms = 60L,
                 doubleTapGapMs = 60L,
                 renewalChaos = false,
                 renewalBurstMinMs = 0L,
@@ -729,7 +729,7 @@ object SimPresets {
                 downLossPercent = 16.0,
                 downBurstCorr = 0.0,
                 presetId = "jiggle_clump",
-                presetName = "TightDbl 64/60/70 + Light16% ★"
+                presetName = "Sub140 Dbl 56/60/60 + 16% ★"
             )
         ),
         SimPreset(
@@ -766,10 +766,10 @@ object SimPresets {
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "9. ★ 2ND: Shot-Safe v8 88/162 (<=130B) + Light 16% BiDir",
-            shortTag = "#9 Safe+16%★",
+            name = "9. ★ 2ND: Sub-140ms Shot-Safe 70/130 (<=130B) + Light 16%",
+            shortTag = "#9 Sub140-Safe★",
             badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "2ND / SHOT-SAFE SUPER-BULLET FIX (+0ms Up, 0% >130B Bullet Drop, 0% Download Burst Chains): Protects 100% of >130B shots so Team B aim stays locked and damage counts, paired with light scattered 16% (0% burst) 32-55B ACK drops instead of heavy 38%/68% chains.",
+            plainEnglishDesc = "2ND / SUB-140MS SHOT-SAFE (+0ms Up, 0% >130B Bullet Drop, 0ms Download Jitter): Cuts ON max from 112ms down to 82ms so wire holes stay below the 140ms freeze cliff while keeping 100% of >130B bullets intact + light scattered 16% (0% burst) 32-55B BiDir.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -793,9 +793,9 @@ object SimPresets {
                 maxAddedDelayMs = 0,
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 88L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 24L,
+                pulseOnMs = 70L,
+                pulseOffMs = 130L,
+                pulseJitterMs = 12L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
                 doubleTapOn2Ms = 0L,
@@ -817,15 +817,15 @@ object SimPresets {
                 downLossPercent = 16.0,
                 downBurstCorr = 0.0,
                 presetId = "strong_ooo_0loss",
-                presetName = "ShotSafe 88/162 + Light16% ★"
+                presetName = "Sub140 Safe 70/130 + 16% ★"
             )
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "10. ★ STRONGEST: v8 82/162 ALL + Light 16% BiDir (No Burst Clump)",
-            shortTag = "#10 v8+16%★",
+            name = "10. ★ STRONGEST: Sub-140ms ALL-UDP 66/132 + Light 16% BiDir",
+            shortTag = "#10 Sub140-ALL★",
             badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "STRONGEST / SUPER-BULLET FIX (+0ms Up, 0ms Download Jitter, 0% Download Burst Chains): Same 82/162 ALL Upload that went 2W/0M for 4m55s on fast 27ms Srv #63, now with light scattered 16% (0% burst) 32-55B ACK drops instead of heavy 38%/68% burst chains that clumped enemy damage.",
+            plainEnglishDesc = "STRONGEST / SUB-140MS ANTI-FREEZE (+0ms Up, 0ms Download Jitter, 0% Download Burst): Cuts ON bursts from 82+/-26ms (leaked 140-190ms freezes!) down to tight 66+/-12ms (54-78ms ON / 120-144ms OFF, ~33% loss, maxCln<=200ms) + light scattered 16% 32-55B BiDir.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
@@ -849,9 +849,9 @@ object SimPresets {
                 maxAddedDelayMs = 0,
                 lossPercent = 0.0,
                 burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 26L,
+                pulseOnMs = 66L,
+                pulseOffMs = 132L,
+                pulseJitterMs = 12L,
                 symmetricOnJitter = true,
                 layerPulseOnBase = false,
                 doubleTapOn2Ms = 0L,
@@ -873,7 +873,7 @@ object SimPresets {
                 downLossPercent = 16.0,
                 downBurstCorr = 0.0,
                 presetId = "all_traffic_195",
-                presetName = "v8 82/162 ALL + Light16% ★"
+                presetName = "Sub140 ALL 66/132 + 16% ★"
             )
         )
     )

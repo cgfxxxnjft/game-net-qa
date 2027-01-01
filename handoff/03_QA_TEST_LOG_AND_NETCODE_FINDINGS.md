@@ -1447,7 +1447,31 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
   2. Two-Tier Buffer-Breaker Bursts (`80%` crisp `65–80ms` + `20%` deep `145–175ms` surprise punches, capped `<=180ms`, to beat a stretched `140–150ms` late-match smoother without constant heavy lag).
   3. Fix `v1.3.12` Sensor #4 Go bugs (`45B/46B` EchoRtt + `React Srv` window overwrite in `impairment.go:660-696`).
 
-
-
-
-
+---
+## Section 49 — Reports `#193–#195`, 120-Fight `OutUmax < 140ms` Freeze-Cliff Discovery & `Pack v39` LIVE (`Sub-140ms Anti-Freeze`, Dec 31)
+- **Live Reports `#193–#195` (`195` total reports):**
+  - `#193` closed Pack v37 on `Srv #72` with 2 final melts: `#9 v8+0Jit` (`18:51:00` -> final Pack v37 score **`3W / 8M`**) and `#10 ShotSafe v8 88/162` (`18:53:05`, `OutU max = 204ms` -> final Pack v37 score **`3W / 8M`**).
+  - `#194` was an exact duplicate upload of `#193` (`0` new rows).
+  - `#195` was the first `79s` (`~50s` active on fast `27ms` `Srv #19`) test of Pack v38 `#10` (`v8 82/162 ALL + Light 16%`), with `0W / 0M` tapped yet. Wire check confirmed `DnShp` dropped cleanly to `0.8–1.3/s` (`OutD 45–55ms`, max `60–105ms`, no `132ms` spikes), *but* `82/162 ±26ms` ALREADY leaked `OutUmax = 143ms` and `159ms` in `2 / 5` active slices.
+- **First-Principles 120-Fight Forensics (`#131–#195`) — Major `OutUmax >= 140ms` Freeze-Cliff Discovery:**
+  - Across all `120` fights with post-shaping wire logs:
+    - **`OutUmax < 140ms`**: **`13 WORKED / 8 MELTED`**
+    - **`OutUmax 140–169ms`**: **`6 WORKED / 43 MELTED`**
+    - **`OutUmax 170–219ms`**: **`2 WORKED / 22 MELTED`**
+    - **`OutUmax 220ms+`**: **`4 WORKED / 22 MELTED`**
+    - **Total `>= 140ms`**: **`12 WORKED / 87 MELTED`**
+  - **Hostile-Checked (NOT a death-pause artifact):** Even in the **previous 10s slice BEFORE the fight**, `< 140ms` went **`13W / 27M`** vs `140–169ms` at **`5W / 32M`**. Within identical presets: `BiDir TinyACK DblTap` (`5W/2M` at `<140ms` vs `2W/14M` at `>=140ms`), `Pack v37 #9` (`2W/2M` at `<140ms` [both `Srv #63` wins were `133ms` & `134ms`!] vs `1W/6M` at `>=140ms`), `Pack v37 #10` (`1W/0M` at `<140ms` vs `2W/8M` at `>=140ms`). `OutU p95 70–94ms` went `6W/8M` vs `116ms+` at `1W/22M`.
+  - **UE4 Root Cause:** Blind wall-clock timers (`82±26` up to `108ms`, `88±24` up to `112ms`) + A15 `30–35ms` packet spacing leaked `140–208ms` Upload holes in `109/136` slices of Pack v37 `#10` and `61/83` slices of `#9`. Past `~100–120ms`, UE4 `SimulatedProxy` stops extrapolating Team B → Team B freezes in place for Team A's aim assist (explaining `<1ms` melts!) AND `150–208ms` spikes ratchet up the game's adaptive smoother (`6W/6M` at 61–120s on a preset -> `1W/8M` at 121–240s).
+  - **Two Prior `v1.3.13` Ideas Rejected/Fixed:** (1) Old Idea #2 ("Two-Tier `145–175ms` punches") **KILLED** (would drive straight into the `12W/87M` freeze cliff!). (2) Naive `45B` `EchoRttMs` swap **REJECTED** (`45B/46B` is `45–55%` of all Upload traffic every ~35ms -> bogus RTT collisions).
+- **Published Cloud-Only `Pack v39` (`Sub-140ms Anti-Freeze — Tight-Ceiling BiDir`, LIVE on `origin/releases:ai_profiles.json` commit `6dd3d07`, ZERO APK Rebuild!):**
+  - **All Gates PASS:** `verify_pack.sh` PASS, `2×` back-to-back `go test -v -race -count=2 -run TestWireTapeMeasurePackV39` PASS (`MaxAllGap = 88–106ms`, `maxCln <= 100ms`, `StatsPing = +0ms`, `Dn260B/56B = 100% clean`, `Dn48B del=0`, `UpAct160B = 34/34 del=0` on `#5/#7/#9`), Gradle `testReleaseUnitTest` PASS, Fresh-Eyes `flash` subagent audit **PASS** (`0` blocking flaws), byte-identical `cmp -s` verified on `origin/releases`.
+  - **5 Active Pack v39 Slots (`#1–#4 & #8` locked verbatim to `pack_v28`; `symmetricOnJitter=true, downJitterMs=0, downBurstCorr=0.0, bimodalJitter=false`):**
+    1. **`#10 Sub140-ALL★` (`all_traffic_195` — STRONGEST):** `66/132 ±12ms ALL UDP` (`ON 54–78ms`, `OFF 120–144ms`, `TotLoss=32.3–34.9%`, `MaxAllGap=92–105ms`) + light scattered `16%` `32–55B` BiDir.
+    2. **`#9 Sub140-Safe★` (`strong_ooo_0loss` — 2ND):** Shot-Safe `70/130 ±12ms <=130B` (`ON 58–82ms`, `0%` `>130B` drop, `TotLoss=31.5–31.9%`, `MaxAllGap=106ms`) + light scattered `16%` `32–55B` BiDir.
+    3. **`#7 Sub140-Dbl★` (`jiggle_clump` — 3RD, Quick Dock):** Ultra-Tight Double-Tap `56/60/60/154 ±10ms <=130B` (`0%` `>130B` drop, `TotLoss=31.1%`, `MaxAllGap=88ms`) + light scattered `16%` `32–55B` BiDir.
+    4. **`#6 Sub140-ALL0★` (`new_deep_wall_130_ctrl` — 4TH):** `66/132 ±12ms ALL UDP` Pure-Upload Control (**`0%` Download touch** — exact A/B vs `#10`!).
+    5. **`#5 Sub140-Saf0★` (`new_zero_loss_deep_165` — 5TH):** Shot-Safe `70/130 ±12ms <=130B` Pure-Upload Control (**`0%` Download touch + `0%` bullet drop** — exact A/B vs `#9`!).
+- **Upgraded `v1.3.13` APK Backlog (Only If Cloud Pack v39 Still Hits a Ceiling & User Approves):**
+  1. Packet-Aware `HardMaxHoleMs` (`115–125ms`) checking `now - lastUdpOutNs` before every drop.
+  2. Zero-Bullet-Drop `>130B` Short In-Order Defer (`<=45–55ms` cap, avg `+1–3ms`) during tight `60–75ms` blackouts.
+  3. Clean Upload Hole Histogram (`<100 / 100–139 / 140+ms`) + `>130B` Held/Dropped telemetry replacing broken `React Srv` / `50B EchoRtt`.
