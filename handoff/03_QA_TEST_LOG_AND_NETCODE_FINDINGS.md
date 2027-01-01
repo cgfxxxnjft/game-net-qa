@@ -1475,3 +1475,26 @@ Even on **`Normal (Baseline)`** (zero shaping), active 10s rows shifted dramatic
   1. Packet-Aware `HardMaxHoleMs` (`115–125ms`) checking `now - lastUdpOutNs` before every drop.
   2. Zero-Bullet-Drop `>130B` Short In-Order Defer (`<=45–55ms` cap, avg `+1–3ms`) during tight `60–75ms` blackouts.
   3. Clean Upload Hole Histogram (`<100 / 100–139 / 140+ms`) + `>130B` Held/Dropped telemetry replacing broken `React Srv` / `50B EchoRtt`.
+
+---
+## Section 50 — Reports `#196–#199` (Pack v38 + Pack v39 `0W / 9M` Post-Mortem) & `Pack v40` LIVE (`Strong-BiDir Restore`, Dec 31)
+- **Live Reports `#196–#199` (`199` total reports — Honest Regression Post-Mortem):**
+  - **Pack v38 (`#196`, `Srv #24`, `D=31–32ms`):** **`0 WORKED / 4 MELTED`** (`#10 v8 82/162 ALL + Light 16%`: `0W/1M`; `#9 ShotSafe 88/162 + Light 16%`: `0W/3M`; `DnShp = 0.3–0.8/s`). (`#197–#198` had `0` new marks.)
+  - **Pack v39 (`#199`, slow `D=41ms` `Srv #8`):** **`0 WORKED / 5 MELTED`** (`#10 Sub140 ALL 66/132 + 16%`: `0W/3M` in `71s`; `#9 Sub140 Safe 70/130 + 16%`: `0W/2M` in `57s`; plus `#8 Organic`: `0W/1M`; `DnShp = 0.3–1.1/s`).
+  - **Combined Pack v38 + Pack v39:** **`0 WORKED / 9 MELTED`** — clear degradation from Pack v37's **`6 WORKED / 16 MELTED`** (`3W/8M` each on `#9` & `#10`).
+- **Two Exact Root Causes Proven By Data (`49` Tight Fights + `597` Live Slices):**
+  1. **Neutered `16%` `32–55B` Download:** Across all `49` tight-gap `v1.3.12` fights (`#168–#199`):
+     - `DnShp 0.1–1.5/s` (Pack v38/v39 `16%` zone): **`2 WORKED / 20 MELTED`**
+     - `DnShp 1.6–3.0/s`: **`3 WORKED / 10 MELTED`**
+     - **`DnShp > 3.0/s` (Pack v37 `38%/68%` strong zone): `5 WORKED / 6 MELTED`**
+     Across `597` active `v1.3.12` slices, `<56B` Download packets only arrive at **`4.3/s` median** (`p25=3.1/s`, `p75=6.4/s`, `p90=8.6/s`). At `16%`, median `DnShp` was `0.7/s`; even at `38%`, median was only `1.6/s` (only crossed `>3/s` on high-`<56B` servers like `Srv #63`!). Lifting `32–55B` Download (still `0ms` jitter, `0%` touch on `>=56B` visuals!) to **`55–62%`** brings median `DnShp` up to **`2.4–5.3/s`** across ALL servers.
+  2. **Pack v39's `66–70ms` ON Was Too Short on Slow `41ms` Servers AND Didn't Stop Baseline Spikes:** On `Srv #8` (`41ms` ticks), `54–78ms` ON only wiped `1.3–1.9` ticks while `#10` still dropped `3.4–6.5` firing packets/sec, AND unmodified A15 `Normal` baseline already had `85–111ms` random frame gaps (`19:35:47`), so `OutUmax` still hit `144–178ms`!
+- **Published Cloud-Only `Pack v40` (`Strong-BiDir Restore — High-ACK 0ms-Jit + Full Punch`, LIVE on `origin/releases:ai_profiles.json` commit `1ef2c54`, ZERO APK Rebuild!):**
+  - **All Gates PASS:** `verify_pack.sh` PASS, `2×` Go `-race` wire tape-measure (`TestWireTapeMeasurePackV40_StrongBiDirRestore`) PASS (`+0.0ms` Up, `maxCln <= 200ms`, `StatsPing = +0ms`, `Dn260B/56B=100% clean`, `Dn48B del=0`, `UpAct160B=34/34 del=0` on `#7/#9`, `TotLoss=29.8–37.0%`), Gradle `testReleaseUnitTest` PASS, Fresh-Eyes `flash` subagent audit **PASS**, byte-identical `cmp -s` verified on `origin/releases`.
+  - **5 Active Pack v40 Slots (`#1–#4 & #8` locked verbatim to `pack_v28`; `symmetricOnJitter=true, downJitterMs=0, bimodalJitter=false, strict 32–55B Download`):**
+    1. **`#10 v8+62%★` (`all_traffic_195` — STRONGEST):** Proven `82/162 ±26ms ALL UDP` + **Strong `62% / 68%` burst** (`0ms` jit) `32–55B` BiDir.
+    2. **`#9 Safe+62%★` (`strong_ooo_0loss` — 2ND):** Proven Shot-Safe `88/162 ±24ms <=130B` (`0%` `>130B` bullet drop!) + **Strong `62% / 68%` burst** (`0ms` jit) `32–55B` BiDir.
+    3. **`#7 Deep94+62★` (`jiggle_clump` — 3RD, Quick Dock):** Slow-Server Shot-Safe `94/180 ±20ms <=130B` (`ON 74–114ms`, `OFF 160–200ms`, `0%` `>130B` bullet drop!) + **Strong `62% / 68%` burst** (`0ms` jit) `32–55B` BiDir.
+    4. **`#6 v8+55%0B★` (`new_deep_wall_130_ctrl` — 4TH):** `82/162 ±26ms ALL UDP` + **High Scattered `55% / 0%` burst** (`0ms` jit, NO burst chains!) `32–55B` BiDir.
+    5. **`#5 v37 #9★` (`new_zero_loss_deep_165` — 5TH):** **Exact Pack v37 `#9` Benchmark** (`82/162 ±26ms ALL UDP` + `38% / 68%` `0ms`-jit `32–55B`) kept 1 tap away as hard safety floor.
+
