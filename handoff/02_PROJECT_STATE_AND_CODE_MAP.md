@@ -1,6 +1,6 @@
 # GameNet QA — Project State & Complete Code Map
 
-> **Updated:** `2026-12-31` | **Live App Version:** **`GameNet QA v1.3.12` (`versionCode: 18`, clean rebuild, `0 DEX errors`, LIVE on `releases`, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | **Live Cloud Pack:** **`Pack v40` (`Strong-BiDir Restore — High-ACK 0ms-Jit + Full Punch`, LIVE on `releases/ai_profiles.json` commit `1ef2c54`; ZERO APK rebuild!)** | **Telemetry:** **`199` live reports on Issue `#1`**
+> **Updated:** `2026-12-31` | **Live App Version:** **`GameNet QA v1.3.13` (`versionCode: 19`, FULL CLEAN rebuild, `0 DEX errors`, LIVE on `releases` commit `e46cb71`, permanent keystore `SHA-256: 4994ce76eb3187739d5f849eb467dd71ee07872e627ac52a4c8bed6ff7f22788`)** | **Live Pack:** **`Pack v41` (`v1.3.13 Engine Reset — Fight-Burst, 0%-Loss Velocity Whip & Manual Deep-Snap`, LIVE on `releases/ai_profiles.json` commit `e46cb71`)** | **Telemetry:** **`202` live reports on Issue `#1`**
 
 ---
 
@@ -8,20 +8,20 @@
 
 * **Repo:** `https://github.com/cgfxxxnjft/game-net-qa` (PUBLIC repo — `applicationId = "com.gamenetqa.app"`). Never commit or print any secret, GitHub PAT, real game server IP/port, or `.jks` keystore!
 * **Studio & Roadmap:** Unreleased mobile-first Third-Person Shooter (UE4 / PUBG-style instant-respawn TDM; later heavy cosmetics & PC). `GameNet QA` is our authorized internal Android `VpnService` + Go UDP packet-shaping QA harness on Team B's **Samsung Galaxy A15 (`SM-A156U`, 4GB RAM, GFX tool locking ~60 FPS, North America → EU `~135–160ms` RTT)**. Never ask for or edit the studio's game engine code.
-* **Privacy Lock (`v1.3.12`):** Both Go (`go-engine/main.go`) and Kotlin (`QaSessionRecorder`) anonymize all game server IPs/ports into `Srv #1`, `Srv #2`, ...
+* **Privacy Lock (`v1.3.12+`):** Both Go (`go-engine/main.go`) and Kotlin (`QaSessionRecorder`) anonymize all game server IPs/ports into `Srv #1`, `Srv #2`, ...
 
 ---
 
 ## 2. Live Downloads, Telemetry & Cloud Sync URLs (`releases` Branch)
 
-* **Live APK (`v1.3.12` Build 18):** `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/GameNetQA-arm64.apk`
+* **Live APK (`v1.3.13` Build 19):** `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/e46cb7186696dbb12ea900783106f633b5d9c58c/GameNetQA-arm64.apk`
 * **Auto-Updater Manifest:** `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/latest.json`
-* **1-Tap Cloud AI Presets (`Pack v40` LIVE):** `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
-* **Live Phone Telemetry (`199` reports on GitHub Issue `#1`):**
+* **1-Tap Cloud AI Presets (`Pack v41` LIVE):** `https://raw.githubusercontent.com/cgfxxxnjft/game-net-qa/releases/ai_profiles.json`
+* **Live Phone Telemetry (`202` reports on GitHub Issue `#1`):**
   `gh api --paginate "repos/cgfxxxnjft/game-net-qa/issues/1/comments?per_page=100"`
 
-### Current Live `Pack v40` Lineup (`releases/ai_profiles.json` == `handoff/pack_v40_ai_profiles.json` == `SimPresets.BUILT_IN`)
-*(Slots `#1–#4` & `#8` are 100% byte-identical to `Pack v28`; `#5, #6, #7, #9, #10` reverse Pack v38/v39 degradation by restoring full `82–94ms` punch + high-ACK `38–62%` `0ms`-jitter strict `32–55B` Download!)*
+### Current Live `Pack v41` Lineup (`releases/ai_profiles.json` == `handoff/pack_v41_ai_profiles.json` == `SimPresets.BUILT_IN`)
+*(Slots `#1–#4` & `#8` are 100% byte-identical to `Pack v28`; `#5, #6, #7, #9, #10` introduce 5 brand-new `v1.3.13` Go Engine weapons — all protecting `>130B` gunfire/reloads at `+0ms` with `0%` Download stutter!)*
 
 | Slot | Preset ID | Short Tag | Exact Key Config (`v1.3.12` Wire) | Role & A/B Comparison |
 |---:|---|---|---|---|

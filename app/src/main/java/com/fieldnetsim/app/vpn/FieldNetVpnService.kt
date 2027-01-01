@@ -516,7 +516,7 @@ class FieldNetVpnService : VpnService() {
 
     private fun activePackLabel(): String =
         prefs.getCloudProfilePack()?.packName
-            ?: "Built-in Pack v34 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
+            ?: "Built-in Pack v41 (v${com.fieldnetsim.app.BuildConfig.VERSION_NAME})"
 
     private fun startDiagnosticProbeLoop() {
         diagProbeJob?.cancel()

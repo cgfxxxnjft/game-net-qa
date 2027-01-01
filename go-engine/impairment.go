@@ -68,6 +68,15 @@ type Config struct {
 	RenewalBurstMaxMs      int64   `json:"renewalBurstMaxMs"`      // v1.3.12: Max drop burst ms (hard-capped <=150ms so zero 300ms+ aim-lag freezes!)
 	RenewalCleanMinMs      int64   `json:"renewalCleanMinMs"`      // v1.3.12: Min clean gap ms (default 155ms, stays well above A15 45-51ms Gap U95 so zero gluing!)
 	RenewalCleanMaxMs      int64   `json:"renewalCleanMaxMs"`      // v1.3.12: Max clean gap ms (default 275ms, eliminates 385-440ms open gaps & 1-2s droughts!)
+	VelocityWhipMode       bool    `json:"velocityWhipMode"`       // v1.3.13: 0%-loss packet-count strafe-stretch & whip-snap (OOO jump when !PreserveOrder, in-order hold-whip when PreserveOrder)
+	WhipStretchPkts        int     `json:"whipStretchPkts"`        // v1.3.13: Consecutive <=MaxPacketBytes movement packets stretched per whip cycle (default 8)
+	WhipStepMs             int     `json:"whipStepMs"`             // v1.3.13: Incremental delay step per stretched packet in ms (default 18ms)
+	WhipCleanMs            int     `json:"whipCleanMs"`            // v1.3.13: Clean +0ms snap/recovery window after each stretch cycle in ms (default 220ms)
+	FightBurstMode         bool    `json:"fightBurstMode"`         // v1.3.13: Clean 0%-loss walking -> instant heavy displacement burst on >130B gunfight spike -> mandatory clean cooldown
+	FightTriggerGt130      int     `json:"fightTriggerGt130"`      // v1.3.13: >130B Upload packets needed inside 400ms to arm a FightBurst (default 4)
+	FightBurstOnMs         int     `json:"fightBurstOnMs"`         // v1.3.13: Displacement burst duration in ms (default 190ms, capped <=250ms)
+	FightCooldownMs        int     `json:"fightCooldownMs"`        // v1.3.13: Mandatory 0%-loss clean cooldown after each FightBurst in ms (default 950ms)
+	HardMaxHoleMs          int     `json:"hardMaxHoleMs"`          // v1.3.13: >0: packet-aware outgoing silence cap — force-pass at +0ms if real wire silence >= HardMaxHoleMs
 	ServerAdaptive         bool    `json:"serverAdaptive"`         // Auto-scales ON/OFF proportionally on slow 27-35/s EU servers so clumps still wipe 3 ticks at the same loss % & +0ms!
 	AutoGuardMaxLoss60s    float64 `json:"autoGuardMaxLoss60s"`    // >0 = auto-cool at 0% drops when real 60s rolling loss reaches this %
 	AutoGuardResumeLoss60s float64 `json:"autoGuardResumeLoss60s"` // Resume full power once 60s rolling loss cools down to this %
@@ -316,16 +325,25 @@ type ShaperPipe struct {
 	waveAnchor      time.Time
 	waveCycleIdx    int64
 	waveCycleFuzz   float64
-	inBurstLoss     bool
-	renewalDropping bool      // v1.3.12: Wall-clock bounded renewal chaos state
-	renewalUntil    time.Time // v1.3.12: Next wall-clock state transition time
-	rng             *rand.Rand
-	wakeCh          chan struct{}
-	stopCh          chan struct{}
-	stopped         bool
+	inBurstLoss       bool
+	renewalDropping   bool      // v1.3.12: Wall-clock bounded renewal chaos state
+	renewalUntil      time.Time // v1.3.12: Next wall-clock state transition time
+	whipInClean       bool      // v1.3.13: VelocityWhip clean snap/recovery phase
+	whipPktIdx        int       // v1.3.13: Packet index inside current VelocityWhip stretch batch
+	whipCleanUntil    time.Time // v1.3.13: End of current VelocityWhip clean window
+	whipHoldReleaseAt time.Time // v1.3.13: Shared in-order burst release timestamp for PreserveOrder VelocityWhip
+	fightGt130Ns      [16]int64 // v1.3.13: Ring buffer of recent >130B Upload combat packet timestamps (ns)
+	fightGt130Head    int       // v1.3.13: Next write slot in fightGt130Ns
+	fightBurstUntil   time.Time // v1.3.13: Active FightBurst end timestamp
+	fightCoolUntil    time.Time // v1.3.13: Mandatory clean cooldown end timestamp after FightBurst
+	rng               *rand.Rand
+	wakeCh            chan struct{}
+	stopCh            chan struct{}
+	stopped           bool
 
-	hasHeld        atomic.Bool
-	pulseOnStartNs atomic.Int64
+	hasHeld         atomic.Bool
+	fightBurstState atomic.Int32 // v1.3.13: 0=Walk, 1=Punch, 2=Cool (read lock-free by activePhaseTagLocked)
+	pulseOnStartNs  atomic.Int64
 	packetsPassed  atomic.Uint64
 	packetsDropped atomic.Uint64
 	bytesPassed    atomic.Uint64
@@ -414,10 +432,25 @@ func (p *ShaperPipe) Stop() {
 	p.mu.Unlock()
 }
 
+func (p *ShaperPipe) resetV1313Locked() {
+	p.whipInClean = false
+	p.whipPktIdx = 0
+	p.whipCleanUntil = time.Time{}
+	p.whipHoldReleaseAt = time.Time{}
+	for i := range p.fightGt130Ns {
+		p.fightGt130Ns[i] = 0
+	}
+	p.fightGt130Head = 0
+	p.fightBurstUntil = time.Time{}
+	p.fightCoolUntil = time.Time{}
+	p.fightBurstState.Store(0)
+}
+
 func (p *ShaperPipe) ResetRenewal() {
 	p.mu.Lock()
 	p.renewalDropping = false
 	p.renewalUntil = time.Time{}
+	p.resetV1313Locked()
 	p.mu.Unlock()
 }
 
@@ -827,6 +860,7 @@ func (p *ShaperPipe) FlushNowEpoch(maxEpoch uint64) {
 	p.inBurstLoss = false
 	p.renewalDropping = false
 	p.renewalUntil = time.Time{}
+	p.resetV1313Locked()
 
 	var flushed []heldPacket
 	if len(p.heldPackets) > 0 {
@@ -887,6 +921,320 @@ func (p *ShaperPipe) submitSplitOoo(pkt []byte, pktLen int, splitOooMs int, now 
 		data:       pktCopy,
 		enqueuedAt: now,
 		releaseAt:  now.Add(time.Duration(dMs) * time.Millisecond),
+		seq:        p.seq,
+	})
+	p.mu.Unlock()
+	select {
+	case p.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+// shouldForcePassHardMaxHole returns true when real post-shaping Upload silence has already reached
+// cfg.HardMaxHoleMs, forcing the current packet through at +0ms so A15 frame hitches never glue into freezes.
+func (p *ShaperPipe) shouldForcePassHardMaxHole(cfg Config, now time.Time) bool {
+	if !p.isUpload || cfg.HardMaxHoleMs <= 0 {
+		return false
+	}
+	lastOut := p.lastUdpOutNs.Load()
+	if lastOut <= 0 {
+		return false
+	}
+	gapMs := (now.UnixNano() - lastOut) / 1_000_000
+	return gapMs >= int64(cfg.HardMaxHoleMs)
+}
+
+func (p *ShaperPipe) passImmediate(pkt []byte, pktLen int) {
+	p.packetsPassed.Add(1)
+	p.bytesPassed.Add(uint64(pktLen))
+	p.delayCount.Add(1)
+	p.emitPacket(pkt)
+}
+
+// recordFightTriggerPacket tracks >130B Upload combat burst arrivals in a fast 400ms ring window
+// BEFORE the MaxPacketBytes fast-lane so >130B gunfire/reloads still fly out at +0ms / 0% loss
+// while arming a bounded FightBurst displacement window with mandatory clean cooldown.
+func (p *ShaperPipe) recordFightTriggerPacket(cfg Config, now time.Time) {
+	nowNs := now.UnixNano()
+	p.mu.Lock()
+	p.fightGt130Ns[p.fightGt130Head] = nowNs
+	p.fightGt130Head = (p.fightGt130Head + 1) % len(p.fightGt130Ns)
+
+	if now.Before(p.fightBurstUntil) {
+		p.fightBurstState.Store(1)
+		p.mu.Unlock()
+		return
+	}
+	if now.Before(p.fightCoolUntil) {
+		p.fightBurstState.Store(2)
+		p.mu.Unlock()
+		return
+	}
+
+	const winNs = int64(400_000_000) // 400ms combat-spike window
+	recent := 0
+	for _, ts := range p.fightGt130Ns {
+		if ts > 0 && nowNs-ts >= 0 && nowNs-ts <= winNs {
+			recent++
+		}
+	}
+	thresh := cfg.FightTriggerGt130
+	if thresh < 2 {
+		thresh = 4
+	} else if thresh > 12 {
+		thresh = 12
+	}
+	if recent >= thresh {
+		onMs := cfg.FightBurstOnMs
+		if onMs <= 0 {
+			onMs = 190
+		}
+		if onMs < 80 {
+			onMs = 80
+		} else if onMs > 250 {
+			onMs = 250
+		}
+		coolMs := cfg.FightCooldownMs
+		if coolMs <= 0 {
+			coolMs = 950
+		}
+		if coolMs < 350 {
+			coolMs = 350
+		} else if coolMs > 3000 {
+			coolMs = 3000
+		}
+		// Light organic +/-12% variation so smoothers cannot lock onto a rigid cadence.
+		onFuzzed := int(float64(onMs)*(0.88+p.rng.Float64()*0.24) + 0.5)
+		if onFuzzed > 250 {
+			onFuzzed = 250
+		}
+		if onFuzzed < 80 {
+			onFuzzed = 80
+		}
+		coolFuzzed := int(float64(coolMs)*(0.85+p.rng.Float64()*0.30) + 0.5)
+		if coolFuzzed < 350 {
+			coolFuzzed = 350
+		}
+		p.fightBurstUntil = now.Add(time.Duration(onFuzzed) * time.Millisecond)
+		p.fightCoolUntil = p.fightBurstUntil.Add(time.Duration(coolFuzzed) * time.Millisecond)
+		p.fightBurstState.Store(1)
+		for i := range p.fightGt130Ns {
+			p.fightGt130Ns[i] = 0
+		}
+	} else {
+		p.fightBurstState.Store(0)
+	}
+	p.mu.Unlock()
+}
+
+// submitFightBurst handles <=MaxPacketBytes Upload packets when FightBurstMode is active:
+// 0% loss / +0ms while walking or cooling; heavy drop OR 0%-loss in-order hold-snap (when VelocityWhipMode=true) during the brief fight burst.
+func (p *ShaperPipe) submitFightBurst(pkt []byte, pktLen int, cfg Config, now time.Time) {
+	p.mu.Lock()
+	if now.Before(p.fightBurstUntil) {
+		p.fightBurstState.Store(1)
+		if cfg.VelocityWhipMode {
+			if len(p.heap) >= maxQueuedPackets {
+				p.mu.Unlock()
+				p.passImmediate(pkt, pktLen)
+				return
+			}
+			releaseAt := p.fightBurstUntil
+			if releaseAt.Before(now) {
+				releaseAt = now
+			}
+			pktCopy := make([]byte, pktLen)
+			copy(pktCopy, pkt)
+			p.seq++
+			heap.Push(&p.heap, scheduledPacket{
+				data:       pktCopy,
+				enqueuedAt: now,
+				releaseAt:  releaseAt,
+				seq:        p.seq,
+			})
+			p.mu.Unlock()
+			select {
+			case p.wakeCh <- struct{}{}:
+			default:
+			}
+			return
+		}
+		p.mu.Unlock()
+		if p.shouldForcePassHardMaxHole(cfg, now) {
+			p.passImmediate(pkt, pktLen)
+			return
+		}
+		p.recordDrop(pktLen, now)
+		return
+	}
+	if now.Before(p.fightCoolUntil) {
+		p.fightBurstState.Store(2)
+	} else {
+		p.fightBurstState.Store(0)
+	}
+	if cfg.VelocityWhipMode && len(p.heap) > 0 && len(p.heap) < maxQueuedPackets {
+		pktCopy := make([]byte, pktLen)
+		copy(pktCopy, pkt)
+		p.seq++
+		heap.Push(&p.heap, scheduledPacket{
+			data:       pktCopy,
+			enqueuedAt: now,
+			releaseAt:  now,
+			seq:        p.seq,
+		})
+		p.mu.Unlock()
+		select {
+		case p.wakeCh <- struct{}{}:
+		default:
+		}
+		return
+	}
+	p.mu.Unlock()
+	p.passImmediate(pkt, pktLen)
+}
+
+// submitVelocityWhip executes 0%-loss packet-count Strafe-Stretch & Whip-Snap on Upload movement packets.
+// - When !cfg.PreserveOrder (OOO Jump-Snap): stretches N consecutive packets (+step..+N*step ms) so Team B lags behind
+//   at half-speed, then packet N+1 fires IMMEDIATELY at +0ms (instant 1-frame jump off Team A's crosshair, 0% loss).
+// - When cfg.PreserveOrder (In-Order Hold-Whip): queues N packets into p.heap for a single shared releaseAt so all N
+//   SavedMove frames burst-dump in-order inside 1 server tick (0% loss, auto-flushed by drainLoop with zero trap risk).
+func (p *ShaperPipe) submitVelocityWhip(pkt []byte, pktLen int, cfg Config, now time.Time) {
+	stretchPkts := cfg.WhipStretchPkts
+	if stretchPkts <= 0 {
+		stretchPkts = 8
+	}
+	if stretchPkts < 3 {
+		stretchPkts = 3
+	} else if stretchPkts > 16 {
+		stretchPkts = 16
+	}
+	stepMs := cfg.WhipStepMs
+	if stepMs <= 0 {
+		stepMs = 18
+	}
+	if stepMs < 5 {
+		stepMs = 5
+	} else if stepMs > 35 {
+		stepMs = 35
+	}
+	cleanMs := cfg.WhipCleanMs
+	if cleanMs <= 0 {
+		cleanMs = 220
+	}
+	if cleanMs < 80 {
+		cleanMs = 80
+	} else if cleanMs > 500 {
+		cleanMs = 500
+	}
+	maxCapMs := cfg.MaxAddedDelayMs
+	if maxCapMs <= 0 {
+		maxCapMs = 180
+	} else if maxCapMs > 220 {
+		maxCapMs = 220
+	}
+
+	p.mu.Lock()
+	if p.whipInClean {
+		if cfg.PreserveOrder && (len(p.heap) > 0 || (!p.whipHoldReleaseAt.IsZero() && now.Before(p.whipHoldReleaseAt))) {
+			// Strictly preserve FIFO order: wait for the pending hold-whip batch to finish draining first!
+			if len(p.heap) >= maxQueuedPackets {
+				p.mu.Unlock()
+				p.passImmediate(pkt, pktLen)
+				return
+			}
+			releaseAt := p.whipHoldReleaseAt
+			if releaseAt.Before(now) {
+				releaseAt = now
+			}
+			pktCopy := make([]byte, pktLen)
+			copy(pktCopy, pkt)
+			p.seq++
+			heap.Push(&p.heap, scheduledPacket{
+				data:       pktCopy,
+				enqueuedAt: now,
+				releaseAt:  releaseAt,
+				seq:        p.seq,
+			})
+			p.mu.Unlock()
+			select {
+			case p.wakeCh <- struct{}{}:
+			default:
+			}
+			return
+		}
+		if now.Before(p.whipCleanUntil) {
+			p.mu.Unlock()
+			p.passImmediate(pkt, pktLen)
+			return
+		}
+		p.whipInClean = false
+		p.whipPktIdx = 0
+		p.whipHoldReleaseAt = time.Time{}
+	}
+
+	p.whipPktIdx++
+	idx := p.whipPktIdx
+	cleanFuzzed := int(float64(cleanMs)*(0.85+p.rng.Float64()*0.30) + 0.5)
+	if cleanFuzzed < 80 {
+		cleanFuzzed = 80
+	}
+
+	var releaseAt time.Time
+	if cfg.PreserveOrder {
+		if idx == 1 || p.whipHoldReleaseAt.IsZero() {
+			holdMs := stretchPkts * stepMs
+			if holdMs > maxCapMs {
+				holdMs = maxCapMs
+			}
+			holdFuzzed := int(float64(holdMs)*(0.88+p.rng.Float64()*0.24) + 0.5)
+			if holdFuzzed > maxCapMs {
+				holdFuzzed = maxCapMs
+			}
+			if holdFuzzed < 60 {
+				holdFuzzed = 60
+			}
+			p.whipHoldReleaseAt = now.Add(time.Duration(holdFuzzed) * time.Millisecond)
+		}
+		releaseAt = p.whipHoldReleaseAt
+		if releaseAt.Before(now) {
+			releaseAt = now
+		}
+		if idx >= stretchPkts || !now.Before(p.whipHoldReleaseAt) {
+			p.whipInClean = true
+			p.whipCleanUntil = releaseAt.Add(time.Duration(cleanFuzzed) * time.Millisecond)
+		}
+	} else {
+		dMs := idx * stepMs
+		if dMs > maxCapMs {
+			dMs = maxCapMs
+		}
+		dFuzzed := int(float64(dMs)*(0.92+p.rng.Float64()*0.16) + 0.5)
+		if dFuzzed > maxCapMs {
+			dFuzzed = maxCapMs
+		}
+		if dFuzzed < 5 {
+			dFuzzed = 5
+		}
+		releaseAt = now.Add(time.Duration(dFuzzed) * time.Millisecond)
+		if idx >= stretchPkts {
+			p.whipInClean = true
+			p.whipCleanUntil = now.Add(time.Duration(cleanFuzzed) * time.Millisecond)
+		}
+	}
+
+	if (!releaseAt.After(now) && (!cfg.PreserveOrder || len(p.heap) == 0)) || len(p.heap) >= maxQueuedPackets {
+		p.mu.Unlock()
+		p.passImmediate(pkt, pktLen)
+		return
+	}
+
+	pktCopy := make([]byte, pktLen)
+	copy(pktCopy, pkt)
+	p.seq++
+	heap.Push(&p.heap, scheduledPacket{
+		data:       pktCopy,
+		enqueuedAt: now,
+		releaseAt:  releaseAt,
 		seq:        p.seq,
 	})
 	p.mu.Unlock()
@@ -1004,11 +1352,12 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 	isAsymDown := cfg.AsymmetricMode && !p.isUpload
 
 	// Fast path: impairment disabled, wrong direction, idle asymmetric download, or non-layered Upload pulse in OFF gap
-	// (unless v1.3.10 always-on SplitOooDelayMs micro-swap or v1.3.12 RenewalChaos is armed).
+	// (unless v1.3.10 SplitOoo, v1.3.12 RenewalChaos, or v1.3.13 VelocityWhip/FightBurst is armed).
 	hasSplitOoo := cfg.SplitHoldMinBytes > 0 && cfg.SplitOooDelayMs > 0 && !isAsymDown
+	hasV1313Mode := !isAsymDown && (cfg.VelocityWhipMode || cfg.FightBurstMode)
 	if !cfg.Enabled || !p.appliesToDirection(cfg) ||
 		(isAsymDown && cfg.DownLatencyMs == 0 && cfg.DownJitterMs == 0 && cfg.DownLossPercent <= 0 && cfg.DownBandwidthKbps == 0) ||
-		(!isAsymDown && !cfg.RenewalChaos && !pulsePhaseOn && !cfg.LayerPulseOnBase && !hasSplitOoo) {
+		(!isAsymDown && !cfg.RenewalChaos && !hasV1313Mode && !pulsePhaseOn && !cfg.LayerPulseOnBase && !hasSplitOoo) {
 		p.packetsPassed.Add(1)
 		p.bytesPassed.Add(uint64(pktLen))
 		// Only record 0ms delay for relevant packets (never dilute UDP averages with untouched TCP!).
@@ -1033,30 +1382,39 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		// while fast-passing >DownMaxPacketBytes (e.g. 75B pings & 256+B enemy snapshots) at +0ms!
 		if (cfg.DownMinPacketBytes > 0 && pktLen < cfg.DownMinPacketBytes) ||
 			(cfg.DownMaxPacketBytes > 0 && pktLen > cfg.DownMaxPacketBytes) {
-			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(pktLen))
-			p.delayCount.Add(1)
-			p.emitPacket(pkt)
+			p.passImmediate(pkt, pktLen)
 			return
 		}
 	} else {
+		// v1.3.13 FightBurst trigger: observe >130B Upload combat bursts BEFORE MaxPacketBytes fast-lane
+		// so >130B gunfire/reloads still leave at +0ms / 0% loss while arming the fight displacement burst!
+		if cfg.FightBurstMode && pktLen > 130 {
+			p.recordFightTriggerPacket(cfg, now)
+		}
+
 		// Optional Smart Packet-Size Filter: pass tiny ping/ACKs (<MinPacketBytes) or big bursts (>MaxPacketBytes) at +0ms!
 		if (cfg.MinPacketBytes > 0 && pktLen < cfg.MinPacketBytes) ||
 			(cfg.MaxPacketBytes > 0 && pktLen > cfg.MaxPacketBytes) {
-			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(pktLen))
-			p.delayCount.Add(1)
-			p.emitPacket(pkt)
+			p.passImmediate(pkt, pktLen)
 			return
 		}
 
 		// v1.3.11 Upload Mid-Band Ping-Echo Fast-Lane: pass [BypassMinBytes..BypassMaxBytes] (e.g. 73..77B ping echoes) at +0ms!
 		if cfg.BypassMinBytes > 0 && cfg.BypassMaxBytes >= cfg.BypassMinBytes &&
 			pktLen >= cfg.BypassMinBytes && pktLen <= cfg.BypassMaxBytes {
-			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(pktLen))
-			p.delayCount.Add(1)
-			p.emitPacket(pkt)
+			p.passImmediate(pkt, pktLen)
+			return
+		}
+
+		// v1.3.13 Engine Weapon #1: Clean-Walk -> Gunfight-Triggered Displacement Burst (0% walk, heavy fight punch, hard cooldown).
+		if cfg.FightBurstMode {
+			p.submitFightBurst(pkt, pktLen, cfg, now)
+			return
+		}
+
+		// v1.3.13 Engine Weapon #2: 0%-Loss Packet-Count Velocity-Stretch & Whip-Snap.
+		if cfg.VelocityWhipMode {
+			p.submitVelocityWhip(pkt, pktLen, cfg, now)
 			return
 		}
 
@@ -1068,10 +1426,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 			return
 		}
 		if !cfg.RenewalChaos && !pulsePhaseOn && !cfg.LayerPulseOnBase {
-			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(pktLen))
-			p.delayCount.Add(1)
-			p.emitPacket(pkt)
+			p.passImmediate(pkt, pktLen)
 			return
 		}
 
@@ -1082,10 +1437,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 			if epoch > 0 && epoch <= p.flushedEpoch {
 				p.mu.Unlock()
 				if !cfg.LayerPulseOnBase {
-					p.packetsPassed.Add(1)
-					p.bytesPassed.Add(uint64(pktLen))
-					p.delayCount.Add(1)
-					p.emitPacket(pkt)
+					p.passImmediate(pkt, pktLen)
 					return
 				}
 				pulsePhaseOn = false
@@ -1114,10 +1466,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				// Epoch guard (v1.3.8): if ON pulse ALREADY ended & flushed, pass immediately at +0ms (kills +265ms trap bug!).
 				if epoch > 0 && epoch <= p.flushedEpoch {
 					p.mu.Unlock()
-					p.packetsPassed.Add(1)
-					p.bytesPassed.Add(uint64(pktLen))
-					p.delayCount.Add(1)
-					p.emitPacket(pkt)
+					p.passImmediate(pkt, pktLen)
 					return
 				}
 				// v1.3.8 First-Shot Fast-Pass: let the trigger-pull 85-130B bullet fly immediately at +0ms!
@@ -1125,10 +1474,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 					p.firstShotEpoch = epoch
 					p.firstShotPassed = true
 					p.mu.Unlock()
-					p.packetsPassed.Add(1)
-					p.bytesPassed.Add(uint64(pktLen))
-					p.delayCount.Add(1)
-					p.emitPacket(pkt)
+					p.passImmediate(pkt, pktLen)
 					return
 				}
 				if len(p.heldPackets) >= maxQueuedPackets {
@@ -1146,6 +1492,10 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 				p.mu.Unlock()
 				return
 			}
+			if p.shouldForcePassHardMaxHole(cfg, now) {
+				p.passImmediate(pkt, pktLen)
+				return
+			}
 			p.recordDrop(pktLen, now)
 			return
 		}
@@ -1153,10 +1503,7 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		// Split-Size Shield OFF-gap protection: during OFF gaps with LayerPulseOnBase,
 		// NEVER drop >= SplitHoldMinBytes shooting packets (0% loss on 85-130B even in layered gaps!).
 		if !pulsePhaseOn && cfg.Blackout && cfg.SplitHoldMinBytes > 0 && pktLen >= cfg.SplitHoldMinBytes {
-			p.packetsPassed.Add(1)
-			p.bytesPassed.Add(uint64(pktLen))
-			p.delayCount.Add(1)
-			p.emitPacket(pkt)
+			p.passImmediate(pkt, pktLen)
 			return
 		}
 	}
@@ -1208,6 +1555,10 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 		}
 		if p.renewalDropping {
 			p.mu.Unlock()
+			if p.shouldForcePassHardMaxHole(cfg, now) {
+				p.passImmediate(pkt, pktLen)
+				return
+			}
 			p.recordDrop(pktLen, now)
 			return
 		}
@@ -1216,6 +1567,10 @@ func (p *ShaperPipe) SubmitWithEpoch(pkt []byte, cfg Config, pulsePhaseOn bool, 
 	// Stage 2: Packet Loss (independent or Gilbert-Elliott burst model).
 	if p.shouldDropLocked(lossPct, burstCorr) {
 		p.mu.Unlock()
+		if p.shouldForcePassHardMaxHole(cfg, now) {
+			p.passImmediate(pkt, pktLen)
+			return
+		}
 		p.recordDrop(pktLen, now)
 		return
 	}
@@ -2986,6 +3341,41 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	if cfg.RenewalCleanMaxMs > 0 && cfg.RenewalCleanMinMs > cfg.RenewalCleanMaxMs {
 		cfg.RenewalCleanMinMs = cfg.RenewalCleanMaxMs
 	}
+	if cfg.WhipStretchPkts < 0 {
+		cfg.WhipStretchPkts = 0
+	} else if cfg.WhipStretchPkts > 16 {
+		cfg.WhipStretchPkts = 16
+	}
+	if cfg.WhipStepMs < 0 {
+		cfg.WhipStepMs = 0
+	} else if cfg.WhipStepMs > 35 {
+		cfg.WhipStepMs = 35
+	}
+	if cfg.WhipCleanMs < 0 {
+		cfg.WhipCleanMs = 0
+	} else if cfg.WhipCleanMs > 500 {
+		cfg.WhipCleanMs = 500
+	}
+	if cfg.FightTriggerGt130 < 0 {
+		cfg.FightTriggerGt130 = 0
+	} else if cfg.FightTriggerGt130 > 12 {
+		cfg.FightTriggerGt130 = 12
+	}
+	if cfg.FightBurstOnMs < 0 {
+		cfg.FightBurstOnMs = 0
+	} else if cfg.FightBurstOnMs > 250 {
+		cfg.FightBurstOnMs = 250
+	}
+	if cfg.FightCooldownMs < 0 {
+		cfg.FightCooldownMs = 0
+	} else if cfg.FightCooldownMs > 3000 {
+		cfg.FightCooldownMs = 3000
+	}
+	if cfg.HardMaxHoleMs < 0 {
+		cfg.HardMaxHoleMs = 0
+	} else if cfg.HardMaxHoleMs > 500 {
+		cfg.HardMaxHoleMs = 500
+	}
 
 	// Reset combat traffic detector BEFORE acquiring c.mu (strict lock discipline).
 	if cfg.Enabled && cfg.CombatSurgeMode {
@@ -2999,6 +3389,9 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	prevBlackout := c.cfg.Blackout
 	prevSplitHold := c.cfg.SplitHoldMinBytes
 	prevRenewal := c.cfg.RenewalChaos
+	prevWhip := c.cfg.VelocityWhipMode
+	prevFightBurst := c.cfg.FightBurstMode
+	prevHardMaxHole := c.cfg.HardMaxHoleMs
 	prevMorph := c.baseCfg.MorphMode
 	prevMorphStyle := c.baseCfg.MorphStyle
 	prevCombat := c.baseCfg.CombatSurgeMode
@@ -3076,13 +3469,15 @@ func (c *ImpairmentController) ApplyConfig(cfg Config) {
 	presetChanged := (wasEnabled != effectiveCfg.Enabled) || (effectiveCfg.PresetId != prevPresetId) ||
 		(effectiveCfg.BufferStall != prevBufferStall) || (effectiveCfg.Blackout != prevBlackout) ||
 		(effectiveCfg.SplitHoldMinBytes != prevSplitHold) || (effectiveCfg.RenewalChaos != prevRenewal) ||
+		(effectiveCfg.VelocityWhipMode != prevWhip) || (effectiveCfg.FightBurstMode != prevFightBurst) ||
+		(effectiveCfg.HardMaxHoleMs != prevHardMaxHole) ||
 		(cfg.MorphMode != prevMorph) || (cfg.MorphStyle != prevMorphStyle) || (cfg.CombatSurgeMode != prevCombat)
 
 	// Flush held & queued packets from the previous epoch on turning OFF, switching presets/modes, or re-applying a holding mode!
-	if wasEnabled && (presetChanged || prevBufferStall || prevSplitHold > 0) {
+	if wasEnabled && (presetChanged || prevBufferStall || prevSplitHold > 0 || prevWhip || prevFightBurst) {
 		c.Upload.FlushNowEpoch(flushEpoch)
 		c.Download.FlushNowEpoch(flushEpoch)
-	} else if presetChanged || effectiveCfg.RenewalChaos || prevRenewal {
+	} else if presetChanged || effectiveCfg.RenewalChaos || prevRenewal || effectiveCfg.VelocityWhipMode || effectiveCfg.FightBurstMode {
 		c.Upload.ResetRenewal()
 	}
 	// Immediately clear stale delay stats so old peaks never bleed into Normal or the next preset!
@@ -3376,6 +3771,31 @@ func (c *ImpairmentController) activePhaseTagLocked() string {
 	if !c.cfg.Enabled {
 		return "Normal"
 	}
+	if c.cfg.FightBurstMode {
+		switch c.Upload.fightBurstState.Load() {
+		case 1:
+			if c.cfg.VelocityWhipMode {
+				return "FB0-Punch"
+			}
+			return "FB-Punch"
+		case 2:
+			if c.cfg.VelocityWhipMode {
+				return "FB0-Cool"
+			}
+			return "FB-Cool"
+		default:
+			if c.cfg.VelocityWhipMode {
+				return "FB0-Walk"
+			}
+			return "FB-Walk"
+		}
+	}
+	if c.cfg.VelocityWhipMode {
+		if c.cfg.PreserveOrder {
+			return "Whip-Hold"
+		}
+		return "Whip-OOO"
+	}
 	if c.baseCfg.MorphMode && !c.baseCfg.CombatSurgeMode {
 		if c.baseCfg.MorphStyle == "bidir_drift" {
 			switch c.morphPhase % 3 {
@@ -3399,6 +3819,9 @@ func (c *ImpairmentController) activePhaseTagLocked() string {
 		return "Sawtooth"
 	}
 	if c.cfg.Blackout && c.cfg.PulseOnMs > 0 {
+		if c.cfg.HardMaxHoleMs > 0 {
+			return fmt.Sprintf("Cap%d", c.cfg.HardMaxHoleMs)
+		}
 		return "Pulse"
 	}
 	return "Organic"

@@ -88,6 +88,15 @@ data class ImpairmentConfig(
     val renewalBurstMaxMs: Long = 0L,
     val renewalCleanMinMs: Long = 0L,
     val renewalCleanMaxMs: Long = 0L,
+    val velocityWhipMode: Boolean = false,
+    val whipStretchPkts: Int = 0,
+    val whipStepMs: Int = 0,
+    val whipCleanMs: Int = 0,
+    val fightBurstMode: Boolean = false,
+    val fightTriggerGt130: Int = 0,
+    val fightBurstOnMs: Int = 0,
+    val fightCooldownMs: Int = 0,
+    val hardMaxHoleMs: Int = 0,
     val serverAdaptive: Boolean = false,
     val autoGuardMaxLoss60s: Double = 0.0,
     val autoGuardResumeLoss60s: Double = 0.0,
@@ -155,6 +164,15 @@ data class ImpairmentConfig(
         put("renewalBurstMaxMs", renewalBurstMaxMs)
         put("renewalCleanMinMs", renewalCleanMinMs)
         put("renewalCleanMaxMs", renewalCleanMaxMs)
+        put("velocityWhipMode", velocityWhipMode)
+        put("whipStretchPkts", whipStretchPkts)
+        put("whipStepMs", whipStepMs)
+        put("whipCleanMs", whipCleanMs)
+        put("fightBurstMode", fightBurstMode)
+        put("fightTriggerGt130", fightTriggerGt130)
+        put("fightBurstOnMs", fightBurstOnMs)
+        put("fightCooldownMs", fightCooldownMs)
+        put("hardMaxHoleMs", hardMaxHoleMs)
         put("serverAdaptive", serverAdaptive)
         put("autoGuardMaxLoss60s", autoGuardMaxLoss60s)
         put("autoGuardResumeLoss60s", autoGuardResumeLoss60s)
@@ -186,6 +204,20 @@ data class ImpairmentConfig(
             " • ↓${downLatencyMs}±${downJitterMs}ms"
         } else ""
         val adaptTag = if (serverAdaptive) " • Auto 28/s Boost" else ""
+        if (fightBurstMode) {
+            val onMs = if (fightBurstOnMs > 0) fightBurstOnMs else 190
+            val coolMs = if (fightCooldownMs > 0) fightCooldownMs else 950
+            val mode = if (velocityWhipMode) "0%-Loss Hold-Snap" else "Displacement Drop"
+            val cap = if (hardMaxHoleMs > 0) " • Cap ${hardMaxHoleMs}ms" else ""
+            return "Fight-Burst $mode (0% Walk -> ${onMs}ms Fight -> ${coolMs}ms Clean$sizeTag$cap)"
+        }
+        if (velocityWhipMode) {
+            val pkts = if (whipStretchPkts > 0) whipStretchPkts else 8
+            val step = if (whipStepMs > 0) whipStepMs else 18
+            val clean = if (whipCleanMs > 0) whipCleanMs else 220
+            val mode = if (preserveOrder) "In-Order Hold-Whip" else "OOO Jump-Snap"
+            return "0%-Loss Velocity Whip ($mode • ${pkts}×${step}ms / ${clean}ms Clean$sizeTag)"
+        }
         if (combatSurgeMode) return "2-Gear Combat-Surge Double-Tap (G1 ~15% Stealth -> G2 Gunfight Surge$sizeTag • +0ms Ping)"
         if (morphMode) {
             val secTag = if (morphMinSec > 0 && morphMaxSec > 0) "${morphMinSec}-${morphMaxSec}s" else if (morphStyle == "classic") "12-18s" else "8-13s"
@@ -228,6 +260,7 @@ data class ImpairmentConfig(
             if (lossPercent > 0.0) " • Layered ${lossPercent.toInt()}% Gap" else " • Layered Gap"
         } else ""
         val guardTag = if (autoGuardMaxLoss60s > 0.0) " • Auto-Guard ${autoGuardMaxLoss60s.toInt()}%→${autoGuardResumeLoss60s.toInt()}%" else ""
+        val capTag = if (hardMaxHoleMs > 0) " • Cap ${hardMaxHoleMs}ms" else ""
         val timerTag = if (autoRecoverMs > 0) " • Auto-stop ${formatMs(autoRecoverMs)}" else " • Stays ON"
         val oooSwapTag = if (splitHoldMinBytes > 0 && splitOooDelayMs > 0) {
             " • Always-On >=${splitHoldMinBytes}B ${splitOooDelayMs}ms OOO Swap (0% Bullet Drop)"
@@ -238,7 +271,7 @@ data class ImpairmentConfig(
             val bMax = if (renewalBurstMaxMs > 0) renewalBurstMaxMs else 132L
             val cMin = if (renewalCleanMinMs > 0) renewalCleanMinMs else 155L
             val cMax = if (renewalCleanMaxMs > 0) renewalCleanMaxMs else 275L
-            return "Bounded Renewal Chaos (${bMin}–${bMax}ms drop / ${cMin}–${cMax}ms clean • $scope$sizeTag$downSizeTag • +0ms Up)$timerTag"
+            return "Bounded Renewal Chaos (${bMin}–${bMax}ms drop / ${cMin}–${cMax}ms clean • $scope$sizeTag$downSizeTag$capTag • +0ms Up)$timerTag"
         }
         if (bufferStall) {
             val mode = when {
@@ -257,7 +290,7 @@ data class ImpairmentConfig(
                 splitHoldMinBytes > 0 -> " • Split-Shield (<${splitHoldMinBytes}B Drop$firstTag)"
                 else -> ""
             }
-            return "Drop Stall ($dirTag • $scope$sizeTag$bypassTag$downSizeTag$splitTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
+            return "Drop Stall ($dirTag • $scope$sizeTag$bypassTag$downSizeTag$splitTag$capTag)$loopTag$adaptTag$layerTag$guardTag$timerTag"
         }
 
         val parts = mutableListOf<String>()
@@ -374,6 +407,15 @@ data class ImpairmentConfig(
             renewalBurstMaxMs = obj.optLong("renewalBurstMaxMs", 0L),
             renewalCleanMinMs = obj.optLong("renewalCleanMinMs", 0L),
             renewalCleanMaxMs = obj.optLong("renewalCleanMaxMs", 0L),
+            velocityWhipMode = obj.optBoolean("velocityWhipMode", false),
+            whipStretchPkts = obj.optInt("whipStretchPkts", 0),
+            whipStepMs = obj.optInt("whipStepMs", 0),
+            whipCleanMs = obj.optInt("whipCleanMs", 0),
+            fightBurstMode = obj.optBoolean("fightBurstMode", false),
+            fightTriggerGt130 = obj.optInt("fightTriggerGt130", 0),
+            fightBurstOnMs = obj.optInt("fightBurstOnMs", 0),
+            fightCooldownMs = obj.optInt("fightCooldownMs", 0),
+            hardMaxHoleMs = obj.optInt("hardMaxHoleMs", 0),
             serverAdaptive = obj.optBoolean("serverAdaptive", false),
             autoGuardMaxLoss60s = obj.optDouble("autoGuardMaxLoss60s", 0.0),
             autoGuardResumeLoss60s = obj.optDouble("autoGuardResumeLoss60s", 0.0),
@@ -471,8 +513,8 @@ data class AiProfilePack(
 }
 
 object SimPresets {
-    // Go-simulated & verified Pack v40 (10 presets: Slots #1-#4 & #8 byte-identical to Pack v28;
-    // Active slots #5/#6/#7/#9/#10: Strong-BiDir Restore — 82-94ms Upload punch + high-ACK 38-62% 0ms-jitter 32-55B BiDir!)
+    // Go-simulated & verified Pack v41 for GameNet QA v1.3.13 (10 presets: Slots #1-#4 & #8 byte-identical to Pack v28;
+    // Active slots #5/#6/#7/#9/#10: 5 brand-new v1.3.13 engine weapons — Fight-Burst, 0%-Loss Velocity Whip OOO/Hold & Manual Deep-Snap Cap220!)
     val BUILT_IN: List<SimPreset> = listOf(
         SimPreset(
             id = "classic_v14_4_exact",
@@ -566,170 +608,74 @@ object SimPresets {
         ),
         SimPreset(
             id = "new_zero_loss_deep_165",
-            name = "5. ★ 5TH: Proven Pack v37 #9 (82/162 ALL + 38%/68% 0msJit)",
-            shortTag = "#5 v37 #9★",
-            badgeColorHex = 0xFF3B82F6,
-            plainEnglishDesc = "5TH / PACK v37 BENCHMARK (+0ms Up, 0ms Download Jitter): Exact Pack v37 #9 (82/162 +/-26ms ALL + 38%/68% 32-55B BiDir) that went 2W/0M for 4m55s on fast 27ms Srv #63, kept 1 tap away as a hard safety floor.",
+            name = "5. Fight-Burst 0%-Loss Hold-Snap ★ (180ms, <=130B)",
+            shortTag = "#5 FB-0Loss★",
+            badgeColorHex = 4280653800L,
+            plainEnglishDesc = "5TH / NEW v1.3.13 ENGINE (0% packet loss everywhere, +0ms walking): Stays 100% clean while walking/reloading; when a gunfight spikes (>130B), holds <=130B movement ~180ms and snaps all frames in-order, then resets clean for 950ms.",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                blackout = false,
                 bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
-                maxPacketBytes = 0,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = false,
-                spikeProbPercent = 0.0,
-                wavePeriodMs = 0,
-                wavePeakMs = 0,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 0,
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 26L,
-                symmetricOnJitter = true,
-                layerPulseOnBase = false,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                renewalChaos = false,
-                renewalBurstMinMs = 0L,
-                renewalBurstMaxMs = 0L,
-                renewalCleanMinMs = 0L,
-                renewalCleanMaxMs = 0L,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                velocityWhipMode = true,
+                fightBurstMode = true,
+                fightTriggerGt130 = 4,
+                fightBurstOnMs = 180,
+                fightCooldownMs = 950,
                 serverAdaptive = false,
-                morphMode = false,
-                morphStyle = "hybrid",
-                morphMinSec = 0,
-                morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 0,
-                downLossPercent = 38.0,
-                downBurstCorr = 68.0,
                 presetId = "new_zero_loss_deep_165",
-                presetName = "v37 #9 82/162 + 38% ★"
+                presetName = "Fight-Burst 0%-Loss Hold-Snap ★"
             )
         ),
         SimPreset(
             id = "new_deep_wall_130_ctrl",
-            name = "6. ★ 4TH: v8 82/162 ALL + High 55% Scattered BiDir (0% Burst)",
-            shortTag = "#6 v8+55%0B★",
-            badgeColorHex = 0xFF10B981,
-            plainEnglishDesc = "4TH / HIGH-ACK NO-BURST A/B (+0ms Up, 0ms Download Jitter, 0% Download Burst Chains): Same 82/162 ALL Upload as #10 with strong scattered 55% (0% burst) 32-55B ACK drops so DnShp stays high without burst chains.",
+            name = "6. 0%-Loss In-Order Hold-Whip ★ (165ms, <=130B)",
+            shortTag = "#6 Hold-Whip★",
+            badgeColorHex = 4294542116L,
+            plainEnglishDesc = "4TH / NEW v1.3.13 ENGINE (0% packet loss, >130B shots +0ms): Holds ~160ms of <=130B movement and dumps all 9 packets in-order at once so your body whips across Team A's crosshair, then runs 260ms clean (+0ms). Great for Manual Fight ON/OFF!",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                blackout = false,
                 bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
-                maxPacketBytes = 0,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = false,
-                spikeProbPercent = 0.0,
-                wavePeriodMs = 0,
-                wavePeakMs = 0,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 0,
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 26L,
-                symmetricOnJitter = true,
-                layerPulseOnBase = false,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                renewalChaos = false,
-                renewalBurstMinMs = 0L,
-                renewalBurstMaxMs = 0L,
-                renewalCleanMinMs = 0L,
-                renewalCleanMaxMs = 0L,
+                maxPacketBytes = 130,
+                maxAddedDelayMs = 165,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = true,
+                velocityWhipMode = true,
+                whipStretchPkts = 9,
+                whipStepMs = 18,
+                whipCleanMs = 260,
                 serverAdaptive = false,
-                morphMode = false,
-                morphStyle = "hybrid",
-                morphMinSec = 0,
-                morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 0,
-                downLossPercent = 55.0,
-                downBurstCorr = 0.0,
                 presetId = "new_deep_wall_130_ctrl",
-                presetName = "v8 82/162 + 55% NoBurst ★"
+                presetName = "0%-Loss In-Order Hold-Whip ★"
             )
         ),
         SimPreset(
             id = "jiggle_clump",
-            name = "7. ★ 3RD: Deep Shot-Safe 94/180 (<=130B) + Strong 62%/68% BiDir",
-            shortTag = "#7 Deep94+62★",
-            badgeColorHex = 0xFF8B5CF6,
-            plainEnglishDesc = "3RD / SLOW-SERVER SHOT-SAFE PUNCH (+0ms Up, 0% >130B Bullet Drop, 0ms Download Jitter): Deeper 74-114ms ON / 160-200ms OFF clears 2-3 ticks even on slow 41ms servers like Srv #8 while keeping maxCln<=200ms + strong 62%/68% 32-55B BiDir.",
+            name = "7. Manual Fight Deep-Snap 175/185 ★ (<=130B, Cap 220ms)",
+            shortTag = "#7 Deep175★",
+            badgeColorHex = 4294927906L,
+            plainEnglishDesc = "3RD / BUILT FOR MANUAL FIGHT-START ON/OFF (+0ms ping, >130B shots/reloads 100% clean): Fires immediate 150-200ms movement displacement right when you tap ON (wide enough to break shotgun lock), with hard 220ms cap so A15 hitches never freeze you.",
             config = ImpairmentConfig(
                 enabled = true,
                 blackout = true,
                 bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
                 maxPacketBytes = 130,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = false,
-                spikeProbPercent = 0.0,
-                wavePeriodMs = 0,
-                wavePeakMs = 0,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 0,
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 94L,
-                pulseOffMs = 180L,
-                pulseJitterMs = 20L,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                pulseOnMs = 175L,
+                pulseOffMs = 185L,
+                pulseJitterMs = 25L,
                 symmetricOnJitter = true,
-                layerPulseOnBase = false,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                renewalChaos = false,
-                renewalBurstMinMs = 0L,
-                renewalBurstMaxMs = 0L,
-                renewalCleanMinMs = 0L,
-                renewalCleanMaxMs = 0L,
+                hardMaxHoleMs = 220,
                 serverAdaptive = false,
-                morphMode = false,
-                morphStyle = "hybrid",
-                morphMinSec = 0,
-                morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 0,
-                downLossPercent = 62.0,
-                downBurstCorr = 68.0,
                 presetId = "jiggle_clump",
-                presetName = "DeepSafe 94/180 + 62% ★"
+                presetName = "Manual Fight Deep-Snap 175/185 ★"
             )
         ),
         SimPreset(
@@ -766,114 +712,50 @@ object SimPresets {
         ),
         SimPreset(
             id = "strong_ooo_0loss",
-            name = "9. ★ 2ND: Shot-Safe 88/162 (<=130B) + Strong 62%/68% BiDir",
-            shortTag = "#9 Safe+62%★",
-            badgeColorHex = 0xFFF97316,
-            plainEnglishDesc = "2ND / SHOT-SAFE STRONG BiDir (+0ms Up, 0% >130B Bullet Drop, 0ms Download Jitter): Proven Pack v37 #10 Shot-Safe Upload (fixed Team B aim assist & hit-reg) upgraded to 62%/68% 32-55B Download so ACK drops stay >2.5-4/s on all servers.",
+            name = "9. 0%-Loss Velocity Whip-Snap ★ (OOO Jump, <=130B)",
+            shortTag = "#9 Whip-OOO★",
+            badgeColorHex = 4293467747L,
+            plainEnglishDesc = "2ND / NEW v1.3.13 ENGINE (0% packet loss, >130B shots +0ms): Stretches 8 movement packets (+18..+144ms half-speed lag), then fires packet 9 immediately at +0ms so your body jumps 144ms ahead in 1 frame off Team A's aim. Great continuous OR Manual Fight ON/OFF!",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                blackout = false,
                 bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
                 maxPacketBytes = 130,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = false,
-                spikeProbPercent = 0.0,
-                wavePeriodMs = 0,
-                wavePeakMs = 0,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 0,
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 88L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 24L,
-                symmetricOnJitter = true,
-                layerPulseOnBase = false,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                renewalChaos = false,
-                renewalBurstMinMs = 0L,
-                renewalBurstMaxMs = 0L,
-                renewalCleanMinMs = 0L,
-                renewalCleanMaxMs = 0L,
+                maxAddedDelayMs = 165,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                velocityWhipMode = true,
+                whipStretchPkts = 8,
+                whipStepMs = 18,
+                whipCleanMs = 220,
                 serverAdaptive = false,
-                morphMode = false,
-                morphStyle = "hybrid",
-                morphMinSec = 0,
-                morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 0,
-                downLossPercent = 62.0,
-                downBurstCorr = 68.0,
                 presetId = "strong_ooo_0loss",
-                presetName = "ShotSafe 88/162 + 62% ★"
+                presetName = "0%-Loss Velocity Whip-Snap ★"
             )
         ),
         SimPreset(
             id = "all_traffic_195",
-            name = "10. ★ STRONGEST: v8 82/162 ALL + Strong 62%/68% BiDir (0msJit)",
-            shortTag = "#10 v8+62%★",
-            badgeColorHex = 0xFFEF4444,
-            plainEnglishDesc = "STRONGEST / FULL PUNCH + HIGH-ACK BiDir (+0ms Up, 0ms Download Jitter, >55B visuals 100% clean): Restores Pack v37 #9's 82/162 +/-26ms ALL Upload and lifts 32-55B Download from 38% to 62%/68% so DnShp stays in the winning >3/s zone across both fast and slow servers.",
+            name = "10. Fight-Burst 195ms Displacement ★ (0% Walk, <=130B)",
+            shortTag = "#10 Fight-195★",
+            badgeColorHex = 4294198070L,
+            plainEnglishDesc = "1ST / STRONGEST HANDS-FREE NEW v1.3.13 ENGINE (0% loss walking, +0ms ping, >130B shots +0ms): Zero self-sabotage while running/reloading; the instant a gunfight spikes (>130B), fires a sharp ~195ms movement displacement (hard-capped 235ms) then snaps clean for 950ms.",
             config = ImpairmentConfig(
                 enabled = true,
-                blackout = true,
+                blackout = false,
                 bufferStall = false,
-                flushReverse = false,
-                flushTailDelayMs = 0,
-                splitHoldMinBytes = 0,
-                splitFirstFast = false,
-                preserveOrder = false,
                 udpOnly = true,
-                direction = TrafficDirection.BOTH,
-                minPacketBytes = 0,
-                maxPacketBytes = 0,
-                bypassMinBytes = 0,
-                bypassMaxBytes = 0,
-                bimodalJitter = false,
-                spikeProbPercent = 0.0,
-                wavePeriodMs = 0,
-                wavePeakMs = 0,
-                waveShape = "sawtooth",
-                maxAddedDelayMs = 0,
-                lossPercent = 0.0,
-                burstCorrelation = 0.0,
-                pulseOnMs = 82L,
-                pulseOffMs = 162L,
-                pulseJitterMs = 26L,
-                symmetricOnJitter = true,
-                layerPulseOnBase = false,
-                doubleTapOn2Ms = 0L,
-                doubleTapGapMs = 0L,
-                renewalChaos = false,
-                renewalBurstMinMs = 0L,
-                renewalBurstMaxMs = 0L,
-                renewalCleanMinMs = 0L,
-                renewalCleanMaxMs = 0L,
+                maxPacketBytes = 130,
+                direction = TrafficDirection.UPLOAD,
+                preserveOrder = false,
+                fightBurstMode = true,
+                fightTriggerGt130 = 4,
+                fightBurstOnMs = 195,
+                fightCooldownMs = 950,
+                hardMaxHoleMs = 235,
                 serverAdaptive = false,
-                morphMode = false,
-                morphStyle = "hybrid",
-                morphMinSec = 0,
-                morphMaxSec = 0,
-                asymmetricMode = true,
-                downMinPacketBytes = 32,
-                downMaxPacketBytes = 55,
-                downJitterMs = 0,
-                downLossPercent = 62.0,
-                downBurstCorr = 68.0,
                 presetId = "all_traffic_195",
-                presetName = "v8 82/162 ALL + 62% ★"
+                presetName = "Fight-Burst 195ms Displacement ★"
             )
         )
     )
