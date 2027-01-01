@@ -1,7 +1,7 @@
 {
-  "packName": "Pack v38 (Super-Bullet Fix \u2014 Low-Burst 0ms-Jit BiDir)",
+  "packName": "Pack v39 (Sub-140ms Anti-Freeze \u2014 Tight-Ceiling BiDir)",
   "updatedAt": "2026-12-31",
-  "notes": "Pack v38: Replaces heavy 38%/68%-burst Download ACK drop chains (which stretched OutD to 78-132ms and clumped enemy hits) with light scattered 16% (0% burst, 0ms jitter) on #10/#9/#7, ultra-light 10% on #6, and a 0%-Download Shot-Safe control on #5. Slots #1-#4 & #8 locked verbatim from Pack v28.",
+  "notes": "Pack v39: Built from 120-fight OutUmax forensics (13W/8M at <140ms vs 12W/87M at >=140ms). Cuts ON max from 108-112ms down to 70-82ms (keeping ~32-33% sweet-spot loss and maxCln<=200ms) to stop 140-208ms target freezes, paired with clean 16% vs 0% Download A/B controls (0% burst, 0ms jitter). Slots #1-#4 & #8 locked verbatim from Pack v28.",
   "presets": [
     {
       "id": "classic_v14_4_exact",
@@ -281,10 +281,10 @@
     },
     {
       "id": "new_zero_loss_deep_165",
-      "name": "5. \u2605 5TH: Shot-Safe v8 88/162 <=130B (0% Download Control)",
-      "shortTag": "#5 SafeUp0\u2605",
+      "name": "5. \u2605 5TH: Sub-140ms Shot-Safe 70/130 <=130B (0% Download)",
+      "shortTag": "#5 Sub140-Saf0\u2605",
       "badgeColorHex": 4282090230,
-      "plainEnglishDesc": "5TH / PURE UPLOAD SHOT-SAFE CONTROL (+0ms Up, 0% >130B Bullet Drop, 0% Download Touch): Direct A/B control vs #9 (16% BiDir) \u2014 100% untouched Download stream to test whether removing Download drops eliminates sudden enemy damage clumps.",
+      "plainEnglishDesc": "5TH / ZERO-DOWNLOAD SHOT-SAFE CONTROL (+0ms Up, 0% >130B Bullet Drop, 0% Download Touch, Sub-140ms Ceiling): Caps ON bursts at 58-82ms (instead of 64-112ms that leaked 150-208ms target freezes) with 100% untouched Download stream and 100% untouched bullets.",
       "config": {
         "enabled": true,
         "udpOnly": true,
@@ -311,9 +311,9 @@
         "direction": "upload",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 88,
-        "pulseOffMs": 162,
-        "pulseJitterMs": 24,
+        "pulseOnMs": 70,
+        "pulseOffMs": 130,
+        "pulseJitterMs": 12,
         "symmetricOnJitter": true,
         "doubleTapOn2Ms": 0,
         "doubleTapGapMs": 0,
@@ -327,6 +327,7 @@
         "flushTailDelayMs": 0,
         "blackout": true,
         "combatSurgeMode": false,
+        "cruiseOnMs": 0,
         "cruiseOffMs": 0,
         "surgeHoldMs": 0,
         "morphMode": false,
@@ -349,15 +350,15 @@
         "downLossPercent": 0.0,
         "downBurstCorr": 0.0,
         "presetId": "new_zero_loss_deep_165",
-        "presetName": "ShotSafe 88/162 UpOnly \u2605"
+        "presetName": "Sub140 Safe 70/130 Up0 \u2605"
       }
     },
     {
       "id": "new_deep_wall_130_ctrl",
-      "name": "6. \u2605 4TH: v8 82/162 ALL + Ultra-Light 10% BiDir",
-      "shortTag": "#6 v8+10%\u2605",
+      "name": "6. \u2605 4TH: Sub-140ms ALL-UDP 66/132 (0% Download Control)",
+      "shortTag": "#6 Sub140-ALL0\u2605",
       "badgeColorHex": 4279286145,
-      "plainEnglishDesc": "4TH / ULTRA-LIGHT DOWNLOAD A/B (+0ms Up, 0ms Download Jitter): Same strong 82/162 ALL Upload as #10 with ultra-light 10% (0% burst) 32-55B ACK drops (~1/s) to minimize Download gap stretch while keeping mild BiDir disruption.",
+      "plainEnglishDesc": "4TH / ZERO-DOWNLOAD ALL-UDP CONTROL (+0ms Up, 0% Download Touch, Sub-140ms Ceiling): Exact same tight 54-78ms ON / 120-144ms OFF Upload as #10 with 0% Download shaping \u2014 clean A/B check vs #10 to isolate whether removing Download drops stops 1ms enemy damage clumps.",
       "config": {
         "enabled": true,
         "udpOnly": true,
@@ -365,8 +366,8 @@
         "maxPacketBytes": 0,
         "bypassMinBytes": 0,
         "bypassMaxBytes": 0,
-        "downMinPacketBytes": 32,
-        "downMaxPacketBytes": 55,
+        "downMinPacketBytes": 0,
+        "downMaxPacketBytes": 0,
         "latencyMs": 0,
         "jitterMs": 0,
         "bimodalJitter": false,
@@ -381,12 +382,12 @@
         "downBandwidthKbps": 0,
         "upBandwidthKbps": 0,
         "queueBacklogMs": 0,
-        "direction": "both",
+        "direction": "upload",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 82,
-        "pulseOffMs": 162,
-        "pulseJitterMs": 26,
+        "pulseOnMs": 66,
+        "pulseOffMs": 132,
+        "pulseJitterMs": 12,
         "symmetricOnJitter": true,
         "doubleTapOn2Ms": 0,
         "doubleTapGapMs": 0,
@@ -400,6 +401,7 @@
         "flushTailDelayMs": 0,
         "blackout": true,
         "combatSurgeMode": false,
+        "cruiseOnMs": 0,
         "cruiseOffMs": 0,
         "surgeHoldMs": 0,
         "morphMode": false,
@@ -416,21 +418,21 @@
         "serverAdaptive": false,
         "autoGuardMaxLoss60s": 0.0,
         "autoGuardResumeLoss60s": 0.0,
-        "asymmetricMode": true,
+        "asymmetricMode": false,
         "downLatencyMs": 0,
         "downJitterMs": 0,
-        "downLossPercent": 10.0,
+        "downLossPercent": 0.0,
         "downBurstCorr": 0.0,
         "presetId": "new_deep_wall_130_ctrl",
-        "presetName": "v8 82/162 ALL + Ultra10% \u2605"
+        "presetName": "Sub140 ALL 66/132 Up0 \u2605"
       }
     },
     {
       "id": "jiggle_clump",
-      "name": "7. \u2605 3RD: Tight Double-Tap (64/60/70 <=130B) + Light 16% BiDir",
-      "shortTag": "#7 Dbl+16%\u2605",
+      "name": "7. \u2605 3RD: Sub-140ms Double-Tap (56/60/60 <=130B) + Light 16%",
+      "shortTag": "#7 Sub140-Dbl\u2605",
       "badgeColorHex": 4287323382,
-      "plainEnglishDesc": "3RD / RAPID 1-2 DOUBLE-TAP (+0ms Up, 0% >130B Bullet Drop, <=195ms Clean Gaps): Safe 60ms glimpse Double-Tap paired with light scattered 16% (0% burst, 0ms jitter) 32-55B Download ACK drops.",
+      "plainEnglishDesc": "3RD / ULTRA-TIGHT 1-2 DOUBLE-TAP (+0ms Up, 0% >130B Bullet Drop, <=164ms Clean Gaps): Rapid 46-66ms / 60ms-glimpse / 50-70ms micro-snaps stay well below the 140ms freeze cliff while pairing with light scattered 16% (0% burst, 0ms jitter) 32-55B ACK drops.",
       "config": {
         "enabled": true,
         "udpOnly": true,
@@ -457,11 +459,11 @@
         "direction": "both",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 64,
-        "pulseOffMs": 180,
-        "pulseJitterMs": 15,
+        "pulseOnMs": 56,
+        "pulseOffMs": 154,
+        "pulseJitterMs": 10,
         "symmetricOnJitter": true,
-        "doubleTapOn2Ms": 70,
+        "doubleTapOn2Ms": 60,
         "doubleTapGapMs": 60,
         "splitHoldMinBytes": 0,
         "splitFirstFast": false,
@@ -473,6 +475,7 @@
         "flushTailDelayMs": 0,
         "blackout": true,
         "combatSurgeMode": false,
+        "cruiseOnMs": 0,
         "cruiseOffMs": 0,
         "surgeHoldMs": 0,
         "morphMode": false,
@@ -495,7 +498,7 @@
         "downLossPercent": 16.0,
         "downBurstCorr": 0.0,
         "presetId": "jiggle_clump",
-        "presetName": "TightDbl 64/60/70 + Light16% \u2605"
+        "presetName": "Sub140 Dbl 56/60/60 + 16% \u2605"
       }
     },
     {
@@ -569,10 +572,10 @@
     },
     {
       "id": "strong_ooo_0loss",
-      "name": "9. \u2605 2ND: Shot-Safe v8 88/162 (<=130B) + Light 16% BiDir",
-      "shortTag": "#9 Safe+16%\u2605",
+      "name": "9. \u2605 2ND: Sub-140ms Shot-Safe 70/130 (<=130B) + Light 16%",
+      "shortTag": "#9 Sub140-Safe\u2605",
       "badgeColorHex": 4294538006,
-      "plainEnglishDesc": "2ND / SHOT-SAFE SUPER-BULLET FIX (+0ms Up, 0% >130B Bullet Drop, 0% Download Burst Chains): Protects 100% of >130B shots so Team B aim stays locked and damage counts, paired with light scattered 16% (0% burst) 32-55B ACK drops instead of heavy 38%/68% chains.",
+      "plainEnglishDesc": "2ND / SUB-140MS SHOT-SAFE (+0ms Up, 0% >130B Bullet Drop, 0ms Download Jitter): Cuts ON max from 112ms down to 82ms so wire holes stay below the 140ms freeze cliff while keeping 100% of >130B bullets intact + light scattered 16% (0% burst) 32-55B BiDir.",
       "config": {
         "enabled": true,
         "udpOnly": true,
@@ -599,9 +602,9 @@
         "direction": "both",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 88,
-        "pulseOffMs": 162,
-        "pulseJitterMs": 24,
+        "pulseOnMs": 70,
+        "pulseOffMs": 130,
+        "pulseJitterMs": 12,
         "symmetricOnJitter": true,
         "doubleTapOn2Ms": 0,
         "doubleTapGapMs": 0,
@@ -615,6 +618,7 @@
         "flushTailDelayMs": 0,
         "blackout": true,
         "combatSurgeMode": false,
+        "cruiseOnMs": 0,
         "cruiseOffMs": 0,
         "surgeHoldMs": 0,
         "morphMode": false,
@@ -637,15 +641,15 @@
         "downLossPercent": 16.0,
         "downBurstCorr": 0.0,
         "presetId": "strong_ooo_0loss",
-        "presetName": "ShotSafe 88/162 + Light16% \u2605"
+        "presetName": "Sub140 Safe 70/130 + 16% \u2605"
       }
     },
     {
       "id": "all_traffic_195",
-      "name": "10. \u2605 STRONGEST: v8 82/162 ALL + Light 16% BiDir (No Burst Clump)",
-      "shortTag": "#10 v8+16%\u2605",
+      "name": "10. \u2605 STRONGEST: Sub-140ms ALL-UDP 66/132 + Light 16% BiDir",
+      "shortTag": "#10 Sub140-ALL\u2605",
       "badgeColorHex": 4293870660,
-      "plainEnglishDesc": "STRONGEST / SUPER-BULLET FIX (+0ms Up, 0ms Download Jitter, 0% Download Burst Chains): Same 82/162 ALL Upload that went 2W/0M for 4m55s on fast 27ms Srv #63, now with light scattered 16% (0% burst) 32-55B ACK drops instead of heavy 38%/68% burst chains that clumped enemy damage.",
+      "plainEnglishDesc": "STRONGEST / SUB-140MS ANTI-FREEZE (+0ms Up, 0ms Download Jitter, 0% Download Burst): Cuts ON bursts from 82+/-26ms (leaked 140-190ms freezes!) down to tight 66+/-12ms (54-78ms ON / 120-144ms OFF, ~33% loss, maxCln<=200ms) + light scattered 16% 32-55B BiDir.",
       "config": {
         "enabled": true,
         "udpOnly": true,
@@ -672,9 +676,9 @@
         "direction": "both",
         "preserveOrder": false,
         "autoRecoverMs": 0,
-        "pulseOnMs": 82,
-        "pulseOffMs": 162,
-        "pulseJitterMs": 26,
+        "pulseOnMs": 66,
+        "pulseOffMs": 132,
+        "pulseJitterMs": 12,
         "symmetricOnJitter": true,
         "doubleTapOn2Ms": 0,
         "doubleTapGapMs": 0,
@@ -688,6 +692,7 @@
         "flushTailDelayMs": 0,
         "blackout": true,
         "combatSurgeMode": false,
+        "cruiseOnMs": 0,
         "cruiseOffMs": 0,
         "surgeHoldMs": 0,
         "morphMode": false,
@@ -710,7 +715,7 @@
         "downLossPercent": 16.0,
         "downBurstCorr": 0.0,
         "presetId": "all_traffic_195",
-        "presetName": "v8 82/162 ALL + Light16% \u2605"
+        "presetName": "Sub140 ALL 66/132 + 16% \u2605"
       }
     }
   ]
